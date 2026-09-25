@@ -1,0 +1,117 @@
+# Example pipeline: draft -> review -> revise (bounded loop) -> finalize
+#
+# This file is ONE example of the pipeline format, not the format itself. The
+# engine requires no directory names: each step's `stage` path resolves
+# relative to *this file's* directory, so a pipeline and its stages can live
+# anywhere relative to each other.
+#
+# What this example deliberately shows, because each is part of the format:
+#   - a declared input with a type, a default, and a required marker
+#   - routing by signal (`when`) and termination by terminal state (`end`)
+#   - an artifact gate (`require_file`) with a skip target (`skip_when_empty`)
+#   - a bounded loop (`max_rounds` with `on_exhausted`)
+#   - a run-local backup taken before a step edits an artifact (`snapshot`)
+#   - declared lifecycle hooks, which are the engine's only seam for anything
+#     host-specific
+#
+# Copy this file, change the step ids, and point `stage` at your own stage
+# files. Nothing here is required.
+
+version: 1
+description: A worked example of the glide pipeline format.
+
+# Where this run's prompts, run logs, ledger, and artifacts live. A format
+# template over the declared inputs.
+run_dir: "runs/example-{run_number:06d}"
+
+# Cross-run engine state (the harness rotation counter) lives here. Omit it and
+# the engine uses the parent of `run_dir`. The engine keeps no state anywhere
+# else — in particular nothing in a home directory — so a run's state travels
+# with the project.
+state_dir: "runs"
+
+inputs:
+  run_number: {type: int, required: true, description: "Which run this is"}
+  task:
+    type: str
+    required: true
+    description: "Path to the task description every stage works from"
+  max_revisions:
+    type: int
+    default: 3
+    description: "How many times the revise loop may run before it gives up"
+
+# Round cap for steps that declare no `max_rounds` of their own. Only affects
+# the `rounds` value a prompt can render.
+default_rounds: 1
+
+# Lifecycle hooks: the engine's only seam for host-specific behaviour. Each is
+# an external command. A declared hook that is missing or exits nonzero stops
+# the run at the point it gates — it never proceeds silently. See
+# docs/hooks.md.
+hooks:
+  pre_run: ["scripts/sync-and-claim.sh"]
+  pre_step: []
+  post_step: []
+  post_run: ["scripts/announce.sh", "finished"]
+  on_blocked: ["scripts/announce.sh", "blocked"]
+  on_interrupt: ["scripts/announce.sh", "interrupted"]
+
+start: draft
+ends: [completed, rejected, blocked]
+
+steps:
+  draft:
+    stage: stages/draft.md
+    record_as: Drafter
+    bindings:
+      TASK: "{task}"
+      REPORT_DIR: "{run_dir}"
+      LOG_PATH: "{run_dir}/{agent}-task-r{round}.log"
+    when:
+      DRAFT_DONE: review
+
+  review:
+    stage: stages/review.md
+    record_as: Reviewer
+    # The review must leave an artifact. An empty one routes straight to
+    # finalize instead of failing, because "nothing to find" is a real answer.
+    require_file: findings.json
+    skip_when_empty: finalize
+    bindings:
+      CONTEXT: {join: [{task: draft}, {output: draft}]}
+      FINDINGS_PATH: "{run_dir}/findings.json"
+      REPORT_DIR: "{run_dir}"
+      LOG_PATH: "{run_dir}/{agent}-task-r{round}.log"
+    when:
+      REVIEW_DONE: revise
+
+  revise:
+    stage: stages/revise.md
+    record_as: Reviser
+    # Keep the review's output as it stood before this step edits it, so the
+    # next reviewer can see what changed. The copy is taken once: on the second
+    # round the existing backup is kept, not overwritten.
+    snapshot: {from: findings.json, to: findings.before-revision.json}
+    max_rounds: 3
+    on_exhausted: rejected
+    bindings:
+      FINDINGS_PATH: "{run_dir}/findings.json"
+      PREVIOUS_FINDINGS: "{run_dir}/findings.before-revision.json"
+      TASK: "{task}"
+      ROUND_INFO: "Revision {round} of {rounds}"
+      REPORT_DIR: "{run_dir}"
+      LOG_PATH: "{run_dir}/{agent}-task-r{round}.log"
+    when:
+      REVISE_DONE: review
+      NOTHING_TO_FIX: finalize
+
+  finalize:
+    stage: stages/finalize.md
+    record_as: Drafter
+    bindings:
+      FINDINGS_PATH: "{run_dir}/findings.json"
+      TASK: "{task}"
+      REPORT_DIR: "{run_dir}"
+      LOG_PATH: "{run_dir}/{agent}-task-r{round}.log"
+    end: completed

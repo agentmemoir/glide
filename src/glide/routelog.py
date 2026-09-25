@@ -1,0 +1,262 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Recording a step's outcome: the event, the transcript, and the commit.
+
+Every routing outcome is journalled the same way, so a run cannot record one kind
+of completion durably and another only in memory. The order is fixed:
+
+1. Write the pending commit, carrying the full accepted output.
+2. Apply the ledger, the rotation counter, and the resume state idempotently.
+3. Clear the pending commit.
+
+A crash at any boundary leaves the record on disk, and the next resume replays it
+instead of invoking the harness again. The record carries the output *inline*
+rather than by reference, because the whole point is to survive a crash that
+cleared memory.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from pathlib import Path
+from typing import Any
+
+from glide.commit import (
+    COMMIT_VERSION,
+    KIND_ADVANCE,
+    KIND_TERMINAL,
+    apply_pending,
+    clear_pending,
+    write_pending,
+)
+from glide.jsonio import run_relative_path, write_json_atomic
+from glide.ledger import note_completion
+
+
+def transcript_row(
+    step_id: str, harness: str, agent: str, signal: str
+) -> dict[str, Any]:
+    """Build one transcript row.
+
+    Args:
+        step_id: The step that completed.
+        harness: The harness id that did the work.
+        agent: Its display name.
+        signal: The signal line.
+
+    Returns:
+        The row.
+    """
+    return {"step": step_id, "harness": harness, "agent": agent, "signal": signal}
+
+
+def build_event(
+    step_id: str,
+    harness: str,
+    agent: str,
+    task_path: Path,
+    prompt: str,
+    started: float,
+    attempt: int,
+    signal: str,
+    skipped: list[tuple[str, str]],
+    resume_file: str | None,
+    meta: dict[str, Any],
+    via_mirror: bool,
+) -> dict[str, Any]:
+    """Build the run event for one completed step.
+
+    The event is the operator-facing audit record: which model ran, on which
+    prompt, for how long, on which attempt, with which signal, and what it routed
+    to. The prompt's hash is recorded rather than the prompt itself, because the
+    task file is already on disk and hashed in the ledger.
+
+    Args:
+        step_id: The step that completed.
+        harness: The harness id.
+        agent: Its display name.
+        task_path: The task file that was invoked.
+        prompt: The exact prompt text.
+        started: When the invocation began.
+        attempt: The attempt number.
+        signal: The signal line.
+        skipped: The availability skips recorded for this step.
+        resume_file: The resume prompt, when one was written.
+        meta: The invoke info mapping.
+        via_mirror: Whether the signal came from the console capture.
+
+    Returns:
+        The event.
+    """
+    event: dict[str, Any] = {
+        "step": step_id,
+        "harness": harness,
+        "agent": agent,
+        "task_file": str(task_path),
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        "duration_s": round(time.time() - started, 3),
+        "visits": attempt,
+        "signal": signal,
+    }
+    if skipped:
+        event["skipped"] = [
+            {"harness": harness_id, "missing_binary": binary}
+            for harness_id, binary in skipped
+        ]
+    if resume_file:
+        event["resume_file"] = resume_file
+    if via_mirror:
+        event["signal_via"] = "mirror"
+    event.update({key: value for key, value in meta.items() if value is not None})
+    return event
+
+
+def write_resume(
+    run: Any,
+    current: str,
+    transcript: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> None:
+    """Write the run's resume state.
+
+    Written before every invocation and after every routing decision, so a crash
+    at any point leaves a resume state that names the step to retry.
+
+    Args:
+        run: The run being driven.
+        current: The step the run is at.
+        transcript: The run's transcript so far.
+        events: The run's events so far.
+
+    Returns:
+        Nothing.
+    """
+    write_json_atomic(
+        run.run_dir / "resume.json",
+        {
+            "current": current,
+            "outputs": dict(run.outputs),
+            "visits": dict(run.visits),
+            "harness_use": dict(run.harness_use),
+            "prev_step": run.prev_step,
+            "transcript": transcript,
+            "events": events,
+        },
+    )
+
+
+def commit(
+    run: Any,
+    step_id: str,
+    signal: str,
+    harness: str,
+    task_path: Path,
+    output: str,
+    *,
+    via: str,
+    routed_to: str,
+    next_count: int,
+    kind: str,
+    transcript: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+    current_on_resume: str,
+    target: str | None = None,
+    terminal_state: str | None = None,
+) -> None:
+    """Journal and apply one accepted completion.
+
+    The rotation counter is advanced *here* and not before, so a step whose
+    journal write fails does not silently consume a slot.
+
+    Args:
+        run: The run being driven.
+        step_id: The step that completed.
+        signal: The signal line.
+        harness: The harness id.
+        task_path: The task file that was invoked.
+        output: The step's accepted output.
+        via: How the step routed.
+        routed_to: Where it routed.
+        next_count: The rotation counter the accepted invocation persists, which
+            accounts for any availability skips the plan recorded.
+        kind: ``"advance"`` or ``"terminal"``.
+        transcript: The run's transcript so far.
+        events: The run's events so far.
+        current_on_resume: The step the resume state should point at.
+        target: The next step, for an advance.
+        terminal_state: The terminal state name, for a terminal commit.
+
+    Returns:
+        Nothing.
+    """
+    run.outputs[step_id] = output
+    run.harness_use[step_id] = next_count
+    resume_after = {
+        "current": current_on_resume,
+        "outputs": dict(run.outputs),
+        "visits": dict(run.visits),
+        "harness_use": dict(run.harness_use),
+        "prev_step": step_id if kind == KIND_ADVANCE else run.prev_step,
+        "transcript": list(transcript),
+        "events": list(events),
+    }
+    record: dict[str, Any] = {
+        "version": COMMIT_VERSION,
+        "kind": kind,
+        "step": step_id,
+        "signal": signal,
+        "harness": harness,
+        "task_file": run_relative_path(run.run_dir, task_path),
+        "output": output,
+        "via": via,
+        "routed_to": routed_to,
+        "harness_use_after": dict(run.harness_use),
+        "resume_after": resume_after,
+        "transcript_after": list(transcript),
+        "events_after": list(events),
+    }
+    if kind == KIND_TERMINAL and terminal_state is not None:
+        record["terminal_state"] = terminal_state
+    if target is not None:
+        record["next_current"] = target
+    write_pending(run.run_dir, record)
+    apply_pending(run, record, note_completion, run.save_rotation)
+    clear_pending(run.run_dir)
+
+
+def result(
+    run: Any, state: str, transcript: list[dict[str, Any]], events: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Build the run's result.
+
+    The hook records travel with the result so a run stays reconstructible even
+    when a host-local override changed which hooks ran.
+
+    Args:
+        run: The run being driven.
+        state: The terminal state name.
+        transcript: The run's transcript.
+        events: The run's events.
+
+    Returns:
+        The result.
+    """
+    return {
+        "run_id": run.run_id,
+        "state": state,
+        "transcript": transcript,
+        "events": events,
+        "hooks": run.hook_records(),
+    }
+
+
+__all__ = [
+    "KIND_ADVANCE",
+    "KIND_TERMINAL",
+    "build_event",
+    "commit",
+    "result",
+    "transcript_row",
+    "write_resume",
+]

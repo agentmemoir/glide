@@ -1,0 +1,116 @@
+# glide — developer commands.
+#
+# uv is the toolchain (see AGENTS.md). Every recipe goes through `uv run`, so
+# there is no virtualenv to activate and no second way to do the same thing.
+#
+# Run `make` or `make help` for the list.
+
+UV          := uv
+RUN         := $(UV) run
+PY_SRC      := src
+TESTS       := tests
+EXAMPLES    := examples
+DOCS        := docs
+LINE_LIMIT  := 350
+
+.DEFAULT_GOAL := help
+.PHONY: help install sync lint fmt fmt-check typecheck test test-verbose \
+        lines leakscan check verify example-dryrun example-selftest \
+        selftest fuzz autoexit workers build clean distclean
+
+help: ## Show this help
+	@printf 'glide developer commands\n\n'
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@printf '\nLine limit: %s lines per Python file. Full gate: make check\n' '$(LINE_LIMIT)'
+
+# ---------------------------------------------------------------- setup ----
+
+install: sync ## Install the package and the dev dependency group
+
+sync: ## Sync the environment from uv.lock
+	$(UV) sync
+
+# ----------------------------------------------------------------- code ----
+
+lint: ## Lint (ruff check)
+	$(RUN) ruff check .
+
+fmt: ## Format (ruff format)
+	$(RUN) ruff format .
+
+fmt-check: ## Fail if formatting would change anything
+	$(RUN) ruff format --check .
+
+typecheck: ## Type-check the package (mypy, strict)
+	$(RUN) mypy $(PY_SRC)
+
+# ---------------------------------------------------------------- tests ----
+
+test: ## Run the test suite
+	$(RUN) pytest -q
+
+test-verbose: ## Run the test suite with per-test names
+	$(RUN) pytest -v
+
+# ---------------------------------------------------------------- gates ----
+
+lines: ## Enforce the per-file line limit (AGENTS.md)
+	@printf 'checking every Python file against the %s-line limit\n' '$(LINE_LIMIT)'
+	@files=$$(find $(PY_SRC) $(TESTS) -name '*.py' -type f 2>/dev/null); \
+	if [ -z "$$files" ]; then printf 'no Python files found\n'; exit 1; fi; \
+	printf '%s\n' "$$files" | xargs wc -l | awk -v lim=$(LINE_LIMIT) \
+		'$$NF == "total" { next } $$1 > lim { over = over $$0 "\n"; n++ } \
+		 END { if (n) { printf "OVER LIMIT:\n%s", over; \
+		 printf "%d file(s) exceed the %s-line limit. Split before adding.\n", n, lim; \
+		 exit 1 } \
+		 printf "all files within %s lines\n", lim }'
+
+leakscan: ## Scan tracked files for host paths, phase numbers, and secrets
+	@printf 'scanning for host paths, phase numbers, and credential assignments\n'
+	@git ls-files -z \
+		| grep -zv '^\.agents/' \
+		| xargs -0 grep -nEI \
+			'private/clio-private|clio-private|phase-[0-9]{6}|(api[_-]?key|token|secret|password)[[:space:]]*[:=]' \
+		&& { printf '\nLEAK SCAN FAILED: one hit is a failure, not a warning.\n'; exit 1; } \
+		|| { code=$$?; \
+		     if [ $$code -eq 1 ]; then printf 'clean\n'; exit 0; fi; exit $$code; }
+
+check: lint typecheck lines test ## The full local gate
+	@printf '\ncheck: lint, types, line limit, and tests all passed\n'
+
+verify: check leakscan ## The full gate plus the leak scan, as before a commit
+	@printf '\nverify: everything passed. Committing is a separate, explicit step.\n'
+
+# -------------------------------------------------------------- example ----
+
+example-dryrun: ## Validate the example pipeline and render every prompt
+	$(RUN) glide run --pipeline $(EXAMPLES)/pipeline.yaml \
+		--input run_number=1 --input task=README.md --dry-run
+
+example-selftest: ## Static harness checks against the example pipeline
+	$(RUN) glide selftest --pipeline $(EXAMPLES)/pipeline.yaml \
+		--input run_number=1 --input task=README.md
+
+selftest: example-selftest ## Alias for example-selftest
+
+fuzz: ## Randomized router property trials
+	$(RUN) glide fuzz --trials 50
+
+autoexit: ## Scripted auto-exit checks with a fake harness (no inference spend)
+	$(RUN) glide autoexit
+
+workers: ## Static worker-contract check, derived from the example pipeline
+	$(RUN) glide check-workers --pipeline $(EXAMPLES)/pipeline.yaml
+
+# ---------------------------------------------------------------- build ----
+
+build: ## Build the wheel and sdist
+	$(UV) build
+
+clean: ## Remove caches and build artefacts
+	rm -rf .pytest_cache .mypy_cache .ruff_cache dist build
+	find . -name '__pycache__' -type d -prune -exec rm -rf {} +
+
+distclean: clean ## Also remove the local environment
+	rm -rf .venv

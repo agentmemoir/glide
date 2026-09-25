@@ -1,0 +1,304 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The ledger: the run's authoritative record of what completed.
+
+``ledger.json`` is the single source of truth for completions. Each entry names
+the attempt that finished, proves it, and pins what it produced — the signal, the
+model, a hash of the task prompt, hashes of the artifacts, and the commit the work
+happened at. Older attempts stay on disk and are listed as superseded rather than
+deleted, because they are the forensic record of a step that was retried.
+
+Two design choices are load-bearing.
+
+**Re-proving, not re-reading.** On resume every entry is re-proven against the
+current state: outputs, task snapshots, and artifact hashes must still match, and
+a commit that moved invalidates the proofs. A ledger that is only read is a ledger
+that cannot detect a doctored run directory.
+
+**Deliberate exemptions.** Two cases are exempt, and each for a stated reason. A
+file a later step *intentionally* rewrites — a snapshot's ``from``, which the
+reviser edits in place — is exempt from the artifact pin, because its history is
+versioned by the snapshot's ``to`` backup instead. The step being resumed is
+exempt from the output pin, because its saved output is the interrupted attempt
+and it is about to re-run.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from pathlib import Path
+from typing import Any
+
+from glide.authority import LEDGER_FILENAME, load_ledger, task_files
+from glide.errors import Fail
+from glide.headpin import git_head
+from glide.jsonio import (
+    require_inside,
+    run_relative_path,
+    sha_file,
+    sha_str,
+    write_json_atomic,
+)
+
+# The keys a findings-style report must leave non-empty to count as actionable.
+# A report with neither is "nothing to do", which routes rather than fails.
+_ACTIONABLE_KEYS = ("findings", "addressed_issues")
+
+
+def artifact_is_empty(path: Path) -> bool:
+    """Whether a required artifact has no actionable content.
+
+    A findings-style report is actionable when either defect findings or directly
+    in-scope issue candidates remain. Any other artifact keeps the plain non-empty
+    rule.
+
+    Args:
+        path: The artifact.
+
+    Returns:
+        Whether the artifact should be treated as "nothing to do".
+
+    Raises:
+        Fail: The artifact exists but could not be read.
+    """
+    try:
+        text = Path(path).read_text()
+    except OSError as err:
+        raise Fail(f"required artifact is unreadable: {path}") from err
+    try:
+        report = json.loads(text)
+    except ValueError:
+        return not text.strip()
+    if isinstance(report, dict) and _ACTIONABLE_KEYS[0] in report:
+        return not report.get(_ACTIONABLE_KEYS[0]) and not report.get(
+            _ACTIONABLE_KEYS[1]
+        )
+    return not text.strip()
+
+
+def note_completion(
+    run: Any,
+    step_id: str,
+    signal: str,
+    harness: str,
+    *,
+    task_path: Path | None = None,
+    via: str | None = None,
+    routed_to: str | None = None,
+    stage_sha: str | None = None,
+) -> None:
+    """Record one authoritative completion proof for a step.
+
+    The signal, harness, and task snapshot are recorded together, so downstream
+    context can use the exact attempt that completed. Older task files stay on
+    disk and are listed as superseded.
+
+    Args:
+        run: The run that completed the step.
+        step_id: The step that completed.
+        signal: The signal line the run log carried.
+        harness: The harness id that did the work.
+        task_path: The task file that was invoked, when there was one.
+        via: How the completion was reached: an edge, an end, a skip, or a
+            blocked signal.
+        routed_to: Where the step routed to.
+        stage_sha: Hash of the stage file that rendered the task.
+
+    Raises:
+        Fail: The ledger is unreadable or malformed, or the task file is missing.
+    """
+    run_dir = Path(run.run_dir)
+    step = run.steps[step_id]
+    artifacts: dict[str, Any] = {}
+    for rel in (step.get("require_file"), (step.get("snapshot") or {}).get("to")):
+        if not rel:
+            continue
+        candidate = run_dir / rel
+        if candidate.is_file():
+            artifacts[rel] = {
+                "bytes": candidate.stat().st_size,
+                "sha256": sha_file(candidate),
+            }
+    ledger = _open_ledger(run_dir)
+    if step_id not in ledger["order"]:
+        ledger["order"].append(step_id)
+    current = run_relative_path(run_dir, task_path) if task_path is not None else None
+    task_sha = None
+    if task_path is not None:
+        candidate = Path(task_path)
+        if not candidate.is_absolute():
+            candidate = run_dir / candidate
+        if not candidate.is_file():
+            raise Fail(f"completion task file is missing: {task_path}")
+        task_sha = sha_file(candidate)
+    superseded = [
+        run_relative_path(run_dir, path)
+        for path in task_files(run_dir, step_id)
+        if run_relative_path(run_dir, path) != current
+    ]
+    entry: dict[str, Any] = {
+        "signal": signal,
+        "harness": harness,
+        "authoritative": True,
+        "agent": run.display_name(step_id, harness),
+        "visits": run.visits.get(step_id, 0),
+        "output_sha256": sha_str(run.outputs.get(step_id, "")),
+        "artifacts": artifacts,
+        "git_head": git_head(run.repo),
+        "superseded_task_files": superseded,
+    }
+    if task_path is not None:
+        entry["task_file"] = current
+        entry["task_sha256"] = task_sha
+    if stage_sha is not None:
+        entry["stage_sha256"] = stage_sha
+    if via is not None:
+        entry["via"] = via
+    if routed_to is not None:
+        entry["routed_to"] = routed_to
+    ledger["steps"][step_id] = entry
+    write_json_atomic(run_dir / LEDGER_FILENAME, ledger)
+
+
+def _open_ledger(run_dir: Path) -> dict[str, Any]:
+    """Read the ledger, or start a fresh one.
+
+    Args:
+        run_dir: The run directory.
+
+    Returns:
+        The ledger mapping, with ``order`` and ``steps`` guaranteed present.
+
+    Raises:
+        Fail: An existing ledger is unreadable or malformed. A malformed ledger is
+            never silently replaced: it is the only record of what completed.
+    """
+    ledger = load_ledger(run_dir)
+    if ledger is not None:
+        return ledger
+    return {"order": [], "steps": {}}
+
+
+def verify_ledger(
+    run: Any, outputs: dict[str, str], current: str | None = None
+) -> None:
+    """Re-prove every ledger entry against the current state.
+
+    Raises:
+        Fail: An entry names an unknown step, has lost its output, has a changed
+            output or artifact, or the commit moved since it completed.
+    """
+    run_dir = Path(run.run_dir)
+    path = run_dir / LEDGER_FILENAME
+    if not path.is_file():
+        return
+    ledger = load_ledger(run_dir)
+    if ledger is None:
+        return
+    mutable = {
+        (run.steps[sid].get("snapshot") or {}).get("from") for sid in run.steps
+    } - {None}
+    head_now = git_head(run.repo)
+    for sid in ledger["order"]:
+        if not isinstance(sid, str):
+            raise Fail("ledger: order contains a non-string step id")
+        if sid not in run.steps or sid not in ledger["steps"]:
+            raise Fail(f"ledger: entry for unknown step {sid!r}")
+        entry = ledger["steps"][sid]
+        if not isinstance(entry, dict):
+            raise Fail(f"ledger: entry for {sid!r} is not an object")
+        run.prove_authority(sid)
+        if sid not in outputs:
+            raise Fail(f"ledger: step {sid} completed earlier but its output is gone")
+        output_sha = entry.get("output_sha256")
+        if not isinstance(output_sha, str) or not output_sha:
+            raise Fail(f"ledger: step {sid} has no valid output hash")
+        if sid != current and sha_str(outputs[sid]) != output_sha:
+            raise Fail(f"ledger: step {sid} output changed since completion")
+        _verify_artifacts(run_dir, sid, entry, mutable)
+        if entry.get("git_head") and head_now and entry["git_head"] != head_now:
+            raise Fail(
+                f"ledger: git HEAD moved since step {sid} completed "
+                f"({entry['git_head'][:8]} -> {head_now[:8]})"
+            )
+
+
+def _verify_artifacts(
+    run_dir: Path, sid: str, entry: dict[str, Any], mutable: set[str]
+) -> None:
+    """Re-prove one entry's pinned artifacts.
+
+    Args:
+        run_dir: The run directory.
+        sid: The step the entry belongs to.
+        entry: The ledger entry.
+        mutable: Paths a later step intentionally rewrites, exempt from the pin.
+
+    Raises:
+        Fail: An artifact record is malformed, missing, or has changed.
+    """
+    artifacts = entry.get("artifacts", {})
+    if not isinstance(artifacts, dict):
+        raise Fail(f"ledger: step {sid} has invalid artifacts")
+    for rel, record in artifacts.items():
+        if (
+            not isinstance(rel, str)
+            or not isinstance(record, dict)
+            or not isinstance(record.get("sha256"), str)
+            or not record["sha256"]
+        ):
+            raise Fail(f"ledger: step {sid} has an invalid artifact record")
+        if rel in mutable:
+            continue
+        path = run_dir / rel
+        if not path.is_file():
+            raise Fail(f"ledger: step {sid} artifact {rel} is gone")
+        if sha_file(path) != record["sha256"]:
+            raise Fail(f"ledger: step {sid} artifact {rel} changed since completion")
+
+
+def snapshot_before(run: Any, step_id: str) -> None:
+    """Copy a step's ``snapshot.from`` to its ``snapshot.to``, once.
+
+    The target is never overwritten, so the second round of a loop compares
+    against what the *first* reviser received rather than against its own
+    predecessor's edits.
+
+    Args:
+        run: The run about to invoke the step.
+        step_id: The step whose snapshot to take.
+    """
+    snapshot = run.steps[step_id].get("snapshot")
+    if not snapshot:
+        return
+    run_dir = Path(run.run_dir)
+    src = run_dir / snapshot["from"]
+    dst = run_dir / snapshot["to"]
+    if dst.exists() or not src.exists():
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        dst.write_bytes(src.read_bytes())
+
+
+def contained(run_dir: Path, rel: str) -> Path:
+    """Resolve a run-relative path, refusing one that escapes.
+
+    Args:
+        run_dir: The run directory.
+        rel: The relative path.
+
+    Returns:
+        The resolved path inside the run directory.
+    """
+    return require_inside(run_dir, rel, "path")
+
+
+__all__ = [
+    "artifact_is_empty",
+    "contained",
+    "note_completion",
+    "snapshot_before",
+    "verify_ledger",
+]

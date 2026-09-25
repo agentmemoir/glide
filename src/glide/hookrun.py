@@ -1,0 +1,241 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Running lifecycle hooks, and recording that they ran.
+
+A hook is an external command. Two rules govern the call:
+
+* **The exit code is the contract.** Zero proceeds; nonzero fails at the point
+  it gates. A hook that fails is never retried and never ignored, because a gate
+  that can be talked past is not a gate.
+* **Context travels in the environment, and only the named context.** A hook is
+  a program the engine runs, so the pipeline's inputs are *not* forwarded
+  wholesale: an input may hold a path, an identifier, or a secret the host did
+  not mean to hand to every command it invokes.
+
+``on_interrupt`` is the constrained one. The operator has already cancelled, so
+that hook is bounded by a much shorter deadline and its failure can never change
+the exit code or touch the run's journal. Recovery is already owned by the crash
+journal and the operator's own command; a hook that could interfere with them
+would be a way to lose a run.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from glide.errors import Fail, HookFailure, HookMissing
+from glide.hooks import (
+    GATING,
+    LIFECYCLE_POINTS,
+    Argv,
+    HookSet,
+    command_hash,
+)
+
+# The environment prefix every hook sees.
+ENV_PREFIX = "GLIDE_"
+
+# Deadline for an ordinary hook, and the much shorter one for ``on_interrupt``.
+HOOK_TIMEOUT_S = 300.0
+INTERRUPT_TIMEOUT_S = 10.0
+
+# The exit status reported when a hook had to be killed for exceeding its
+# deadline. Distinct from any status a hook chose itself, so a hung hook is
+# never mistaken for a refusing one.
+TIMEOUT_EXIT = 124
+
+
+@dataclass(frozen=True, slots=True)
+class HookRecord:
+    """One hook invocation, as recorded in the run's state.
+
+    Attributes:
+        point: The lifecycle point.
+        command: The command, as an argument list.
+        command_sha256: The short hash from :func:`command_hash`.
+        source: ``"pipeline"`` or ``"override"``.
+        exit_code: The command's exit status, or ``None`` when it never ran.
+        duration_ms: Wall-clock milliseconds the command took.
+        skipped: The point was reached but had no runnable hook.
+    """
+
+    point: str
+    command: list[str]
+    command_sha256: str
+    source: str
+    exit_code: int | None = None
+    duration_ms: int | None = None
+    skipped: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        """Return the record in the shape written to the run's state.
+
+        Returns:
+            A JSON-serialisable mapping.
+        """
+        return {
+            "point": self.point,
+            "command": self.command,
+            "command_sha256": self.command_sha256,
+            "source": self.source,
+            "exit_code": self.exit_code,
+            "duration_ms": self.duration_ms,
+            "skipped": self.skipped,
+        }
+
+
+def hook_environment(
+    context: dict[str, str], base: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Build a hook's environment from the run's context.
+
+    Args:
+        context: The context values, already stringified.
+        base: The environment to build on, defaulting to the current one.
+
+    Returns:
+        The child's environment.
+    """
+    env = dict(base if base is not None else os.environ)
+    for key, value in context.items():
+        env[f"{ENV_PREFIX}{key.upper()}"] = str(value)
+    return env
+
+
+def run_hook(
+    hooks: HookSet,
+    point: str,
+    context: dict[str, str],
+    *,
+    cwd: Path,
+    base_env: dict[str, str] | None = None,
+) -> HookRecord:
+    """Run one hook and return its record.
+
+    Args:
+        hooks: The effective hook set.
+        point: The lifecycle point to run.
+        context: The context values passed through the environment.
+        cwd: The working directory for the hook.
+        base_env: The environment to build on, defaulting to the current one.
+
+    Returns:
+        The invocation record. A point with no hook is recorded as skipped, so
+        the run's record still shows the point was reached.
+
+    Raises:
+        Fail: The point is not a known lifecycle point.
+        HookMissing: The command could not be executed at all.
+        HookFailure: The command ran and exited nonzero, and the point gates.
+    """
+    if point not in LIFECYCLE_POINTS:
+        raise Fail(f"{point!r} is not a lifecycle point")
+    argv = hooks.get(point)
+    source = hooks.sources.get(point, "pipeline")
+    if not argv:
+        return _skipped(point, argv, source)
+    started = time.monotonic()
+    try:
+        result = subprocess.run(  # noqa: S603 - argv list, never a shell string
+            list(argv),
+            cwd=str(cwd),
+            env=hook_environment({**context, "hook_point": point}, base_env),
+            capture_output=True,
+            text=True,
+            timeout=INTERRUPT_TIMEOUT_S if point == "on_interrupt" else HOOK_TIMEOUT_S,
+            check=False,
+        )
+    except FileNotFoundError as err:
+        raise HookMissing(point, " ".join(argv), str(err)) from err
+    except subprocess.TimeoutExpired as err:
+        raise HookFailure(point, TIMEOUT_EXIT, f"exceeded its deadline: {err}") from err
+    except OSError as err:
+        raise HookMissing(point, " ".join(argv), str(err)) from err
+    elapsed = int((time.monotonic() - started) * 1000)
+    record = HookRecord(
+        point=point,
+        command=list(argv),
+        command_sha256=command_hash(argv),
+        source=source,
+        exit_code=result.returncode,
+        duration_ms=elapsed,
+    )
+    if result.returncode != 0 and LIFECYCLE_POINTS[point] == GATING:
+        raise HookFailure(point, result.returncode, _first_line(result.stderr))
+    return record
+
+
+def run_interrupt_hook(
+    hooks: HookSet, context: dict[str, str], *, cwd: Path
+) -> HookRecord:
+    """Run ``on_interrupt`` best-effort, so it can never change the exit.
+
+    Args:
+        hooks: The effective hook set.
+        context: The context values passed through the environment.
+        cwd: The working directory for the hook.
+
+    Returns:
+        The invocation record, or a skipped record when it could not run. A
+        failure here is deliberately swallowed: the operator is already
+        cancelling and must not be held up by the very hook told to report it.
+    """
+    try:
+        return run_hook(hooks, "on_interrupt", context, cwd=cwd)
+    except (Fail, OSError, subprocess.SubprocessError):
+        return _skipped(
+            "on_interrupt",
+            hooks.get("on_interrupt"),
+            hooks.sources.get("on_interrupt", "pipeline"),
+        )
+
+
+def _skipped(point: str, argv: Argv, source: str) -> HookRecord:
+    """Build the record for a point that was reached with no runnable hook.
+
+    Args:
+        point: The lifecycle point.
+        argv: The declared command, empty when disabled.
+        source: Where the declaration came from.
+
+    Returns:
+        A skipped record.
+    """
+    return HookRecord(
+        point=point,
+        command=list(argv),
+        command_sha256=command_hash(argv),
+        source=source,
+        skipped=True,
+    )
+
+
+def _first_line(text: str) -> str:
+    """Return the first non-empty line of some output, trimmed.
+
+    Args:
+        text: Captured stdout or stderr.
+
+    Returns:
+        One readable line, or a placeholder when there is none.
+    """
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()[:200]
+    return "no output"
+
+
+__all__ = [
+    "ENV_PREFIX",
+    "HOOK_TIMEOUT_S",
+    "INTERRUPT_TIMEOUT_S",
+    "HookRecord",
+    "hook_environment",
+    "run_hook",
+    "run_interrupt_hook",
+]

@@ -1,0 +1,135 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Reading a step's run log, and the console capture beside it.
+
+Two rules live here.
+
+**The run log is the record; the console capture is not.** A step keeps one
+``<step>-task-r<N>.log`` per invocation, plus a ``.tui.log`` mirror of everything
+the harness printed. Every search for "the" run log excludes the mirror, because
+a mirror holds a partial, escape-laden, redrawn copy of the console and treating
+it as the record would make a completion's provenance ambiguous.
+
+**The operator gets the exact command, not a description of it.** When a step has
+gone quiet with no signal, the recovery line names the precise ``printf`` to run.
+An operator who has to work out the quoting themselves will get it wrong, and a
+wrong signal line is worse than none.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from glide.errors import Fail
+from glide.signals import SIGNAL_SCAN_LINES, clean_mirror, find_signal, tail_text
+
+# Only the tail of the console capture is scanned: the capture is unbounded and
+# the signal can only be near its end.
+TAIL_BYTES = 65536
+
+# The suffix that marks a console capture rather than a run log.
+MIRROR_SUFFIX = ".tui.log"
+
+
+def run_logs(run_dir: Path, step_id: str) -> list[Path]:
+    """Return a step's run logs, oldest attempt first.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step to list for.
+
+    Returns:
+        The run-log paths, excluding console captures.
+    """
+    logs = [
+        path
+        for path in Path(run_dir).glob(f"{step_id}-task-r*.log")
+        if not path.name.endswith(MIRROR_SUFFIX)
+    ]
+    return sorted(logs, key=_attempt_number)
+
+
+def latest_run_log(run_dir: Path, step_id: str) -> Path | None:
+    """Return a step's most recent run log.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step to look at.
+
+    Returns:
+        The newest run log, or ``None`` when the step has none.
+    """
+    logs = run_logs(run_dir, step_id)
+    return logs[-1] if logs else None
+
+
+def _attempt_number(path: Path) -> int:
+    """Return the attempt number encoded in a run-log name.
+
+    Args:
+        path: The run-log path.
+
+    Returns:
+        The attempt number, or ``0`` when the name carries none.
+    """
+    stem = path.name[: -len(".log")] if path.name.endswith(".log") else path.stem
+    _, _, tail = stem.rpartition("-task-r")
+    try:
+        return int(tail)
+    except ValueError:
+        return 0
+
+
+def read_log(log_path: Path) -> str:
+    """Read a run log, refusing one that is empty.
+
+    An empty log is a failure, not an empty output. The step produced nothing
+    observable, and routing on that would advance the pipeline with no evidence
+    that the work happened.
+
+    Args:
+        log_path: The step's run log.
+
+    Returns:
+        The log text.
+
+    Raises:
+        Fail: The log is empty or whitespace only.
+    """
+    text = Path(log_path).read_text()
+    if not text.strip():
+        raise Fail(f"run log empty: {log_path}")
+    return text
+
+
+def mirror_signal(
+    log_text: str, tui_path: Path, when: list[str] | None, nonce: str | None
+) -> str | None:
+    """Find a completion signal that reached only the harness console.
+
+    Args:
+        log_text: The run log text.
+        tui_path: The console capture.
+        when: The step's routing map keys, or ``None`` for an end step.
+        nonce: The per-invocation token, or ``None``.
+
+    Returns:
+        The signal found in the capture, or ``None`` when the run log already
+        carried it. Returning ``None`` for the common case is deliberate: the
+        caller annotates the output as mirror-sourced only when it must.
+    """
+    if find_signal(log_text, when, nonce) is not None:
+        return None
+    captured = clean_mirror(tail_text(str(tui_path), TAIL_BYTES))
+    return find_signal(captured, when, nonce)
+
+
+__all__ = [
+    "MIRROR_SUFFIX",
+    "SIGNAL_SCAN_LINES",
+    "TAIL_BYTES",
+    "latest_run_log",
+    "mirror_signal",
+    "read_log",
+    "run_logs",
+]

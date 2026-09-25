@@ -1,0 +1,179 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Durable file writes and the path containment rule.
+
+Two rules live here because every authority record depends on them:
+
+* A JSON record is replaced atomically, so a crash never leaves a half-written
+  file that later reads as valid-but-wrong.
+* A path named by a state file is resolved and must stay inside the run
+  directory. A ledger that points outside it is a tampered ledger, not a
+  convenience.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import secrets
+from pathlib import Path
+
+from glide.errors import Fail
+
+
+def sha_str(text: str) -> str:
+    """Return the SHA-256 of a string, for content-identity pins.
+
+    Args:
+        text: The exact text to hash.
+
+    Returns:
+        The lowercase hex digest.
+    """
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def sha_file(path: Path) -> str:
+    """Return the SHA-256 of a file's bytes.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The lowercase hex digest.
+
+    Raises:
+        Fail: The file could not be read.
+    """
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError as err:
+        raise Fail(f"cannot read {path.name} for hashing ({err})") from err
+
+
+def write_json_atomic(path: Path, value: object) -> None:
+    """Replace a JSON record without ever leaving a half-written authority.
+
+    The temporary name carries a random token so two processes writing the same
+    record cannot collide on the scratch file.
+
+    Args:
+        path: The destination file.
+        value: Any JSON-serialisable record.
+
+    Raises:
+        Fail: The record could not be serialised or written.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    try:
+        tmp.write_text(json.dumps(value, indent=2))
+        tmp.replace(path)
+    except (OSError, TypeError, ValueError) as err:
+        raise Fail(f"cannot write {path.name}: {err}") from err
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+
+
+def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
+    """Read a JSON record, failing closed on anything present but unusable.
+
+    A *missing* file is a normal state and returns ``None`` when ``absent_ok``.
+    A file that exists but cannot be read or parsed is an error: silently
+    treating it as absent would drop a completion record that the engine is
+    supposed to trust.
+
+    Args:
+        path: The file to read.
+        absent_ok: Return ``None`` instead of raising when the file is missing.
+
+    Returns:
+        The decoded record, or ``None`` when absent.
+
+    Raises:
+        Fail: The file exists but is unreadable or does not parse.
+    """
+    try:
+        raw = Path(path).read_text()
+    except FileNotFoundError:
+        if absent_ok:
+            return None
+        raise Fail(f"{Path(path).name} is missing") from None
+    except OSError as err:
+        raise Fail(f"{Path(path).name} unreadable ({err})") from None
+    try:
+        return json.loads(raw)
+    except ValueError as err:
+        raise Fail(f"{Path(path).name} does not parse ({err})") from None
+
+
+def require_mapping(value: object, label: str) -> dict:
+    """Assert that a decoded record is a mapping.
+
+    Args:
+        value: The decoded JSON value.
+        label: The record's name, used in the error message.
+
+    Returns:
+        The value as a dict.
+
+    Raises:
+        Fail: The value was not a mapping.
+    """
+    if not isinstance(value, dict):
+        raise Fail(f"{label} is not a mapping")
+    return value
+
+
+def run_relative_path(run_dir: Path, path: Path | str) -> str:
+    """Return a run-dir-relative path, rejecting escapes and broken links.
+
+    Resolution happens *before* the containment test, so a symlink pointing out
+    of the run directory is caught rather than followed.
+
+    Args:
+        run_dir: The run directory that must contain the result.
+        path: An absolute path, or one relative to ``run_dir``.
+
+    Returns:
+        The path relative to ``run_dir``, as a POSIX-style string.
+
+    Raises:
+        Fail: The path resolves outside ``run_dir``, or cannot be resolved.
+    """
+    root = Path(run_dir).resolve()
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        return str(candidate.resolve().relative_to(root))
+    except (OSError, ValueError, RuntimeError) as err:
+        raise Fail(f"path escapes run directory: {path}") from err
+
+
+def require_inside(run_dir: Path, path: Path | str, label: str) -> Path:
+    """Resolve a state-file path and prove it stays inside the run directory.
+
+    Args:
+        run_dir: The run directory that must contain the result.
+        path: An absolute path, or one relative to ``run_dir``.
+        label: What the path is, used in the error message.
+
+    Returns:
+        The resolved absolute path.
+
+    Raises:
+        Fail: The path resolves outside ``run_dir``, or cannot be resolved.
+    """
+    root = Path(run_dir).resolve()
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        resolved = candidate.resolve()
+        resolved.relative_to(root)
+    except (OSError, ValueError, RuntimeError) as err:
+        raise Fail(f"{label} escapes the run directory") from err
+    return resolved

@@ -1,0 +1,154 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Deciding where a signalled step routes.
+
+Five outcomes, and they are checked in a fixed order so the result never depends
+on which rule happened to be tested first:
+
+1. **Blocked.** Any ``*_BLOCKED`` head ends the run as blocked, from any step.
+2. **Artifact gate.** A declared artifact is verified, or "nothing to do" routes
+   onward. This runs before every routing decision, *including an end step's* — a
+   step declaring both ``require_file`` and ``end`` used to have its gate skipped,
+   which made the declaration a silent no-op.
+3. **End.** A step with no routing map terminates at its declared state.
+4. **Exhausted.** An edge back into a step this run has already visited caps at
+   that step's ``max_rounds`` and then terminates.
+5. **Edge.** Otherwise, the matched signal's target.
+
+Two orderings are load-bearing. A blocked signal is checked *before* the routing
+map, so a step cannot route itself out of a blocked state by declaring a matching
+edge. And the gate runs before the end branch, so ``require_file`` means the same
+thing on every step.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from glide.errors import Fail
+from glide.ledger import artifact_is_empty
+from glide.signals import match_signal, signal_head
+
+
+def decide(
+    run: Any,
+    step_id: str,
+    step: dict[str, Any],
+    signal: str,
+    event: dict[str, Any],
+) -> dict[str, Any]:
+    """Decide where a signalled step routes.
+
+    Args:
+        run: The run being driven.
+        step_id: The step that signalled.
+        step: Its definition.
+        signal: The signal line.
+        event: The event being built, mutated in place to record the decision.
+
+    Returns:
+        A mapping with either ``blocked``, ``terminal`` (with ``state`` and
+        ``via``), or ``target`` and ``via``.
+
+    Raises:
+        Fail: The signal matches no edge, or a loop cap is hit with no
+            ``on_exhausted`` to fall back to. A cap with no fallback is a
+            pipeline bug, and routing onward anyway would silently ignore it.
+    """
+    head = signal_head(signal)
+    if head.endswith("BLOCKED"):
+        event["via"] = "blocked"
+        event["routed_to"] = "blocked"
+        return {"blocked": True}
+    # The artifact gate runs before *any* routing decision, including an end
+    # step's. A step declaring both `require_file` and `end` used to have its gate
+    # skipped entirely, which made the declaration a silent no-op — the worst kind
+    # of declaration, because it reads as protection and is not.
+    skip_to = skip_target(run, step_id, step, event)
+    if skip_to is not None:
+        return {"target": skip_to, "via": "skip"}
+    if "end" in step:
+        event["via"] = "end"
+        event["routed_to"] = step["end"]
+        return {"terminal": True, "state": str(step["end"]), "via": "end"}
+    key = match_signal(signal, step["when"])
+    if key is None:
+        raise Fail(f"step {step_id}: missing expected signal; signal was: {signal}")
+    target = str(step["when"][key])
+    if loop_exhausted(run, step, step_id, target):
+        if "on_exhausted" not in step:
+            raise Fail(f"step {step_id}: loop cap hit with no on_exhausted")
+        event["via"] = "exhausted"
+        event["routed_to"] = step["on_exhausted"]
+        return {
+            "terminal": True,
+            "state": str(step["on_exhausted"]),
+            "via": "exhausted",
+        }
+    event["via"] = "edge"
+    event["routed_to"] = target
+    return {"target": target, "via": "edge"}
+
+
+def skip_target(
+    run: Any, step_id: str, step: dict[str, Any], event: dict[str, Any]
+) -> str | None:
+    """Return the skip target when this step's artifact says there is nothing to do.
+
+    A required artifact that is *missing* is a failure, not an empty one: the step
+    claimed it would produce a file and did not. An artifact that is present but
+    carries nothing actionable is a legitimate "nothing to do".
+
+    Args:
+        run: The run being driven.
+        step_id: The step that signalled.
+        step: Its definition.
+        event: The event being built, mutated in place.
+
+    Returns:
+        The skip target, or ``None``.
+
+    Raises:
+        Fail: A required artifact is missing or unreadable.
+    """
+    if "require_file" not in step and "skip_when_empty" not in step:
+        return None
+    rel = step.get("require_file")
+    if rel is None:
+        empty = True
+    else:
+        path = run.run_dir / rel
+        if not path.is_file():
+            raise Fail(f"step {step_id}: signal received but {path} missing")
+        empty = artifact_is_empty(path)
+    if "skip_when_empty" in step and empty:
+        event["via"] = "skip"
+        event["routed_to"] = str(step["skip_when_empty"])
+        return str(step["skip_when_empty"])
+    return None
+
+
+def loop_exhausted(run: Any, step: dict[str, Any], step_id: str, target: str) -> bool:
+    """Whether routing into an already-visited step has hit the round cap.
+
+    The cap is on the *current* step's ``max_rounds``, counted by its own visits.
+    Counting the target's visits instead would let a loop that alternates between
+    two steps run forever, because neither ever accumulates visits on its own.
+
+    Args:
+        run: The run being driven.
+        step: The step's definition.
+        step_id: The step that signalled.
+        target: Where it is routing.
+
+    Returns:
+        Whether the cap is reached.
+    """
+    return (
+        target in run.visits
+        and "max_rounds" in step
+        and run.visits[step_id] >= step["max_rounds"]
+    )
+
+
+__all__ = ["decide", "loop_exhausted", "skip_target"]

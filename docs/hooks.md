@@ -1,0 +1,121 @@
+# Lifecycle hooks
+
+glide knows nothing about any host's phases, roadmaps, reservations, issue
+tracker, or publication. Everything a host needs to do enters through **hooks**: an
+external command at a named lifecycle point.
+
+A host's own concerns — claiming a unit of work before a run starts, syncing a
+checkout, notifying a chat, publishing a result, checking a policy file — are
+hook commands. None of them is engine behaviour.
+
+## The closed set of points
+
+| point | when | failure effect |
+|---|---|---|
+| `pre_run` | once, before the first step | stops the run; nothing has started |
+| `pre_step` | before each step invocation | that step does not run |
+| `post_step` | after a step's accepted signal, before routing | that step's completion is blocked |
+| `post_run` | once, after the terminal state | recorded; never changes the outcome |
+| `on_blocked` | on a blocked or rejected terminal state | recorded; never changes the outcome |
+| `on_interrupt` | on Ctrl-C or a signal | recorded; can never change the exit code |
+
+The set is **closed**. Adding a point is an engine change, not a config edit. An
+open-ended set would let a host invent a moment the engine never promised to
+honour, and a typo in a point name would disable a gate silently. Both are why an
+unknown point is refused.
+
+Which points *gate* and which are only *recorded* is fixed by the engine, not
+chosen by the host. A gate is a promise: a run that continued past `pre_run` would
+be doing something the host did not permit, and a step recorded complete before
+its own `post_step` ran has been recorded on incomplete evidence. A recorded point
+cannot change the outcome — a notification that failed did not un-complete the run
+— but it is still recorded, so a broken notification is visible rather than
+silent.
+
+## Declaring hooks
+
+In the versioned pipeline, so they are reviewed, diffed, and move with the pin:
+
+```yaml
+hooks:
+  pre_run: ["scripts/claim.sh"]
+  post_run: ["scripts/announce.sh", "finished"]
+  on_blocked: ["scripts/announce.sh", "blocked"]
+  pre_step: []          # explicitly disabled for this pipeline
+```
+
+Each hook is an argument list. A bare string is accepted as a one-element command.
+An empty list is a real declaration — "no hook here" — and is recorded as a
+difference from the versioned declaration.
+
+## A host-local override
+
+A host may need different hooks on a server than on a laptop, without editing
+git. That is supported as an **override, not a source of truth**:
+
+```toml
+# ~/.config/glide/hooks.toml   (or $XDG_CONFIG_HOME/glide/hooks.toml)
+[hooks]
+pre_run = ["scripts/claim-server.sh"]
+on_blocked = []
+```
+
+The override may replace or disable any point. A point it does not name keeps
+whatever the pipeline declared.
+
+The reason it is not the *only* declaration is drift: a host-local registry as
+the sole source of truth would make the same pinned commit behave differently on
+two machines with no diff and no record. So the effective set is recorded.
+
+## The contract
+
+- **The exit code is the contract.** Zero proceeds; nonzero fails at that point,
+  per the table above. A hook that fails is never retried and never ignored,
+  because a gate that can be talked past is not a gate.
+- **A declared hook that cannot be executed at all is an error**, distinct from one
+  that ran and refused. "Not installed" and "ran and said no" need different fixes.
+- **Context travels in the environment**, under a `GLIDE_` prefix:
+  `GLIDE_RUN_DIR`, `GLIDE_RUN_ID`, `GLIDE_PIPELINE`, `GLIDE_STEP`, `GLIDE_ATTEMPT`,
+  `GLIDE_HARNESS`, `GLIDE_SIGNAL`, `GLIDE_ROUTED_TO`, `GLIDE_STATE`,
+  `GLIDE_HOOK_POINT`.
+- **Inputs are not forwarded wholesale.** A hook is a program the engine runs, and
+  an input may hold a path, an identifier, or a secret the host did not mean to
+  hand to every command it invokes. Only the named context crosses.
+- **Hooks may write evidence into the run directory.** That is the run's own
+  directory, and it is where a receipt belongs.
+- **`on_interrupt` is bounded** by a much shorter deadline than every other point,
+  and its failure is swallowed. The operator has already cancelled; recovery is
+  owned by the crash journal and by `--mark-done`, and a hook that could interfere
+  with them would be a way to lose a run.
+
+## Recording
+
+Every hook that ran is written into the run's own state — `run.json` and the
+result payload — with its point, its command, a hash of that command, whether the
+declaration came from the pipeline or from an override, and its exit status. A
+point that was reached with no runnable hook is recorded as skipped, so the record
+shows the point was reached.
+
+That hash is what makes an override *visible* after the fact: the record shows the
+command that ran differs from the one the pipeline declared, without the record
+having to store the full command.
+
+```json
+{"point": "pre_run",
+ "command": ["scripts/claim.sh"],
+ "command_sha256": "9f2c1a0b7d3e4f55",
+ "source": "override",
+ "exit_code": 0,
+ "duration_ms": 214,
+ "skipped": false}
+```
+
+## The engine keeps no state of its own
+
+There is no glide home-directory registry. Any state a hook needs lives with its
+owner — for a host with a shared coordination board, that is the host's own
+versioned state, not something glide maintains on its behalf.
+
+The only cross-run state the engine keeps is the harness rotation counter, and it
+lives in the pipeline's declared `state_dir` inside the project. That is what
+makes rotation span executions without the engine owning anything.

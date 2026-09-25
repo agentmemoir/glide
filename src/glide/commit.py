@@ -1,0 +1,196 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The crash journal: one pending commit, written before anything else.
+
+Accepting a signal touches three durable files — the ledger, the rotation counter,
+and the resume state. A crash between them leaves a run that is *partly* recorded,
+and the next resume cannot tell whether the harness succeeded.
+
+So the order is fixed. Write ``.pending-commit.json`` first, carrying the full
+accepted output; then apply the three files idempotently; then clear the pending
+record. A crash at any boundary leaves the pending record on disk, and the next
+resume replays it instead of invoking the harness again.
+
+The record carries the **full accepted output**, not a reference to it, because
+the whole point is to survive a crash that cleared memory. A reference would be
+useless exactly when it is needed.
+
+Applying is idempotent: the ledger write overwrites the same entry, the rotation
+write sets the same counts, and the resume write replaces the same snapshot. So
+replaying twice is the same as replaying once.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from glide.errors import Fail
+from glide.jsonio import read_json, write_json_atomic
+
+# Journal format version. Bumped when the record shape changes incompatibly.
+COMMIT_VERSION = 1
+
+# The pending record, inside the run directory.
+PENDING_FILENAME = ".pending-commit.json"
+
+# Keys every pending record must carry. A record missing any of them cannot be
+# replayed, and guessing at it would advance a run on incomplete evidence.
+REQUIRED_KEYS = ("step", "signal", "harness", "task_file", "resume_after")
+
+# The two kinds of commit: advance to another step, or end the run.
+KIND_ADVANCE = "advance"
+KIND_TERMINAL = "terminal"
+
+
+def pending_path(run_dir: Path) -> Path:
+    """Return the pending-commit path for a run.
+
+    Args:
+        run_dir: The run directory.
+
+    Returns:
+        The path. Nothing is created here.
+    """
+    return Path(run_dir) / PENDING_FILENAME
+
+
+def write_pending(run_dir: Path, record: dict[str, Any]) -> None:
+    """Write the pending-commit record.
+
+    Args:
+        run_dir: The run directory.
+        record: The commit to replay.
+
+    Raises:
+        Fail: The record could not be written. The caller must not proceed to
+            invoke a harness on a journal it cannot write — the journal is the
+            only thing that makes the next crash recoverable.
+    """
+    try:
+        write_json_atomic(pending_path(run_dir), record)
+    except Fail as err:
+        raise Fail(f"cannot write the pending commit ({err})") from err
+
+
+def read_pending(run_dir: Path) -> dict[str, Any] | None:
+    """Read the pending-commit record, failing closed on anything unusable.
+
+    Args:
+        run_dir: The run directory.
+
+    Returns:
+        The record, or ``None`` when there is none.
+
+    Raises:
+        Fail: The record exists but has an unsupported version or is missing a
+            required key. A present-but-unusable journal is treated as a halt,
+            not as "no journal": a run that crashed mid-commit must not start
+            over and run the harness a second time.
+    """
+    data = read_json(pending_path(run_dir))
+    if data is None:
+        return None
+    path = pending_path(run_dir)
+    if not isinstance(data, dict) or data.get("version") != COMMIT_VERSION:
+        raise Fail(f"pending commit has an unsupported version: {path.name}")
+    for key in REQUIRED_KEYS:
+        if key not in data:
+            raise Fail(f"pending commit missing {key!r}: {path.name}")
+    return data
+
+
+def clear_pending(run_dir: Path) -> None:
+    """Remove the pending-commit record once it has been applied.
+
+    Args:
+        run_dir: The run directory.
+
+    Raises:
+        Fail: The record exists but could not be removed. Leaving it behind
+            would replay an already-applied commit on the next resume.
+    """
+    try:
+        pending_path(run_dir).unlink()
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        raise Fail(f"cannot clear the pending commit ({err})") from err
+
+
+def apply_pending(
+    run: Any,
+    record: dict[str, Any],
+    note: Callable[..., None],
+    save_rotation: Callable[[], None],
+) -> dict[str, Any]:
+    """Apply a pending commit to the ledger, the rotation counter, and resume.
+
+    Idempotent, and used for both the normal commit path and crash recovery. The
+    in-memory run state is restored from the record first, so the ledger's output
+    hash is computed over the *accepted* output even when a crash cleared it.
+
+    Args:
+        run: The run to advance.
+        record: The commit to apply.
+        note: Callable recording one completion, matching
+            :func:`glide.ledger.note_completion`.
+        save_rotation: Callable persisting the run's rotation counts.
+
+    Returns:
+        The resume snapshot that was applied.
+
+    Raises:
+        Fail: The record carries no resume snapshot, or its counts are unusable.
+    """
+    step = record["step"]
+    resume_after = record.get("resume_after")
+    if not isinstance(resume_after, dict):
+        raise Fail("pending commit has no resume snapshot")
+    if "output" in record:
+        outputs = dict(resume_after.get("outputs", {}))
+        outputs[step] = record["output"]
+        resume_after = dict(resume_after, outputs=outputs)
+    run.outputs = dict(resume_after.get("outputs", {}))
+    try:
+        run.visits = {
+            str(k): int(v) for k, v in dict(resume_after.get("visits", {})).items()
+        }
+        run.harness_use = {
+            str(k): int(v) for k, v in dict(resume_after.get("harness_use", {})).items()
+        }
+    except (TypeError, ValueError) as err:
+        raise Fail(f"pending commit has bad counts ({err})") from err
+    run.prev_step = resume_after.get("prev_step")
+    task_file = record.get("task_file")
+    task_path = Path(run.run_dir) / str(task_file) if task_file else None
+    note(
+        run,
+        step,
+        record["signal"],
+        record["harness"],
+        task_path=task_path,
+        via=record.get("via"),
+        routed_to=record.get("routed_to"),
+    )
+    if run.persist_rotation:
+        if not run.rotation_key:
+            raise Fail("rotation persistence needs a key")
+        save_rotation()
+    write_json_atomic(Path(run.run_dir) / "resume.json", resume_after)
+    return resume_after
+
+
+__all__ = [
+    "COMMIT_VERSION",
+    "KIND_ADVANCE",
+    "KIND_TERMINAL",
+    "PENDING_FILENAME",
+    "REQUIRED_KEYS",
+    "apply_pending",
+    "clear_pending",
+    "pending_path",
+    "read_pending",
+    "write_pending",
+]

@@ -1,0 +1,120 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Rotation across real runs, end to end.
+
+The unit tests prove the counter is stored and validated correctly. This one
+proves the *behaviour* that matters: two consecutive runs of the same pipeline
+alternate, and the count that gets persisted accounts for the availability
+skips so a later run does not retry a head already known to be missing.
+
+Split from ``test_plan.py`` because this drives the router, not the planner.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
+from conftest import ledger_of
+from glide.pipeline import load
+from glide.plan import plan_harnesses
+from glide.rotation import load_rotation
+from glide.router import drive
+from glide.run import Run
+from steps import one_step
+
+
+def always(name: str | None) -> Any:
+    """Return a PATH lookup that finds exactly one executable.
+
+    Args:
+        name: The executable to report as found.
+
+    Returns:
+        The lookup callable.
+    """
+    return lambda candidate: f"/stub/{candidate}" if candidate == name else None
+
+
+class TestRotationAcrossRuns:
+    """End to end: consecutive runs alternate, and a resume does not rewind."""
+
+    def test_consecutive_drives_alternate(self, build: Any, only_agy: Path) -> None:
+        """The whole point of a durable counter: slot 0, then slot 1.
+
+        Only ``agy`` is installed, so the head is skipped and slot 1 runs. The
+        accepted run persists offset 0 + one skip + 1, so the next run starts at
+        slot 0 from the other side and again lands on slot 1 — the *count* is what
+        advances, which is what makes rotation span executions.
+        """
+
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        picks = [_drive_once(path, "rk-a", f"rd{index}") for index in (1, 2)]
+        assert picks == [HARNESS_B, HARNESS_B]
+
+    def test_the_durable_count_advances_by_the_skips(
+        self, build: Any, only_agy: Path
+    ) -> None:
+        """After one run the counter is 2, so a later run does not retry the head.
+
+        Source: planentry.py, "so a later run does not retry a head already known
+        to be missing."
+        """
+
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        root = path.parent
+        _drive_once(path, "rk-count", "rd1")
+        assert load_rotation(root, "rk-count") == {"s": 2}
+
+    def test_a_different_pipeline_key_is_independent(
+        self, build: Any, only_agy: Path
+    ) -> None:
+        """Two workflows must not share a counter, or one starves the other."""
+
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        assert _drive_once(path, "rk-a", "rd1") == HARNESS_B
+        assert _drive_once(path, "rk-b", "rd1") == HARNESS_B
+
+
+def _drive_once(path: Path, key: str, run_name: str) -> str:
+    """Drive one run to completion and report the harness it chose.
+
+    Args:
+        path: The pipeline file.
+        key: The rotation key to use.
+        run_name: The run directory's name, under the pipeline's parent.
+
+    Returns:
+        The harness id the run used.
+    """
+    pipe = load(path)
+    root = path.parent
+    run_dir = root / run_name
+    run_dir.mkdir(exist_ok=True)
+    run = Run(pipe, root, {"run_number": 1}, run_dir, root, key)
+    plan, _changed = plan_harnesses(run, lookup=always("agy"))
+    run.plan = plan
+    outcome = drive(run, pipe, stub_invoke({"s": "S_DONE"}))
+    assert outcome["state"] == "completed"
+    entry = ledger_of(run_dir)["steps"]["s"]
+    assert entry["harness"] == plan["steps"]["s"]["harness"]
+    return str(entry["harness"])

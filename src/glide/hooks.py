@@ -1,0 +1,262 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The hook seam: the engine's only way to be told anything host-specific.
+
+glide knows nothing about any host's phases, roadmaps, reservations, issue
+tracker, or publication. Everything a host needs to do enters here, as an
+external command at a named lifecycle point.
+
+Three properties make this seam safe to build on.
+
+**The set of points is closed.** Adding a point is an engine change, not a
+config edit. An open-ended set would let a host invent a moment the engine never
+promised to honour.
+
+**A declared hook that is missing or fails stops the run at the point it
+gates.** Fail-closed, per point: some gates must halt the run, others are
+recorded and cannot change the outcome. Which is which is fixed in
+:data:`LIFECYCLE_POINTS`, not chosen by the host.
+
+**Hooks are recorded.** Every hook that actually ran is written into the run's
+own state with its command, a hash of that command, and its exit status. So a
+host-local override that changed a run's behaviour is visible in that run's
+record rather than silent.
+
+This module owns the *declaration* side. :mod:`glide.hookrun` owns execution.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from glide.errors import Fail
+
+# Whether a failing hook stops the run or is only recorded.
+GATING = "gating"
+RECORDED = "recorded"
+
+# The closed set of lifecycle points, each with what a failure means. ``pre_step``
+# and ``post_step`` gate their own step: a step that ran without the check the
+# host asked for has not been checked, and a step recorded as complete before its
+# own gate ran has been recorded on incomplete evidence.
+LIFECYCLE_POINTS: dict[str, str] = {
+    "pre_run": GATING,
+    "pre_step": GATING,
+    "post_step": GATING,
+    "post_run": RECORDED,
+    "on_blocked": RECORDED,
+    "on_interrupt": RECORDED,
+}
+
+# The name of the host-local override file inside the XDG config directory.
+OVERRIDE_FILENAME = Path("glide") / "hooks.toml"
+
+# A hook command is a list of strings. A bare string is accepted as a one-element
+# command, because that is what a TOML author naturally writes.
+Argv = tuple[str, ...]
+
+# Where a hook's command came from, recorded per run.
+SOURCE_PIPELINE = "pipeline"
+SOURCE_OVERRIDE = "override"
+
+
+def default_override_path() -> Path:
+    """Return the host-local override file's path, resolved at call time.
+
+    The path is computed per call rather than at import so a caller that
+    changes ``XDG_CONFIG_HOME`` — a test, or a host that sets it late — gets the
+    path it actually configured.
+
+    Returns:
+        ``$XDG_CONFIG_HOME/glide/hooks.toml``, falling back to
+        ``~/.config/glide/hooks.toml``.
+    """
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / OVERRIDE_FILENAME
+
+
+def as_argv(value: Any, label: str) -> Argv:
+    """Normalise a declared hook into an argument list.
+
+    Args:
+        value: The declared value: a string or a list of strings.
+        label: The lifecycle point, for error messages.
+
+    Returns:
+        The command as an argument list. An empty list means "no hook here",
+        which is a real declaration worth recording, not an absence.
+
+    Raises:
+        Fail: The value is not a string or list of strings, or a part is empty.
+    """
+    if isinstance(value, str):
+        parts = [value]
+    elif isinstance(value, list):
+        parts = [str(part) for part in value]
+    else:
+        raise Fail(f"hook {label}: must be a string or a list of strings")
+    if any(not part for part in parts):
+        raise Fail(f"hook {label}: contains an empty argument")
+    return tuple(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class HookSet:
+    """The effective hooks for one run.
+
+    Attributes:
+        commands: Point to its argument list. A point mapped to an empty tuple
+            was explicitly disabled for this run, which is recorded as a
+            difference from the versioned declaration.
+        sources: Point to where its command came from: ``"pipeline"`` for the
+            versioned declaration, ``"override"`` for the host-local file.
+    """
+
+    commands: dict[str, Argv] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)
+
+    def get(self, point: str) -> Argv:
+        """Return a point's command.
+
+        Args:
+            point: The lifecycle point name.
+
+        Returns:
+            The argument list, empty when the point has no runnable hook.
+        """
+        return self.commands.get(point, ())
+
+    def runs(self, point: str) -> bool:
+        """Whether a point has a runnable hook.
+
+        Args:
+            point: The lifecycle point name.
+
+        Returns:
+            Whether the point is declared with a non-empty command.
+        """
+        return bool(self.commands.get(point))
+
+    def declared_points(self) -> list[str]:
+        """Return every point this run resolved a command for.
+
+        Returns:
+            Point names, in lifecycle order, including points explicitly
+            disabled for this run.
+        """
+        return [point for point in LIFECYCLE_POINTS if point in self.commands]
+
+
+def resolve_hooks(
+    declared: dict[str, Any] | None,
+    override_path: Path | None = None,
+) -> HookSet:
+    """Resolve the effective hook set for a run.
+
+    Args:
+        declared: The pipeline's ``hooks`` block, which is the source of truth.
+        override_path: The host-local override file, read when it exists.
+
+    Returns:
+        The effective hooks, each tagged with where it came from.
+
+    Raises:
+        Fail: A declaration or override names an unknown lifecycle point, or has
+            a malformed value. An unknown point is refused rather than ignored: a
+            typo in a point name would otherwise disable a gate silently, which
+            is the exact failure mode the closed set exists to prevent.
+    """
+    commands: dict[str, Argv] = {}
+    sources: dict[str, str] = {}
+    for point, value in (declared or {}).items():
+        _check_known_point(point, f"pipeline hooks: {point!r}")
+        commands[point] = as_argv(value, point)
+        sources[point] = SOURCE_PIPELINE
+
+    path = override_path if override_path is not None else default_override_path()
+    if path is not None and Path(path).is_file():
+        for point, argv in _read_override(Path(path)).items():
+            commands[point] = argv
+            sources[point] = SOURCE_OVERRIDE
+    return HookSet(commands=commands, sources=sources)
+
+
+def _check_known_point(point: Any, label: str) -> None:
+    """Refuse a hook point that is not in the closed set.
+
+    Args:
+        point: The declared point name.
+        label: Where the declaration came from, for the error message.
+
+    Raises:
+        Fail: The point is not a known lifecycle point.
+    """
+    if point not in LIFECYCLE_POINTS:
+        raise Fail(
+            f"{label} is not a lifecycle point; known points are "
+            f"{sorted(LIFECYCLE_POINTS)}"
+        )
+
+
+def _read_override(path: Path) -> dict[str, Argv]:
+    """Read the host-local hook override file.
+
+    Args:
+        path: The override file.
+
+    Returns:
+        Point to its argument list.
+
+    Raises:
+        Fail: The file is unreadable, is not valid TOML, names an unknown point,
+            or has a malformed value.
+    """
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as err:
+        raise Fail(f"hook override {path.name} is unusable ({err})") from err
+    block = data.get("hooks") or {}
+    if not isinstance(block, dict):
+        raise Fail(f"hook override {path.name}: [hooks] must be a table")
+    resolved: dict[str, Argv] = {}
+    for point, value in block.items():
+        _check_known_point(point, f"hook override {path.name}: {point!r}")
+        resolved[point] = as_argv(value, point)
+    return resolved
+
+
+def command_hash(argv: Argv) -> str:
+    """Return a stable hash of a hook command, for the run's record.
+
+    The hash is what makes a host-local override *visible* after the fact: the
+    record shows that the command that ran differs from the one the pipeline
+    declared, without the record having to store the full command.
+
+    Args:
+        argv: The command as an argument list.
+
+    Returns:
+        A short hex digest.
+    """
+    return hashlib.sha256("\x00".join(argv).encode()).hexdigest()[:16]
+
+
+__all__ = [
+    "GATING",
+    "LIFECYCLE_POINTS",
+    "OVERRIDE_FILENAME",
+    "RECORDED",
+    "SOURCE_OVERRIDE",
+    "SOURCE_PIPELINE",
+    "Argv",
+    "HookSet",
+    "as_argv",
+    "command_hash",
+    "default_override_path",
+    "resolve_hooks",
+]

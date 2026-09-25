@@ -1,0 +1,218 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for how each harness CLI is launched, and for the catalog parser.
+
+A wrong launch shape is a *silent* failure: the CLI starts, does something
+else, and never writes a run log, so the step hangs rather than erroring. Each
+test therefore pins one adapter mistake that would fail that way.
+
+Split from ``test_harness.py`` because the registry (which harness ids exist)
+and the launch shape (how one is invoked) are separate contracts.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from glide.errors import Fail
+from glide.harness.catalog import (
+    CMD_LOCAL_ONLY_REFUSAL,
+    CMD_PROBE_REJECTIONS,
+    cmd_catalog_ids,
+)
+from glide.harness.launch import (
+    PERMISSIONS_AUTO_APPROVED,
+    TASK_POINTER,
+    agy_launch,
+    build_launch,
+    cmd_launch,
+    cursor_launch,
+    hermes_launch,
+    opencode_launch,
+)
+from glide.harness.registry import HarnessRef
+
+
+class TestLaunchShapes:
+    """Each adapter's argument list, and the one mistake each can make.
+
+    A wrong shape is a *silent* failure: the CLI starts, does something else, and
+    never writes a run log, so the step hangs rather than erroring.
+    """
+
+    def test_opencode_uses_the_full_tui(self) -> None:
+        """Not ``opencode run``, which exits when the session goes idle."""
+        launch = opencode_launch("p/m", None, "PTR")
+        assert launch.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
+        assert "run" not in launch.cmd
+
+    def test_opencode_injects_the_model_as_config(self) -> None:
+        """The v2 root TUI has no ``--model``, so config is the only channel."""
+        env = opencode_launch("p/m", None, "PTR").env
+        assert env is not None
+        assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == {"model": "p/m"}
+
+    def test_opencode_effort_becomes_a_primary_agent(self) -> None:
+        """An effort adds a default agent whose selector carries the variant."""
+        env = opencode_launch("p/m", "high", "PTR", "my_agent").env
+        assert env is not None
+        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        assert config["default_agent"] == "my_agent"
+        assert config["agents"]["my_agent"] == {
+            "mode": "primary",
+            "model": "p/m#high",
+        }
+
+    def test_opencode_standalone_is_always_present(self) -> None:
+        """Without it the TUI attaches to a shared service and ignores the config."""
+        assert "--standalone" in opencode_launch("p/m", None, "PTR").cmd
+
+    def test_opencode_model_auto_injects_nothing(self) -> None:
+        """``auto`` means the CLI's own default applies."""
+        assert "OPENCODE_CONFIG_CONTENT" not in (
+            opencode_launch("auto", "high", "PTR").env or {}
+        )
+
+    def test_agy_prompt_flag_is_last(self) -> None:
+        """``-i`` takes a *value*: anything after it becomes prompt text.
+
+        Source: launch.py, "``-i`` takes the prompt as its *value*, so it must come
+        last. Placed earlier it swallows the following token as prompt text."
+        """
+        cmd = agy_launch("m", "high", "PTR").cmd
+        assert cmd[-1] == "PTR" and cmd[-2] == "-i"
+        assert cmd.index("--effort") < cmd.index("-i")
+
+    def test_agy_auto_approves_permissions(self) -> None:
+        """An unattended stage cannot answer an approval dialog."""
+        assert "--dangerously-skip-permissions" in agy_launch("m", None, "PTR").cmd
+
+    def test_cursor_prompt_is_last_and_model_is_optional(self) -> None:
+        """``auto`` means no ``--model`` at all."""
+        assert cursor_launch("auto", "PTR").cmd == ["agent", "PTR"]
+        assert cursor_launch("m", "PTR").cmd == ["agent", "--model", "m", "PTR"]
+
+    def test_hermes_usage_file_precedes_the_subcommand(self) -> None:
+        """It is a top-level flag; after ``chat`` hermes rejects the invocation."""
+        cmd = hermes_launch(
+            HarnessRef("hermes", None, "m", None), "/t.md", "/u.json"
+        ).cmd
+        assert cmd.index("--usage-file") < cmd.index("chat")
+
+    def test_hermes_without_a_provider_omits_the_split(self) -> None:
+        """A single-segment model goes to ``-m`` alone."""
+        cmd = hermes_launch(HarnessRef("hermes", None, "m", None), "/t.md", None).cmd
+        assert "--provider" not in cmd and "-m" in cmd
+
+    def test_command_code_launches_interactive(self) -> None:
+        """Never ``-p``: a headless run would exit before writing its signal."""
+        cmd = cmd_launch("m", "high", "PTR").cmd
+        assert cmd == [
+            "cmd",
+            "--trust",
+            "--yolo",
+            "--skip-onboarding",
+            "-m",
+            "m",
+            "--effort",
+            "high",
+            "PTR",
+        ]
+        assert "-p" not in cmd
+
+    def test_command_code_auto_approves_permissions(self) -> None:
+        """Which is also what makes the idle reminder safe here."""
+        assert "--yolo" in cmd_launch("m", None, "PTR").cmd
+
+    def test_dispatch_rejects_an_unknown_cli(self) -> None:
+        """Validation catches this first; the check keeps a direct caller honest."""
+        with pytest.raises(Fail, match="no command mapping"):
+            build_launch(HarnessRef("nope", None, "m", None), "PTR")
+
+    @pytest.mark.parametrize("cli", ["cursor", "hermes"])
+    def test_prompting_clis_are_excluded_from_the_reminder(self, cli: str) -> None:
+        """A CLI that may wait at a dialog is never typed into.
+
+        Source: launch.py, "A CLI that might be waiting at a confirmation dialog
+        is never typed into, because the nudge could answer the dialog."
+        """
+        assert cli not in PERMISSIONS_AUTO_APPROVED
+
+    @pytest.mark.parametrize("cli", ["opencode", "agy", "cmd"])
+    def test_auto_approved_clis_are_reminder_eligible(self, cli: str) -> None:
+        """The reminder is only safe where permissions are already approved."""
+        assert cli in PERMISSIONS_AUTO_APPROVED
+
+    def test_task_pointer_states_the_log_contract(self) -> None:
+        """The pointer restates the signal rule, because chat is not the log.
+
+        Source: launch.py, "The harness receives a short pointer to its task file"
+        — and the pointer must say that a chat summary alone never counts.
+        """
+        assert "chat text alone never counts" in TASK_POINTER
+        assert "nonce" in TASK_POINTER
+
+
+class TestCommandCodeCatalog:
+    """Spend-free catalog parsing, and what it must exclude."""
+
+    LISTING = (
+        "Available models  ·  2 models\n\nOpen Source\n\n"
+        "deepseek/deepseek-v4-flash   fast hybrid-attention reasoning\n"
+        "Moonshotai/Kimi-K3   long-horizon coding\n\n"
+        'Pass the full id, or just the short name after the last "/":\n'
+        "Docs:  https://example.invalid/docs\n\n"
+        "Decision models (headless only)\n"
+        "typesafe/jev  typed questions in, probabilities out\n"
+    )
+
+    def test_rows_are_read_and_lowercased(self) -> None:
+        """The listing lowercases ids; the catalog spells some mixed-case.
+
+        Source: catalog.py, "the listing lowercases ids while the catalog itself
+        spells some mixed-case; the CLI accepts either spelling, so matching is
+        case-insensitive."
+        """
+        assert cmd_catalog_ids(self.LISTING) == {
+            "deepseek/deepseek-v4-flash",
+            "moonshotai/kimi-k3",
+        }
+
+    def test_headless_only_models_are_excluded(self) -> None:
+        """An interactive stage naming one would be refused at launch."""
+        assert "typesafe/jev" not in cmd_catalog_ids(self.LISTING)
+
+    def test_section_headings_are_not_ids(self) -> None:
+        """A heading has single-space padding, so the row pattern skips it."""
+        assert "open source" not in cmd_catalog_ids(self.LISTING)
+
+    def test_footer_text_is_not_an_id(self) -> None:
+        """Neither is the trailing help block."""
+        assert not any("docs" in item for item in cmd_catalog_ids(self.LISTING))
+
+    def test_ids_containing_a_colon_are_dropped(self) -> None:
+        """A colon-bearing id cannot be written as a harness id at all.
+
+        Source: catalog.py, "A catalog id containing a colon cannot be written as a
+        harness id and must not be used." Offering one would produce a step that
+        can never validate, because the only colon a harness id may hold is the one
+        separating the cli word from the model.
+        """
+        assert "vendor/model:free" not in cmd_catalog_ids(
+            "vendor/model:free   free tier\n"
+        )
+
+    def test_empty_listing_yields_nothing(self) -> None:
+        """No output means no models, not an error."""
+        assert cmd_catalog_ids("") == set()
+
+    def test_rejection_markers_are_lowercase(self) -> None:
+        """Matching is done against lowercased output, so they must be too."""
+        for marker in CMD_PROBE_REJECTIONS:
+            assert marker == marker.lower()
+
+    def test_resolved_pair_is_recognised(self) -> None:
+        """The local-only refusal means the pair *resolved*, which is a pass."""
+        assert CMD_LOCAL_ONLY_REFUSAL == "local-only mode"

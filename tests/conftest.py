@@ -1,0 +1,222 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Shared fixtures.
+
+Two rules make the whole suite hermetic, and both are enforced here rather than
+remembered per test:
+
+* **A fake PATH with stub CLIs.** Any test that exercises harness availability
+  points PATH at a temp directory of stub executables *and* points HOME at the same
+  temp root. The engine prepends its own install directories to PATH before every
+  availability check, so without a fake HOME a "hermetic" test would still reach
+  the developer's real CLIs.
+* **A pipeline builder, not hand-written YAML.** Every test declares its steps and
+  bindings through one helper, so a test file never has to keep a valid pipeline in
+  sync with the format by hand.
+
+The text those helpers generate lives in ``tests/builders.py``; this module is only
+the fixtures and the constants.
+"""
+
+from __future__ import annotations
+
+import stat
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from builders import (
+    BINARIES,
+    HARNESS_A,
+    HARNESS_B,
+    HARNESS_C,
+    NAMES,
+    ledger_of,
+    make_stub_bin,
+    pipeline_yaml,
+    read_json,
+    resume_of,
+    stage_text,
+    stub_invoke,
+    write_stage,
+)
+
+__all__ = [
+    "BINARIES",
+    "HARNESS_A",
+    "HARNESS_B",
+    "HARNESS_C",
+    "NAMES",
+    "all_installed",
+    "build",
+    "fake_path",
+    "hook_script",
+    "hooks_dir",
+    "ledger_of",
+    "make_stub_bin",
+    "only_agy",
+    "pipeline_yaml",
+    "read_json",
+    "resume_of",
+    "run_dir",
+    "stage_text",
+    "stub_invoke",
+    "write_stage",
+]
+
+
+@pytest.fixture
+def fake_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
+    """Return a helper that points PATH and HOME at a temp directory.
+
+    HOME moves too because the engine prepends ``~/.local/bin`` and
+    ``~/.opencode/bin`` to PATH before every availability check. Without a fake
+    HOME, a test that "proves" a CLI is absent would still find the developer's
+    real one.
+
+    Args:
+        tmp_path: The per-test temp directory.
+        monkeypatch: pytest's monkeypatch fixture.
+
+    Returns:
+        A callable taking the executable names to make available.
+    """
+    root = tmp_path / "fakehome"
+    root.mkdir()
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root / ".config"))
+
+    def install(*names: str) -> Path:
+        """Point PATH at a stub directory holding the named executables.
+
+        Args:
+            *names: The executables to make available.
+
+        Returns:
+            The stub directory.
+        """
+        binaries = make_stub_bin(root / "bin", names)
+        monkeypatch.setenv("PATH", f"{binaries}:/usr/bin:/bin")
+        return binaries
+
+    return install
+
+
+@pytest.fixture
+def only_agy(fake_path: Callable[..., Path]) -> Path:
+    """Install only the ``agy`` stub, so a missing head can be observed.
+
+    Args:
+        fake_path: The fake-PATH helper.
+
+    Returns:
+        The stub directory.
+    """
+    return fake_path("agy")
+
+
+@pytest.fixture
+def all_installed(fake_path: Callable[..., Path]) -> Path:
+    """Install every stub binary the fixture harnesses need.
+
+    Args:
+        fake_path: The fake-PATH helper.
+
+    Returns:
+        The stub directory.
+    """
+    return fake_path(*sorted(set(BINARIES.values())))
+
+
+@pytest.fixture
+def build(tmp_path: Path) -> Callable[..., Path]:
+    """Return a helper that writes a pipeline and its stages into a temp tree.
+
+    Args:
+        tmp_path: The per-test temp directory.
+
+    Returns:
+        A callable taking a step mapping and returning the pipeline file path.
+    """
+
+    def make(steps: dict[str, Any], **kwargs: Any) -> Path:
+        """Write the pipeline and a default stage per step that needs one.
+
+        Args:
+            steps: Step id to its definition. A step without a ``stage`` key gets
+                a generated stage declaring exactly the placeholders it binds. The
+                mapping is copied, so one step definition may be reused across
+                several pipelines.
+            **kwargs: Forwarded to :func:`pipeline_yaml`.
+
+        Returns:
+            The pipeline file path.
+        """
+        root = tmp_path / "wf"
+        (root / "stages").mkdir(parents=True, exist_ok=True)
+        steps = {sid: dict(step) for sid, step in steps.items()}
+        for sid, step in steps.items():
+            if "stage" in step:
+                continue
+            step["stage"] = f"stages/{sid}.md"
+            write_stage(
+                root / "stages",
+                f"{sid}.md",
+                name=f"stage_{sid.replace('-', '_')}",
+                placeholders=sorted(step.get("bindings", {})),
+            )
+        path = root / "pipeline.yaml"
+        path.write_text(pipeline_yaml(steps, **kwargs))
+        return path
+
+    return make
+
+
+@pytest.fixture
+def hooks_dir(tmp_path: Path) -> Path:
+    """Return a directory for hook scripts.
+
+    The hooks a test runs are real shell scripts, not stubs: the boundary under
+    test is the exit code, and faking that would test the fake.
+
+    Args:
+        tmp_path: The per-test temp directory.
+
+    Returns:
+        The directory, created.
+    """
+    path = tmp_path / "hooks"
+    path.mkdir()
+    return path
+
+
+def hook_script(path: Path, body: str) -> Path:
+    """Write an executable shell script.
+
+    Args:
+        path: Where to write it.
+        body: The script body, without the shebang.
+
+    Returns:
+        The written path, made executable.
+    """
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return path
+
+
+@pytest.fixture
+def run_dir(tmp_path: Path) -> Path:
+    """Return an empty run directory for a test.
+
+    Args:
+        tmp_path: The per-test temp directory.
+
+    Returns:
+        The run directory, created.
+    """
+    path = tmp_path / "rd"
+    path.mkdir()
+    return path

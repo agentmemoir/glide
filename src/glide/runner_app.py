@@ -1,0 +1,255 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The application sequence: plan, gate, drive, record.
+
+This is the order of operations for one ``glide run``, and the order is the design.
+
+1. **Ledger maintenance**, if asked for, before anything else touches the run.
+2. **The harness plan is decided before the job starts.** A step with nothing
+   installed, or a plan the operator declines, must stop the run *before* the
+   ``pre_run`` hook has run — so nothing has been claimed, synced, or notified.
+3. **The plan is written to disk before the first harness starts.** The plan names
+   the model for every stage; an unsaved plan must not start a job.
+4. **The ``pre_run`` hook gates the run.** A host's claim, its sync, its policy
+   checks all live there, and a failure stops the run at that point.
+5. **Drive, then record the terminal state and the hooks that ran.**
+6. **The resume state is deleted only on a non-blocked finish.** A blocked run is
+   resumable, so its resume state is the operator's way back in.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from glide.cliparse import (
+    EXIT_CONFIG,
+    EXIT_INTERRUPTED,
+    EXIT_OK,
+    EXIT_TERMINAL,
+    config_error_payload,
+    emit,
+    interrupted_payload,
+    note,
+)
+from glide.errors import Aborted, Fail
+from glide.harness.registry import default_lookup, ensure_harness_path
+from glide.markdone import mark_done
+from glide.migration import audit, migrate
+from glide.plan import plan_harnesses, render_plan, save_plan
+from glide.planprompt import prompt_plan
+from glide.render import render_task
+from glide.router import drive
+from glide.run import Run
+from glide.runprep import (
+    BLOCKED,
+    archive_fresh,
+    clear_resume,
+    guard_finished,
+    load_resume,
+    on_interrupt,
+    plan_offsets,
+    write_result,
+)
+
+
+def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
+    """Run one pipeline to a terminal state, or preview it.
+
+    Args:
+        run: The run to execute.
+        args: The parsed command-line arguments.
+        dry_run: Validate and print every prompt without invoking a harness.
+
+    Returns:
+        The process exit code.
+    """
+    try:
+        if getattr(args, "audit_ledger", False) or getattr(
+            args, "migrate_ledger", False
+        ):
+            report = (
+                migrate(run.run_dir)
+                if getattr(args, "migrate_ledger", False)
+                else audit(run.run_dir)
+            )
+            emit(report)
+            clean = not report.get("ambiguous") and not report.get("errors")
+            return EXIT_OK if clean else EXIT_TERMINAL
+        if getattr(args, "repin_head", False):
+            from glide.headpin import repin_head
+
+            emit(repin_head(run, getattr(args, "repin_reason", None)))
+            return EXIT_OK
+        if dry_run:
+            return preview(run, args)
+        if getattr(args, "mark_done", None):
+            return recover(run, args)
+        return live(run, args)
+    except Aborted as err:
+        emit(config_error_payload(err))
+        return EXIT_CONFIG
+    except KeyboardInterrupt:
+        on_interrupt(run)
+        emit(interrupted_payload(run.run_dir))
+        return EXIT_INTERRUPTED
+    except Fail as err:
+        on_interrupt(run, best_effort=True)
+        emit(config_error_payload(err))
+        return EXIT_CONFIG
+
+
+def preview(run: Run, args: Any) -> int:
+    """Validate a pipeline and print every rendered prompt, invoking nothing.
+
+    A preview shows the same harness map a live run would use, and optionally
+    prompts for it, but saves nothing: a previewed choice is not kept.
+
+    Args:
+        run: The run to preview.
+        args: The parsed command-line arguments.
+
+    Returns:
+        ``0`` when the pipeline validates and every step renders.
+    """
+    # A preview has no completions, so prior-step context cannot come from a
+    # ledger. Turning this off stops a preview demanding authority it has no way
+    # to have.
+    run.require_authoritative = False
+    plan, _changed = plan_harnesses(
+        run, fresh=getattr(args, "fresh", False), lookup=_lookup()
+    )
+    if getattr(args, "customize_harness", False):
+        prompt_plan(run, plan, run.display_any)
+    run.plan = plan
+    note(render_plan(plan) + "\n  (dry run: nothing saved)")
+    for step_id in run.steps:
+        _preview_step(run, step_id, plan, args)
+    print("dry-run ok: pipeline validates, all steps render")
+    return EXIT_OK
+
+
+def _preview_step(run: Run, step_id: str, plan: dict[str, Any], args: Any) -> None:
+    """Print one step's preview block.
+
+    Args:
+        run: The run being previewed.
+        step_id: The step to preview.
+        plan: The run's harness plan.
+        args: The parsed command-line arguments.
+
+    Returns:
+        Nothing.
+    """
+    entry = plan["steps"][step_id]
+    prompt = render_task(run, step_id, harness_name=entry["display"])
+    print(f"===== step {step_id} =====")
+    print(f"harness: {[option['harness'] for option in entry['options']]}")
+    print(f"planned: {entry['harness']} ({entry['display']})")
+    if entry["skipped"]:
+        print(
+            "  skipped (CLI binary not on PATH): "
+            + ", ".join(
+                f"{item['harness']} ({item['missing_binary']})"
+                for item in entry["skipped"]
+            )
+        )
+    print(f"prompt: {len(prompt.encode())} bytes -> {run.run_dir}/{step_id}-task-r1.md")
+    if getattr(args, "show_prompts", False):
+        print(prompt)
+
+
+def recover(run: Run, args: Any) -> int:
+    """Record a finished-but-unsignalled step and advance the run.
+
+    Args:
+        run: The run to advance.
+        args: The parsed command-line arguments.
+
+    Returns:
+        ``0`` when the step advanced or reached a terminal state, ``1`` otherwise.
+    """
+    step_id, signal = args.mark_done
+    outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
+    write_result(run, outcome)
+    if outcome["state"] != BLOCKED:
+        clear_resume(run)
+    emit(outcome)
+    state = str(outcome["state"])
+    advanced = state == "advanced" or state in run.pipe.ends
+    return EXIT_OK if advanced else EXIT_TERMINAL
+
+
+def live(run: Run, args: Any) -> int:
+    """Run a pipeline for real.
+
+    Args:
+        run: The run to execute.
+        args: The parsed command-line arguments.
+
+    Returns:
+        The process exit code.
+
+    Raises:
+        Fail: The run already finished, a resume target is unproven, or the
+            driver itself failed.
+    """
+    guard_finished(run, getattr(args, "fresh", False))
+    resumed = load_resume(run, args)
+    # Deciding the map before the pre_run hook is deliberate: a plan this run
+    # cannot honour must stop it having claimed anything.
+    plan, changed = plan_harnesses(
+        run,
+        fresh=getattr(args, "fresh", False),
+        offsets=plan_offsets(run, resumed),
+        lookup=_lookup(),
+    )
+    if getattr(args, "customize_harness", False):
+        prompt_plan(run, plan, run.display_any)
+    run.plan = plan
+
+    archive_fresh(run, getattr(args, "fresh", False))
+    run.run_dir.mkdir(parents=True, exist_ok=True)
+    if changed:
+        save_plan(run.run_dir, plan)
+    note(render_plan(plan, run.run_dir / "harnesses.json"))
+    run.hook("pre_run", state="starting")
+
+    from glide.invoke import invoke
+
+    outcome = drive(run, run.pipe, invoke, resumed)
+    state = str(outcome["state"])
+    run.hook("post_run" if state != BLOCKED else "on_blocked", state=state)
+    write_result(run, outcome)
+    if state != BLOCKED:
+        clear_resume(run)
+    emit(outcome)
+    return EXIT_OK if state == "completed" else EXIT_TERMINAL
+
+
+def _lookup() -> Any:
+    """Return the real PATH lookup, after extending PATH for harness installs.
+
+    The availability check and the invocation must see the same PATH, or a skip
+    could be decided against a PATH the harness would not have run under.
+
+    Returns:
+        The ``which`` callable.
+    """
+    ensure_harness_path()
+    return default_lookup
+
+
+def payload(value: Any) -> str:
+    """Render a value as compact JSON, for a one-line stderr note.
+
+    Args:
+        value: The value to render.
+
+    Returns:
+        The JSON text.
+    """
+    return json.dumps(value)
+
+
+__all__ = ["execute", "live", "payload", "preview", "recover"]

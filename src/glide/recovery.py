@@ -1,0 +1,155 @@
+# Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Recovering a run that was interrupted.
+
+Three paths, in order of preference, and the order is the point: each one is
+strictly more trustworthy than the next.
+
+1. **A pending commit.** The previous invocation accepted a signal and wrote its
+   intent before all durable files landed. Replaying it is exactly right: the
+   harness already did the work, and re-invoking it would double-spend and race
+   on the run directory.
+2. **A completed ledger entry whose output hash matches.** The completion is
+   durable and the advancement is not, so the routing is re-derived from the
+   ledger rather than by running the harness again.
+3. **The resume snapshot alone.** Trusted as-is, but only after its ledger has
+   been re-proven against the current state.
+
+A stale pending commit with no resume state is also replayed, for the same
+reason: a previous fresh start crashed mid-commit, and starting over would run
+the harness twice.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from glide.authority import output_matches
+from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
+from glide.errors import Fail
+from glide.ledger import verify_ledger
+from glide.routelog import result, write_resume
+
+
+def restore(
+    run: Any,
+    pipe: Any,
+    resumed: dict[str, Any] | None,
+    transcript: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> str | dict[str, Any] | None:
+    """Restore a previous attempt, replaying a pending commit when one exists.
+
+    Args:
+        run: The run being driven.
+        pipe: The validated pipeline.
+        resumed: The resume snapshot, or ``None`` for a fresh start.
+        transcript: The transcript list to fill.
+        events: The event list to fill.
+
+    Returns:
+        The step to continue at, ``None`` to start at the pipeline's start step, or
+        a finished result when recovery completed the run.
+
+    Raises:
+        Fail: The resume snapshot is corrupt, or the ledger no longer proves.
+    """
+    if resumed is None:
+        run.seed_rotation()
+        pending = read_pending(run.run_dir)
+        return None if pending is None else replay(run, pending, transcript, events)
+    if not isinstance(resumed, dict) or resumed.get("current") not in run.steps:
+        raise Fail("resume.json is corrupt or its step resolves nowhere")
+    run.outputs = dict(resumed.get("outputs", {}))
+    run.visits = {str(k): int(v) for k, v in dict(resumed.get("visits", {})).items()}
+    run.merge_rotation(resumed)
+    run.prev_step = resumed.get("prev_step")
+    current = str(resumed["current"])
+    transcript[:] = list(resumed.get("transcript", []))
+    events[:] = list(resumed.get("events", []))
+
+    pending = read_pending(run.run_dir)
+    if pending is not None:
+        return replay(run, pending, transcript, events)
+
+    completed = already_completed(run, current)
+    if completed is not None:
+        routed = completed.get("routed_to")
+        if routed in pipe.ends:
+            return result(run, str(routed), transcript, events)
+        if isinstance(routed, str) and routed in run.steps:
+            run.prev_step, current = current, routed
+            write_resume(run, current, transcript, events)
+    verify_ledger(run, run.outputs, current)
+    return current
+
+
+def replay(
+    run: Any,
+    pending: dict[str, Any],
+    transcript: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> str | dict[str, Any]:
+    """Apply a pending commit and report where the run should continue.
+
+    Args:
+        run: The run being driven.
+        pending: The pending commit.
+        transcript: The transcript list to fill.
+        events: The event list to fill.
+
+    Returns:
+        The step to continue at, or a finished result.
+
+    Raises:
+        Fail: The pending commit could not be applied.
+    """
+    after = apply_pending(run, pending, _note, run.save_rotation)
+    clear_pending(run.run_dir)
+    transcript[:] = list(after.get("transcript", []))
+    events[:] = list(after.get("events", []))
+    if pending.get("kind") == KIND_TERMINAL:
+        return result(
+            run, str(pending.get("terminal_state", "completed")), transcript, events
+        )
+    return str(after.get("current", run.pipe.start))
+
+
+def already_completed(run: Any, step_id: str) -> dict[str, Any] | None:
+    """Return a step's entry when its output already proves it completed.
+
+    Args:
+        run: The run being driven.
+        step_id: The step to check.
+
+    Returns:
+        The ledger entry when it proves completion, else ``None``. An unprovable
+        entry is treated as "not completed", which is the safe direction: the
+        step re-runs rather than advancing on a record that cannot be trusted.
+    """
+    try:
+        attempt = run.prove_authority(step_id)
+    except Fail:
+        return None
+    if attempt is None or step_id not in run.outputs:
+        return None
+    return attempt if output_matches(attempt, run.outputs[step_id]) else None
+
+
+def _note(run: Any, *args: Any, **kwargs: Any) -> None:
+    """Record one completion, forwarding to the ledger.
+
+    Exists so :func:`glide.commit.apply_pending` can be handed a plain callable
+    and so this module does not need the ledger's full signature.
+
+    Args:
+        run: The run being driven.
+        *args: Positional arguments for the ledger's recorder.
+        **kwargs: Keyword arguments for the ledger's recorder.
+    """
+    from glide.ledger import note_completion
+
+    note_completion(run, *args, **kwargs)
+
+
+__all__ = ["already_completed", "replay", "restore"]
