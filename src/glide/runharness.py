@@ -12,13 +12,18 @@ its own traps, all of which have bitten before:
 * **The plan's skips are reported, not silently applied.** An operator seeing a
   stage run a model that is not the head of its list needs to know which entries
   were walked over and why.
-* **Rotation advances only on acceptance.** ``harness_for`` peeks without
+* **Rotation advances only on acceptance.** :meth:`harness_for` peeks without
   consuming, so attributing already-finished work never shifts the counter.
+
+The attributes this mixin reads are declared here rather than reached for with
+``getattr``. That is what lets a type checker verify the lookups, and it keeps the
+contract between the mixin and :class:`glide.run.Run` written down in one place.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from glide.harness.registry import binary_for, is_harness_available
@@ -26,6 +31,18 @@ from glide.harness.registry import binary_for, is_harness_available
 
 class HarnessLookup:
     """Harness resolution for a run, mixed into :class:`glide.run.Run`."""
+
+    # Declared, not fetched. A `getattr` here would hide a rename from the checker.
+    steps: dict[str, dict[str, Any]]
+    stages: dict[str, Any]
+    harness_use: dict[str, int]
+    plan: dict[str, Any] | None
+    persist_rotation: bool
+    rotation_key: str
+    repo: Path
+    run_dir: Path
+    run_id: str
+    pipe_path: Path | None
 
     def display_name(self, step_id: str, harness: str) -> str:
         """Return a harness id's display name, as this step's stage declares it.
@@ -37,8 +54,8 @@ class HarnessLookup:
         Returns:
             The display name, or the raw id when the stage does not declare one.
         """
-        stage = self.stages[step_id]  # type: ignore[attr-defined]
-        return stage.display_name(harness)
+        stage: Any = self.stages[step_id]
+        return str(stage.display_name(harness))
 
     def harnesses(self, step_id: str) -> list[str]:
         """Return a step's declared harness ids, in rotation order.
@@ -50,7 +67,8 @@ class HarnessLookup:
             The harness ids. The order is the stage file's rotation order, which
             is the only place that order is declared.
         """
-        return list(self.stages[step_id].harnesses)  # type: ignore[attr-defined]
+        stage: Any = self.stages[step_id]
+        return [str(item) for item in stage.harnesses]
 
     def options(
         self, sid: str, lookup: Callable[[str], str | None]
@@ -64,11 +82,11 @@ class HarnessLookup:
         Returns:
             One option mapping per declared harness id.
         """
-        stage = self.stages[sid]  # type: ignore[attr-defined]
+        stage: Any = self.stages[sid]
         return [
             {
-                "harness": harness,
-                "display": stage.display_name(harness),
+                "harness": str(harness),
+                "display": str(stage.display_name(harness)),
                 "binary": binary_for(harness),
                 "available": is_harness_available(harness, lookup),
             }
@@ -87,11 +105,11 @@ class HarnessLookup:
             a machine missing a CLI still renders the real prompt rather than
             failing.
         """
-        plan = getattr(self, "plan", None) or {}
-        entry = plan.get("steps", {}).get(step_id)
+        entry = (self.plan or {}).get("steps", {}).get(step_id)
         if entry:
             return str(entry["harness"])
-        return self.stages[step_id].harnesses[0]  # type: ignore[attr-defined]
+        stage: Any = self.stages[step_id]
+        return str(stage.harnesses[0])
 
     def harness_for(self, step_id: str) -> str:
         """Return a step's harness without consuming anything.
@@ -106,13 +124,11 @@ class HarnessLookup:
         Returns:
             The harness id.
         """
-        plan = getattr(self, "plan", None) or {}
-        entry = plan.get("steps", {}).get(step_id)
+        entry = (self.plan or {}).get("steps", {}).get(step_id)
         if entry:
             return str(entry["harness"])
         declared = self.harnesses(step_id)
-        used = getattr(self, "harness_use", {})
-        return declared[used.get(step_id, 0) % len(declared)]
+        return declared[self.harness_use.get(step_id, 0) % len(declared)]
 
     def select_harness(
         self, step_id: str
@@ -131,15 +147,21 @@ class HarnessLookup:
 
         Raises:
             Fail: The step is unknown.
+            HarnessUnavailable: Nothing for this step is installed. Raised before
+                any task, log, or ledger file exists.
         """
-        if self.plan is None:  # type: ignore[attr-defined]
-            self.ensure_plan()  # type: ignore[attr-defined]
-        entry = self.plan["steps"][step_id]  # type: ignore[attr-defined]
+        plan = self.plan or self.ensure_plan()
+        entry: dict[str, Any] = plan["steps"][step_id]
         skipped = [
             (item["harness"], item["missing_binary"])
             for item in entry.get("skipped", [])
         ]
-        return entry["harness"], skipped, entry["index"], entry["next_count"]
+        return (
+            str(entry["harness"]),
+            skipped,
+            int(entry["index"]),
+            int(entry["next_count"]),
+        )
 
     def ensure_plan(
         self,
@@ -162,16 +184,12 @@ class HarnessLookup:
         from glide.harness.registry import default_lookup
         from glide.plan import plan_harnesses
 
-        if getattr(self, "plan", None) is None:
-            chosen = (
-                offsets
-                if offsets is not None
-                else dict(getattr(self, "harness_use", {}))
-            )
-            self.plan, _changed = plan_harnesses(  # type: ignore[attr-defined]
+        if self.plan is None:
+            chosen = offsets if offsets is not None else dict(self.harness_use)
+            self.plan, _changed = plan_harnesses(
                 self, offsets=chosen, lookup=lookup or default_lookup
             )
-        return self.plan  # type: ignore[attr-defined]
+        return self.plan
 
 
 __all__ = ["HarnessLookup"]

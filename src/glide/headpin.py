@@ -81,8 +81,9 @@ def repin_head(run: Any, reason: str) -> dict[str, Any]:
         raise Fail("repin: no ledger.json in the run directory")
     if not isinstance(reason, str) or not reason.strip():
         raise Fail("repin: --repin-reason is required and must say why HEAD moved")
-    ledger = read_json(ledger_path, absent_ok=False)
-    steps = ledger.get("steps") if isinstance(ledger, dict) else None
+    decoded = read_json(ledger_path, absent_ok=False)
+    ledger: dict[str, Any] = decoded if isinstance(decoded, dict) else {}
+    steps = ledger.get("steps")
     if not isinstance(steps, dict) or not steps:
         raise Fail("repin: ledger.json has no steps mapping")
     head = git_head(run.repo)

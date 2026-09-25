@@ -53,14 +53,18 @@ class StepSource(Protocol):
     Declared as a protocol rather than an abstract base class because the planner
     is read-only over the run: it must not depend on the router's internals, and
     the router must not have to implement an interface to be plannable.
+
+    A real run always has a run directory and a rotation key, so both are concrete
+    here. ``plan_path`` still accepts ``None`` for a caller that has no directory
+    yet, which is how a caller driving a run in memory saves nothing.
     """
 
     steps: dict[str, dict[str, Any]]
-    rotation_key: str | None
+    rotation_key: str
     persist_rotation: bool
     run_id: str
     repo: Path
-    run_dir: Path | None
+    run_dir: Path
     pipe_path: Path | None
 
     def harnesses(self, sid: str) -> list[str]:
@@ -74,7 +78,9 @@ class StepSource(Protocol):
         """
         ...
 
-    def options(self, sid: str, lookup: Callable[[str], str | None]) -> list[dict]:
+    def options(
+        self, sid: str, lookup: Callable[[str], str | None]
+    ) -> list[dict[str, Any]]:
         """Return a step's options with live availability.
 
         Args:

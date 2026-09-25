@@ -224,9 +224,12 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
     if not path.is_file():
         raise Fail(f"--mark-done: no resume state at {path}")
     try:
-        resumed = json.loads(path.read_text())
+        decoded: object = json.loads(path.read_text())
     except ValueError as err:
         raise Fail(f"resume.json does not parse ({err})") from err
+    if not isinstance(decoded, dict):
+        raise Fail(f"resume.json is not a mapping: {path}")
+    resumed: dict[str, Any] = decoded
     if resumed.get("current") != step_id:
         raise Fail(
             f"--mark-done: resume is at {resumed.get('current')!r}, not {step_id!r}"

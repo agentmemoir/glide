@@ -25,6 +25,7 @@ from glide.dominate import dominators
 from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
+from glide.hooks import HookSet
 from glide.ledger import verify_ledger
 from glide.rotation import load_rotation
 from glide.run import Run
@@ -79,7 +80,7 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         Fail: No resume state exists, it does not parse, or the resume target has
             unproven dominators.
     """
-    from glide import cli
+    from glide.cliparse import note
 
     path = run.run_dir / RESUME_FILENAME
     want_from = getattr(args, "from_step", None)
@@ -94,13 +95,16 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     if not path.is_file():
         raise Fail(f"no resume state at {path} (nothing to continue)")
     try:
-        resumed = json.loads(path.read_text())
+        decoded: object = json.loads(path.read_text())
     except ValueError as err:
         raise Fail(f"resume.json does not parse ({err})") from err
+    if not isinstance(decoded, dict):
+        raise Fail(f"resume.json is not a mapping: {path}")
+    resumed: dict[str, Any] = decoded
     verify_ledger(run, resumed.get("outputs", {}), resumed.get("current"))
     if want_from:
         rebase_on_step(run, resumed, want_from)
-    cli.note(
+    note(
         json.dumps(
             {"resuming": resumed["current"], **assess(run, resumed.get("current"))}
         )
@@ -215,11 +219,11 @@ def archive_fresh(run: Run, fresh: bool) -> None:
     """
     if not fresh or not run.run_dir.exists():
         return
-    from glide import cli
+    from glide.cliparse import note
 
     backup = Path(f"{run.run_dir}.prev-{int(time.time())}")
     shutil.move(str(run.run_dir), str(backup))
-    cli.note(json.dumps({"fresh": True, "archived": str(backup)}))
+    note(json.dumps({"fresh": True, "archived": str(backup)}))
 
 
 def plan_offsets(run: Run, resumed: dict[str, Any] | None) -> dict[str, int]:
@@ -291,9 +295,8 @@ def on_interrupt(run: Run, best_effort: bool = False) -> None:
         Nothing.
     """
     try:
-        record = run_interrupt_hook(
-            run.hooks, {"run_dir": str(run.run_dir)}, cwd=run.repo
-        )
+        hooks = run.hooks or HookSet()
+        record = run_interrupt_hook(hooks, {"run_dir": str(run.run_dir)}, cwd=run.repo)
     except Exception:  # noqa: BLE001 - an interrupt hook can never raise out
         return
     if not best_effort:

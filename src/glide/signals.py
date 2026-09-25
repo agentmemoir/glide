@@ -188,9 +188,7 @@ def find_signal(
     return None
 
 
-def log_done(
-    text: str, when: Sequence[str] | None, nonce: str | None = None
-) -> bool:
+def log_done(text: str, when: Sequence[str] | None, nonce: str | None = None) -> bool:
     """True when a completion signal is visible in a run log.
 
     Args:
@@ -222,7 +220,7 @@ def last_line(text: str) -> str:
     return TS_PREFIX_RE.sub("", lines[-1], count=1)
 
 
-def clean_mirror(data: bytes | str) -> str:
+def clean_mirror(data: bytes | bytearray | str) -> str:
     """Decode console bytes and strip escape sequences for matching.
 
     Args:

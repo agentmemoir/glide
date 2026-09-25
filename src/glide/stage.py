@@ -177,11 +177,12 @@ def _load_harnesses(path: Path, declared: object) -> list[str]:
             "'<cli>:<provider>/<model>[@<effort>]' (provider and effort "
             "optional) or a list of them"
         )
-    for harness in raw:
+    ids = [str(item) for item in raw]
+    for harness in ids:
         if harness.partition(":")[0] not in KNOWN_CLIS:
             raise Fail(f"{path.name}: unknown harness cli in {harness!r}")
         parse_harness(harness)
-    return list(raw)
+    return ids
 
 
 def _load_harness_names(

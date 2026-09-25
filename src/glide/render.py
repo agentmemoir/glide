@@ -42,7 +42,9 @@ DEFAULT_SEP = "\n\n"
 _UNSEEN = ...
 
 
-def resolve(run: Any, step_id: str, src: Any, ctx: dict, seen: frozenset[str]) -> str:
+def resolve(
+    run: Any, step_id: str, src: Any, ctx: dict[str, Any], seen: frozenset[str]
+) -> str:
     """Resolve one binding source to text.
 
     Args:
@@ -61,19 +63,19 @@ def resolve(run: Any, step_id: str, src: Any, ctx: dict, seen: frozenset[str]) -
     """
     if isinstance(src, str):
         try:
-            return src.format(**ctx)
+            return str(src.format(**ctx))
         except (KeyError, ValueError, IndexError) as err:
             raise Fail(
                 f"step {step_id}: binding {src!r} formats badly ({err})"
             ) from err
     if "output" in src:
-        return run.outputs.get(src["output"], "")
+        return str(run.outputs.get(str(src["output"]), ""))
     if "prev_output" in src:
-        return run.outputs.get(run.prev_step, "") if run.prev_step else ""
+        return str(run.outputs.get(run.prev_step, "")) if run.prev_step else ""
     if "task" in src:
         return _task_text(run, step_id, src["task"], seen)
-    parts = [resolve(run, step_id, sub, ctx, seen) for sub in src["join"]]
-    return src.get("sep", DEFAULT_SEP).join(parts)
+    parts = [resolve(run, step_id, item, ctx, seen) for item in src["join"]]
+    return str(src.get("sep", DEFAULT_SEP)).join(parts)
 
 
 def _task_text(run: Any, step_id: str, source_sid: str, seen: frozenset[str]) -> str:
@@ -111,7 +113,7 @@ def _task_text(run: Any, step_id: str, source_sid: str, seen: frozenset[str]) ->
     )
 
 
-def _snapshot_text(run: Any, source_sid: str, attempt: dict) -> str:
+def _snapshot_text(run: Any, source_sid: str, attempt: dict[str, Any]) -> str:
     """Read and verify the stored task snapshot a ledger entry names.
 
     Args:
@@ -176,12 +178,12 @@ def render_task(
         seen = frozenset({step_id})
     elif step_id in seen:
         raise Fail(f"task reference cycle at step {step_id}")
-    stage = run.stages[step_id]
-    step = run.steps[step_id]
-    sub = dict(run.ctx(step_id), agent=step_id, round=run.visits.get(step_id, 1))
+    stage: Any = run.stages[step_id]
+    step: dict[str, Any] = run.steps[step_id]
+    context = dict(run.ctx(step_id), agent=step_id, round=run.visits.get(step_id, 1))
     values = {
-        name: resolve(run, step_id, src, sub, seen | {step_id})
-        for name, src in step["bindings"].items()
+        name: resolve(run, step_id, source, context, seen | {step_id})
+        for name, source in step["bindings"].items()
     }
     # {{harness}} always resolves: the actual invocation name when given, else
     # this step's planned name. It is never a pipeline binding, so a prompt can

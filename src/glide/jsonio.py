@@ -18,6 +18,7 @@ import hashlib
 import json
 import secrets
 from pathlib import Path
+from typing import Any
 
 from glide.errors import Fail
 
@@ -104,12 +105,13 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
     except OSError as err:
         raise Fail(f"{Path(path).name} unreadable ({err})") from None
     try:
-        return json.loads(raw)
+        decoded: object = json.loads(raw)
     except ValueError as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
+    return decoded
 
 
-def require_mapping(value: object, label: str) -> dict:
+def require_mapping(value: object, label: str) -> dict[str, Any]:
     """Assert that a decoded record is a mapping.
 
     Args:

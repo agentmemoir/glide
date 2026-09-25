@@ -161,12 +161,13 @@ def check_launch_shapes() -> list[dict[str, Any]]:
         One result per adapter.
     """
     results: list[dict[str, Any]] = []
-    cmd, env = opencode_launch("provider/some-model", "high", "PTR", "stage_agent")
-    config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    launch = opencode_launch("provider/some-model", "high", "PTR", "stage_agent")
+    env = launch.env or {}
+    config = json.loads(str(env["OPENCODE_CONFIG_CONTENT"]))
     results.append(
         _check(
             "opencode launch carries model and effort as config",
-            cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
+            launch.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
             and config["model"] == "provider/some-model"
             and config["default_agent"] == "stage_agent"
             and config["agents"]["stage_agent"]
@@ -174,11 +175,12 @@ def check_launch_shapes() -> list[dict[str, Any]]:
             "no --model flag exists on the root TUI, so config is the only channel",
         )
     )
-    bare, bare_env = opencode_launch("auto", "high", "PTR")
+    bare = opencode_launch("auto", "high", "PTR")
+    bare_env = bare.env or {}
     results.append(
         _check(
             "opencode launch with model=auto injects no config",
-            bare == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
+            bare.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
             and "OPENCODE_CONFIG_CONTENT" not in bare_env,
             "the CLI's own default applies",
         )

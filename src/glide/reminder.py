@@ -125,7 +125,9 @@ def reminder_due(
         return False
     if last_operator:
         return False
-    return now - quiet_since >= plan["first_s"] * (plan["backoff"] ** sent)
+    first = float(plan["first_s"])
+    backoff = float(plan["backoff"])
+    return bool(now - quiet_since >= first * (backoff**sent))
 
 
 def looks_like_prompt(mirror: str) -> bool:

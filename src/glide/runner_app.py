@@ -79,7 +79,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         if getattr(args, "repin_head", False):
             from glide.headpin import repin_head
 
-            emit(repin_head(run, getattr(args, "repin_reason", None)))
+            emit(repin_head(run, str(getattr(args, "repin_reason", "") or "")))
             return EXIT_OK
         if dry_run:
             return preview(run, args)

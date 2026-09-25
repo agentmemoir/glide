@@ -99,7 +99,7 @@ class Run(HarnessLookup):
                 return self.pipe.run_id.format(**self.inputs, run_dir=str(self.run_dir))
             except (KeyError, ValueError, IndexError) as err:
                 raise Fail(f"run_id template formats badly ({err})") from err
-        return self.run_dir.name
+        return str(self.run_dir.name)
 
     def ctx(self, step_id: str) -> dict[str, Any]:
         """Return the rendering context for a step.
@@ -155,10 +155,9 @@ class Run(HarnessLookup):
         Returns:
             The display name, or the raw id.
         """
-        for step_id in self.steps:
-            stage = self.stages[step_id]
+        for stage in self.stages.values():
             if harness in stage.harness_names:
-                return stage.display_name(harness)
+                return str(stage.display_name(harness))
         return harness
 
     # ---------------------------------------------------------- rotation --

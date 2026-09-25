@@ -232,7 +232,7 @@ def write_task(run: Any, step_id: str, prompt: str) -> Path:
     Raises:
         Fail: The file could not be written.
     """
-    path = run.run_dir / f"{step_id}-task-r{run.visits[step_id]}.md"
+    path: Path = run.run_dir / f"{step_id}-task-r{run.visits[step_id]}.md"
     try:
         path.write_text(prompt)
     except OSError as err:

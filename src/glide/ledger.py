@@ -196,9 +196,11 @@ def verify_ledger(
     ledger = load_ledger(run_dir)
     if ledger is None:
         return
-    mutable = {
-        (run.steps[sid].get("snapshot") or {}).get("from") for sid in run.steps
-    } - {None}
+    mutable: set[str] = {
+        str((run.steps[sid].get("snapshot") or {}).get("from"))
+        for sid in run.steps
+        if (run.steps[sid].get("snapshot") or {}).get("from") is not None
+    }
     head_now = git_head(run.repo)
     for sid in ledger["order"]:
         if not isinstance(sid, str):

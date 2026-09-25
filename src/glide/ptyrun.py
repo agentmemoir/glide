@@ -27,7 +27,6 @@ from typing import Any
 from glide.attach import (
     KillStep,
     PtyUnavailable,
-    read_log,
     restore_terminal,
     run_plain,
     terminate,
@@ -45,7 +44,7 @@ from glide.ptysession import (
     spawn,
     stdin_fd,
 )
-from glide.runlog import mirror_signal
+from glide.runlog import mirror_signal, read_log
 
 # The reported attach mode, so an operator reading stderr knows whether console
 # capture is on — which is also how they tell whether the pty path was taken.
