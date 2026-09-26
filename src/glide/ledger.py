@@ -222,7 +222,9 @@ def verify_ledger(
         if entry.get("git_head") and head_now and entry["git_head"] != head_now:
             raise Fail(
                 f"ledger: git HEAD moved since step {sid} completed "
-                f"({entry['git_head'][:8]} -> {head_now[:8]})"
+                f"({entry['git_head'][:8]} -> {head_now[:8]}). "
+                f"If the move is your own commit, re-point the ledger and "
+                f"resume: --repin-head --repin-reason <why HEAD moved>"
             )
 
 

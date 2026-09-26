@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from builders import stub_invoke
+from builders import ledger_of, stub_invoke
 from glide.errors import Fail
 from glide.ledger import verify_ledger
 from glide.router import drive
@@ -99,3 +99,20 @@ class TestVerification:
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
         verify_ledger(run, run.outputs, current="s")  # must not raise
+
+    def test_a_moved_commit_names_the_recovery(
+        self, build: Any, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """A moved pin stops the run, and the error says how to recover.
+
+        Source: a live run that blocked on `git HEAD moved` with no pointer
+        to the repin command.
+        """
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        drive(run, run.pipe, stub_invoke())
+        ledger = ledger_of(run.run_dir)
+        ledger["steps"]["s"]["git_head"] = "a" * 40
+        (run.run_dir / "ledger.json").write_text(json.dumps(ledger))
+        monkeypatch.setattr("glide.ledger.git_head", lambda repo: "b" * 40)
+        with pytest.raises(Fail, match="--repin-head"):
+            verify_ledger(run, run.outputs)
