@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from glide import nudge as nudge_mod
-from glide import pumpreminder
+from glide import operatorinput, pumpreminder
 from glide import reminder as reminder_mod
 from glide.attach import (
     GRACE_S,
@@ -186,7 +186,12 @@ def forward_stdin(master: int, stdin_fd: int, state: State) -> None:
     # idle reminder off until the grace window passes: a human who just typed owns
     # the input box, so the engine does not type over them. The hold expires, so
     # walking away does not silence the reminder for a whole run.
-    state.last_operator = time.time()
+    #
+    # Only bytes that look like typing arm it. A scripted Ctrl-C, or an escape
+    # sequence from a terminal, is not someone at the keyboard, and on an
+    # unattended host it must not postpone the reminder to a finished agent.
+    if operatorinput.counts_as_operator(data):
+        state.last_operator = time.time()
     with contextlib.suppress(OSError):
         os.write(master, data)
     if b"\x03" in data:

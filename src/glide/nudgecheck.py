@@ -17,10 +17,17 @@ Each case runs the real forwarding loop on a background thread and joins with a
 timeout, so a reminder that never arrives fails as a bounded failure rather than
 as a hung command.
 
+Each case also captures the engine's stderr, because what the operator is shown
+is part of the behaviour under test. A gate line is evidence for a later
+question and must not reach the terminal; a delivered reminder must. Both rules
+are applied to every case by :meth:`Case.holds`, so a case cannot pass by muting
+the engine or by leaving the capture empty.
+
 ## Does not own
 
-The delivery — :mod:`glide.nudge`. The schedule — :mod:`glide.reminder`. The loop
-under test — :mod:`glide.ptypump`.
+The verdicts themselves — :mod:`glide.nudgeexpect`. The delivery —
+:mod:`glide.nudge`. The schedule — :mod:`glide.reminder`. The loop under test —
+:mod:`glide.ptypump`.
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from glide import nudgeexpect
 from glide.faketui import FAKE_TUI
 from glide.ptypump import State, pump
 from glide.ptysession import console_path, enter_raw, leave_raw
@@ -84,6 +92,9 @@ class Case:
         need: How many Enters the fake TUI requires to count a submission.
         operator: Bytes typed into the operator side of the pty first.
         wait_s: How long to let the loop run before judging.
+        delivered: Whether this case expects a reminder to be delivered, which is
+            what makes its delivery line's presence on the terminal required
+            rather than optional.
     """
 
     name: str
@@ -93,6 +104,27 @@ class Case:
     need: int = 1
     operator: bytes = b""
     wait_s: float = 6.0
+    delivered: bool = True
+
+    def holds(self, seen: dict[str, Any]) -> bool:
+        """Judge the case, including the rules that apply to every case.
+
+        The shared rules are here rather than in each expectation so that a new
+        case cannot forget them. A suppression must never reach the operator's
+        terminal, and a case that delivered must show it, so the fix cannot be
+        reintroduced by muting the engine or by making the capture vacuous.
+
+        Args:
+            seen: The case's observations.
+
+        Returns:
+            Whether the case held.
+        """
+        if not nudgeexpect.no_suppression_reached_the_terminal(seen):
+            return False
+        if self.delivered and not nudgeexpect.a_delivery_reached_the_terminal(seen):
+            return False
+        return self.expect(seen)
 
 
 def _audit_lines(root: Path) -> list[str]:
@@ -108,6 +140,23 @@ def _audit_lines(root: Path) -> list[str]:
     if not sidecar.is_file():
         return []
     return [line.strip() for line in sidecar.read_text().splitlines() if line.strip()]
+
+
+def _engine_stderr(root: Path) -> str:
+    """Read what the engine wrote to the stream the operator sees.
+
+    Args:
+        root: The case's scratch directory.
+
+    Returns:
+        The captured stderr, or an empty string when there is none.
+    """
+    capture = root / "engine-stderr.log"
+    if not capture.is_file():
+        return ""
+    with contextlib.suppress(OSError):
+        return capture.read_text()
+    return ""
 
 
 def _teardown(
@@ -167,6 +216,13 @@ def run_case(case: Case, root: Path) -> dict[str, Any]:
     child_master, child_slave = pty.openpty()
     op_master, op_slave = pty.openpty()
     null_fd = os.open(os.devnull, os.O_WRONLY)
+    # The engine's stderr is the stream the operator sees, so a case has to read
+    # it to say anything about what the operator is shown. It is captured to a
+    # file rather than inherited: this process also prints the JSON result, and
+    # the two must not be confused for one another.
+    engine_err = os.open(root / "engine-stderr.log", os.O_WRONLY | os.O_CREAT, 0o600)
+    saved_stderr = os.dup(2)
+    os.dup2(engine_err, 2)
     attrs = enter_raw(op_slave)
     proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
         argv,
@@ -214,71 +270,22 @@ def run_case(case: Case, root: Path) -> dict[str, Any]:
     still_running = worker.is_alive()
     _teardown(proc, child_master, op_master, op_slave, null_fd, attrs)
     worker.join(5)
+    # Only now that the loop has stopped writing is the capture safe to read, and
+    # only now is it safe to give this process its own stderr back.
+    os.dup2(saved_stderr, 2)
+    os.close(saved_stderr)
+    os.close(engine_err)
     result: dict[str, Any] = {
         "case": case.name,
         "elapsed_s": elapsed,
         "loop_open_at_teardown": still_running,
         "typed": seen.read_text().strip() if seen.exists() else "",
         "audit": _audit_lines(root),
+        "stderr": _engine_stderr(root),
         "error": failures[0] if failures else "",
     }
-    result["ok"] = not failures and case.expect(result)
+    result["ok"] = not failures and case.holds(result)
     return result
-
-
-def _typed_and_submitted(seen: dict[str, Any]) -> bool:
-    """The reminder is typed and the first Enter is enough.
-
-    Args:
-        seen: The case's observations.
-
-    Returns:
-        Whether the case held.
-    """
-    joined = " | ".join(seen["audit"])
-    return seen["typed"] == "REMINDER" and "reminder #1" in joined
-
-
-def _enter_resent(seen: dict[str, Any]) -> bool:
-    """The TUI drops the first Enter and the engine sends another.
-
-    Without the retry this case cannot pass, which is the point: it is the only
-    case that distinguishes "the text was typed" from "the message was delivered".
-
-    Args:
-        seen: The case's observations.
-
-    Returns:
-        Whether the case held.
-    """
-    joined = " | ".join(seen["audit"])
-    return seen["typed"] == "REMINDER" and "enter re-sent" in joined
-
-
-def _hold_then_delivery(seen: dict[str, Any]) -> bool:
-    """A recent keystroke holds the reminder, and the hold expires.
-
-    Args:
-        seen: The case's observations.
-
-    Returns:
-        Whether the case held.
-    """
-    joined = " | ".join(seen["audit"])
-    return "operator-hold" in joined and "reminder #1" in joined
-
-
-def _busy_tail_held(seen: dict[str, Any]) -> bool:
-    """A console still showing turn markers is never typed into.
-
-    Args:
-        seen: The case's observations.
-
-    Returns:
-        Whether the case held.
-    """
-    joined = " | ".join(seen["audit"])
-    return seen["typed"] == "" and "busy-tail" in joined
 
 
 def _cases() -> list[Case]:
@@ -288,19 +295,20 @@ def _cases() -> list[Case]:
         The cases, in run order.
     """
     return [
-        Case("typed-and-submitted", _typed_and_submitted),
-        Case("enter-resent-when-swallowed", _enter_resent, need=2),
+        Case("typed-and-submitted", nudgeexpect.typed_and_submitted),
+        Case("enter-resent-when-swallowed", nudgeexpect.enter_resent, need=2),
         Case(
             "operator-hold-expires",
-            _hold_then_delivery,
+            nudgeexpect.hold_then_delivery,
             plan={**FAST, "operator_grace_s": 2.0},
             operator=b"x",
         ),
         Case(
             "busy-tail-suppresses",
-            _busy_tail_held,
+            nudgeexpect.busy_tail_held,
             banner="working (esc to interrupt)",
             wait_s=3.0,
+            delivered=False,
         ),
     ]
 

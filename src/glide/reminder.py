@@ -27,9 +27,10 @@ in the cases that would otherwise be dangerous:
   false send could answer a dialog. The pattern is deliberately narrow.
 * **A recent operator keystroke suppresses it, briefly.** Someone who just typed
   owns the input box, so the engine waits ``OPERATOR_GRACE_S`` before typing over
-  them. The wait is bounded on purpose: a keypress during a multi-hour run used to
-  silence the reminder for the rest of that run, which left a finished-but-silent
-  agent looking like a stuck one.
+  them. Only bytes that look like typing arm the hold — a scripted interrupt is
+  not a person. The wait is bounded on purpose: a keypress during a multi-hour run
+  used to silence the reminder for the rest of that run, which left a
+  finished-but-silent agent looking like a stuck one.
 * **It is rate-limited and audited.** A first nudge after the quiet interval, each
   later one twice as far out, capped per quiet period *and* per invocation, and
   every decision recorded in a run-level sidecar — never in the run log the router
@@ -69,7 +70,8 @@ IDLE_REMIND_SUBMIT_TRIES = 3
 # too short and the reminder submits a half-typed human message, too long and a
 # finished agent sits silent. 60 s covers reading the message and deciding, and
 # every hold is recorded so a surprise is visible in reminders.log rather than
-# mysterious. Overridable per plan, and measured by nudgecheck.
+# mysterious. Overridable per plan, and measured by nudgecheck. Only bytes that
+# look like typing arm the hold — see :mod:`glide.operatorinput`.
 OPERATOR_GRACE_S = 60.0
 
 # The sidecar that records every delivered reminder.
