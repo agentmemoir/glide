@@ -14,7 +14,9 @@ Three jobs, all about the reminder rather than about its schedule:
   suppressed is the interesting one, because "no message appeared" is ambiguous
   until you know which gate stopped it. :func:`decide` writes the gate's name to
   the run-level ``reminders.log``, so the next incident is answerable from a file
-  instead of from reading code.
+  instead of from reading code. A suppression goes to that file only: it is
+  evidence for a later question, and the operator cannot act on it, so printing
+  it would only put an unanswered question's answer on their screen.
 * **Publish liveness separately from engine chatter.** A host watchdog measuring
   "did anything get written" is defeated by the engine's own recovery lines,
   which keep arriving forever while an agent is stuck. :func:`touch_activity`
@@ -152,20 +154,24 @@ def looks_busy(mirror: str) -> bool:
     return _BUSY_RE.search(" ".join(lines[-3:])) is not None
 
 
-def record(log_path: Path, what: str) -> None:
+def record(log_path: Path, what: str, *, visible: bool = True) -> None:
     """Append one audit line for this run.
 
-    Goes to the sidecar and to stderr, never to the run log: the run log is what
-    the router scans for a completion signal.
+    Goes to the sidecar and, for a line the operator can act on, to stderr. Never
+    to the run log: the run log is what the router scans for a completion signal.
 
     Args:
         log_path: The step's run log.
         what: The line to record.
+        visible: Whether to also print it to stderr. False for the lines that
+            describe something the engine did *not* do, which are evidence rather
+            than news — see :func:`decide`.
     """
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     line = f"{stamp} {Path(log_path).name}: {what}"
-    with contextlib.suppress(Exception):
-        print(f"glide: {line}", file=sys.stderr, flush=True)
+    if visible:
+        with contextlib.suppress(Exception):
+            print(f"glide: {line}", file=sys.stderr, flush=True)
     sidecar = Path(log_path).parent / REMINDER_LOG_NAME
     with contextlib.suppress(OSError), sidecar.open("a") as handle:
         handle.write(line + "\n")
@@ -173,6 +179,15 @@ def record(log_path: Path, what: str) -> None:
 
 def decide(log_path: Path, gate: str, detail: str = "") -> None:
     """Record why a reminder was not sent.
+
+    Sidecar only, never stderr. A suppression is evidence for a later question,
+    not something the operator is being told now, and the operator cannot act on
+    it: nothing is asked of them and no response changes what the engine does
+    next. Printing it put an answer to a question nobody asked in the middle of
+    the harness's own screen output, interleaved by position with the agent's
+    text and therefore readable as part of it. The line belongs where a
+    suppressed reminder has always been answerable from — the run's
+    ``reminders.log``.
 
     Args:
         log_path: The step's run log, used to find the run directory.
@@ -182,7 +197,7 @@ def decide(log_path: Path, gate: str, detail: str = "") -> None:
     line = f"reminder suppressed by {gate}"
     if detail:
         line += f" ({detail})"
-    record(log_path, line)
+    record(log_path, line, visible=False)
 
 
 def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:

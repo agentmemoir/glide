@@ -119,6 +119,23 @@ deliveries. A line naming a gate means the message was suppressed, and by what:
 
 An empty `reminders.log` means no gate fired and nothing was sent either.
 
+**A gate line goes to that file, not to your terminal.** It records something the
+engine did *not* do, and there is nothing for you to do about it: no action, and
+no answer you can give that changes what the engine does next. It is kept there so
+that a later question — "why did no reminder arrive?" — has a file to answer it.
+
+The rule, rather than a list, because lines are added over time: **a line you can
+act on goes to stderr; a line that only records something the engine did not do
+stays in the sidecar.** A delivered reminder and the quiet-interval recovery line
+are on your terminal because they ask for a decision. Stderr is not reserved for
+those two — an attach mode that costs you a mechanism is announced too — but a
+line that is the same on every step of every run is recorded rather than printed.
+
+**A keystroke only counts if it looks like typing.** A recent printable keystroke
+holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard
+owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do
+not, so on an unattended host they cannot delay the reminder to a finished agent.
+
 **Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into
 their TUI while the agent is idle and never submit it — opencode issue 20529, closed
 as "not planned". The re-sent Enter exists because of that, and it is the only

@@ -46,10 +46,37 @@ from glide.ptysession import (
 )
 from glide.runlog import mirror_signal, read_log
 
-# The reported attach mode, so an operator reading stderr knows whether console
-# capture is on — which is also how they tell whether the pty path was taken.
+# The attach modes, reported in the run's result. The mode that costs the
+# operator something is also announced on stderr, because it changes what the
+# engine can do; the ordinary one is not.
 MODE_PTY = "pty"
 MODE_PLAIN = "plain"
+
+
+def announce_attach_mode(use_pty: bool) -> None:
+    """Say on stderr only when the attach mode costs the operator something.
+
+    Without a pty there is no console capture and no input channel, so the idle
+    reminder cannot apply to that step at all. That is worth saying out loud. With
+    a pty it is the ordinary case: the line said the same thing on every step of
+    every run, never changed, and asked for nothing, so it was noise on a
+    terminal shared with the agent's own output. The mode is in the run's JSON
+    result either way, and the step banner already names the live step.
+
+    Split out so the choice is testable without a terminal, which is the only
+    thing that makes it testable at all.
+
+    Args:
+        use_pty: Whether the pty path will be taken.
+    """
+    if use_pty:
+        return
+    print(
+        "glide: attach mode: plain (no console capture, so the idle reminder "
+        "does not apply to this step)",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def run_attached(
@@ -88,12 +115,7 @@ def run_attached(
             something failed after the pty child started.
     """
     use_pty = HAVE_PTY and sys.stdin.isatty() and sys.stdout.isatty()
-    print(
-        f"glide: attach mode: "
-        f"{'pty (console capture on)' if use_pty else 'plain (no console capture)'}",
-        file=sys.stderr,
-        flush=True,
-    )
+    announce_attach_mode(use_pty)
     try:
         if use_pty:
             try:
@@ -204,4 +226,11 @@ def _terminate_and_close(proc: subprocess.Popen[bytes], master: int) -> None:
         os.close(master)
 
 
-__all__ = ["MODE_PLAIN", "MODE_PTY", "KillStep", "PtyUnavailable", "run_attached"]
+__all__ = [
+    "MODE_PLAIN",
+    "MODE_PTY",
+    "KillStep",
+    "PtyUnavailable",
+    "announce_attach_mode",
+    "run_attached",
+]

@@ -21,7 +21,14 @@ from pathlib import Path
 
 import pytest
 
-from glide.nudge import ACTIVITY_NAME, decide, looks_busy, touch_activity
+from glide.nudge import (
+    ACTIVITY_NAME,
+    decide,
+    looks_busy,
+    record,
+    report,
+    touch_activity,
+)
 from glide.quiet import LIVENESS_HINT, nudge_stderr
 from glide.reminder import (
     IDLE_REMIND_TOTAL_MAX,
@@ -130,15 +137,80 @@ class TestAuditTrail:
     def test_a_suppression_is_recorded_with_its_gate(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The suppressed case is the one nobody can diagnose otherwise."""
+        """The suppressed case is the one nobody can diagnose otherwise.
+
+        The gate and its detail are both in the sidecar: "no message appeared"
+        is ambiguous until you know which of the gates stopped it.
+        """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         decide(log, "busy-tail")
         decide(log, "operator-hold", "12s of grace left")
-        out = capsys.readouterr().err
-        assert "busy-tail" in out
-        assert "12s of grace left" in out
-        assert "busy-tail" in (tmp_path / "reminders.log").read_text()
+        sidecar = (tmp_path / "reminders.log").read_text()
+        assert "busy-tail" in sidecar
+        assert "12s of grace left" in sidecar
+
+    def test_a_suppression_never_reaches_the_terminal(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A gate line is evidence, not news, and the operator cannot act on it.
+
+        It used to be printed to stderr, where it landed in the middle of the
+        harness's own screen output. Two different programs write those streams,
+        so the line appeared at an arbitrary point in the agent's text and read
+        as part of it, while asking the operator for nothing. The sidecar is
+        where a suppressed reminder was always answerable from.
+
+        Source: nudge.py, "Sidecar only, never stderr."
+        """
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        decide(log, "busy-tail")
+        decide(log, "operator-hold", "12s of grace left")
+        decide(log, "quiet-period-cap", "3 sent")
+        err = capsys.readouterr().err
+        assert "suppressed" not in err
+        assert "busy-tail" not in err
+
+    def test_a_delivered_reminder_is_still_visible(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Silencing the suppressions must not silence the deliveries.
+
+        A reminder that was typed changes what the agent is doing next, so the
+        operator is owed that line; the gate that stopped one does not earn the
+        same.
+        """
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        report(log, 1, 300.0, "NUDGE")
+        assert "NUDGE" in capsys.readouterr().err
+
+    def test_the_visible_default_is_pinned(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A plain record() line reaches both destinations.
+
+        ``visible`` was added so one caller could stay quiet. Its default has to
+        keep the other paths printing, and it is pinned here on its own so that
+        inverting the default later fails at this assertion rather than only at
+        some caller's test.
+        """
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        record(log, "something the engine did")
+        assert "something the engine did" in capsys.readouterr().err
+        assert "something the engine did" in (tmp_path / "reminders.log").read_text()
+
+    def test_an_invisible_line_still_reaches_the_sidecar(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Turning the screen off must not turn the evidence off."""
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        record(log, "quiet evidence", visible=False)
+        assert capsys.readouterr().err == ""
+        assert "quiet evidence" in (tmp_path / "reminders.log").read_text()
 
     def test_the_audit_never_writes_the_run_log(self, tmp_path: Path) -> None:
         """The run log is what the router scans for a completion."""
