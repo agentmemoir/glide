@@ -66,15 +66,14 @@ lines: ## Enforce the per-file line limit (AGENTS.md)
 		 exit 1 } \
 		 printf "all files within %s lines\n", lim }'
 
-leakscan: ## Scan tracked files for host paths, phase numbers, and secrets
-	@printf 'scanning for host paths, phase numbers, and credential assignments\n'
-	@git ls-files -z \
-		| grep -zv '^\.agents/' \
-		| xargs -0 grep -nEI \
-			'private/clio-private|clio-private|phase-[0-9]{6}|(api[_-]?key|token|secret|password)[[:space:]]*[:=]' \
-		&& { printf '\nLEAK SCAN FAILED: one hit is a failure, not a warning.\n'; exit 1; } \
-		|| { code=$$?; \
-		     if [ $$code -eq 1 ]; then printf 'clean\n'; exit 0; fi; exit $$code; }
+# What the leak tests enforce, in one place: host paths shaped like
+# private/<tree>, phase numbers shaped like phase-NNNNNN, and credential
+# assignments such as api keys, tokens, secrets, or passwords. The tests are
+# the rulebook; this target just runs them before a commit.
+leakscan: ## Run the leak tests: host paths, phase numbers, credential assignments
+	@printf 'running the leak tests (the single source of truth for the rules)\n'
+	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py
+	@printf 'clean\n'
 
 check: lint typecheck lines test ## The full local gate
 	@printf '\ncheck: lint, types, line limit, and tests all passed\n'
