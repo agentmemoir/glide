@@ -19,6 +19,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from glide import nudge as nudge_mod
+from glide import pumpreminder
 from glide import reminder as reminder_mod
 from glide.attach import (
     GRACE_S,
@@ -72,11 +74,15 @@ class State:
         self.mirror = bytearray()
         self.stable = 0
         self.last_key = (-1, -1)
+        self.last_log_size = -1
         self.last_change = time.time()
         self.next_nudge = self.last_change + QUIET_S
         self.plan = reminder or reminder_mod.default_plan()
         self.remind_sent = 0
+        self.remind_total = 0
         self.resubmit_at: float | None = None
+        self.resubmit_left = 0
+        self.last_gate = ""
         self.last_operator = 0.0
         self.submit_base = file_size(log_path)
         self.submit_next = time.time() + SUBMIT_FIRST_S if autosubmit else None
@@ -123,9 +129,20 @@ def pump(
         maybe_submit(master, state, log_size)
         key = (log_size, file_size(state.tui_path))
         grew = key != state.last_key
+        log_grew = log_size != state.last_log_size
         if grew:
             state.last_key, state.last_change = key, time.time()
             state.next_nudge = state.last_change + QUIET_S
+            state.remind_sent = 0
+            nudge_mod.touch_activity(state.log_path)
+        if log_grew:
+            # Only the run log counts as the agent making progress. The console
+            # capture repaints on a TUI that is merely alive, so cancelling the
+            # Enter retry on console growth would disable the retry on exactly the
+            # CLIs that need it — the ones whose TUI echoes while swallowing the
+            # Enter (opencode issue 20529).
+            state.last_log_size = log_size
+            state.resubmit_left = 0
         mirror = clean_mirror(state.mirror)
         # The same predicate serves the run log and the console capture, so a
         # session the engine would close is a session it can route.
@@ -140,10 +157,10 @@ def pump(
             returncode = proc.poll()
         if returncode is not None:
             return
-        maybe_remind(master, state, mirror, log_size, done)
+        pumpreminder.service(master, state, mirror, log_size, done)
         now = time.time()
         if returncode is None and not done and now >= state.next_nudge:
-            nudge_stderr(state.log_path, wanted, state.nonce)
+            nudge_stderr(state.log_path, wanted, state.nonce, now - state.last_change)
             state.next_nudge = now + QUIET_S
 
 
@@ -165,9 +182,10 @@ def forward_stdin(master: int, stdin_fd: int, state: State) -> None:
     if not data:
         state.stdin_open = False
         return
-    # Any operator keystroke marks the session attended, which suppresses the
-    # idle reminder for the rest of this invocation: a human at the keyboard is
-    # the intended handler, so the engine never types into their input.
+    # A recent operator keystroke marks the session attended, which holds the
+    # idle reminder off until the grace window passes: a human who just typed owns
+    # the input box, so the engine does not type over them. The hold expires, so
+    # walking away does not silence the reminder for a whole run.
     state.last_operator = time.time()
     with contextlib.suppress(OSError):
         os.write(master, data)
@@ -227,59 +245,6 @@ def maybe_submit(master: int, state: State, log_size: int) -> None:
     state.submit_next = time.time() + SUBMIT_RETRY_S
 
 
-def maybe_remind(
-    master: int, state: State, mirror: str, log_size: int, done: bool
-) -> None:
-    """Deliver the idle reminder if it is due and safe.
-
-    The whole body is best-effort inside a guard. An exception here would
-    otherwise propagate out of the pty path and make the caller re-spawn the
-    harness, turning a scheduling detail into a double run.
-
-    Args:
-        master: The pty master descriptor.
-        state: The loop's carried state.
-        mirror: The cleaned console mirror.
-        log_size: The run log's current size.
-        done: Whether a signal is already visible.
-    """
-    try:
-        now = time.time()
-        if state.resubmit_at is not None and now >= state.resubmit_at:
-            # The first Enter looked swallowed: no signal yet. Press once more,
-            # then stop. Safe because a reminder only goes out when the operator
-            # has never typed, so no partial human input can be submitted.
-            if not done:
-                with contextlib.suppress(OSError):
-                    os.write(master, b"\r")
-            state.resubmit_at = None
-        if reminder_mod.looks_like_prompt(mirror):
-            return
-        if not reminder_mod.reminder_due(
-            now,
-            state.last_change,
-            state.remind_sent,
-            state.last_operator,
-            state.plan,
-            started=log_size > 0,
-        ):
-            return
-        if not reminder_mod.deliver(master, state.plan["text"]):
-            state.remind_sent = state.plan["max"]  # stop trying this run
-            return
-        state.remind_sent += 1
-        resubmit = state.plan.get("resubmit_s", 0)
-        state.resubmit_at = now + resubmit if resubmit else None
-        reminder_mod.report(
-            state.log_path,
-            state.remind_sent,
-            now - state.last_change,
-            state.plan["text"],
-        )
-    except Exception:  # noqa: BLE001 - never abort the pty run
-        pass
-
-
 def read_state(log_path: Path) -> tuple[str, int]:
     """Read the run log and its size together.
 
@@ -319,7 +284,6 @@ __all__ = [
     "file_size",
     "forward_console",
     "forward_stdin",
-    "maybe_remind",
     "maybe_submit",
     "pump",
     "read_state",

@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
+from glide.nudge import touch_activity
 from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
 from glide.runlog import read_log
 from glide.signals import log_done
@@ -190,6 +191,7 @@ def poll_loop(
             if grew:
                 last_key, last_change = key, time.time()
                 next_nudge = last_change + QUIET_S
+                touch_activity(log_path)
             try:
                 done = log_done(log_path.read_text(), when, nonce)
             except OSError:
@@ -198,9 +200,10 @@ def poll_loop(
             if stable >= STABLE_POLLS:
                 time.sleep(GRACE_S)
                 terminate(proc)
-            if proc.poll() is None and time.time() >= next_nudge and not done:
-                nudge_stderr(log_path, wanted, nonce)
-                next_nudge = time.time() + IDLE_NUDGE_S
+            now = time.time()
+            if proc.poll() is None and now >= next_nudge and not done:
+                nudge_stderr(log_path, wanted, nonce, now - last_change)
+                next_nudge = now + IDLE_NUDGE_S
     except KeyboardInterrupt:
         terminate(proc)
         raise

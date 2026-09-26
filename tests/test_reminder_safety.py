@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
+from glide.nudge import report
 from glide.reminder import (
     IDLE_REMIND_TEXT,
     REMINDER_LOG_NAME,
     is_signal_safe,
     looks_like_prompt,
-    report,
 )
 from glide.signals import find_signal
 
@@ -97,8 +97,8 @@ class TestReminderAudit:
         """The run log is what the router scans; a nudge written there would be
         read as content the agent produced.
 
-        Source: reminder.py, "audited to a run-level ``reminders.log``, and never
-        written to the run log; it can never complete the step."
+        Source: nudge.py, "Goes to the sidecar and to stderr, never to the run
+        log: the run log is what the router scans for a completion signal."
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working, no signal\n")
@@ -112,8 +112,8 @@ class TestReminderAudit:
     ) -> None:
         """A failed audit must never disturb a running step.
 
-        Source: reminder.py, "Best-effort: a failed report must never disturb a
-        running step."
+        Source: nudge.py, "Best-effort throughout: a failed audit must never
+        disturb a running step."
         """
         missing = tmp_path / "gone" / "s-task-r1.log"
         report(missing, 1, 1.0, "NUDGE")  # must not raise

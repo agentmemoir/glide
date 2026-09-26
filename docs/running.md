@@ -88,13 +88,43 @@ the signal" look the same from outside — so:
 - After a quiet interval the engine prints the **exact** command to write the
   signal, not a description of it. An operator who has to reconstruct the quoting
   will get it wrong, and a wrong signal line is worse than none.
+- That line **leads with a liveness check, not with the command.** A silent screen
+  is not evidence of a finished agent: a TUI can sit through a long thinking block
+  emitting nothing at all, with no progress indicator. Compare the console capture
+  size twice, 30 s apart, and treat a growing capture as an agent still working.
 - On the pty path it also types a short reminder into the harness's own input. The
   reminder can never complete a step: its text carries no nonce and no token ending
   in `BLOCKED`, it is only ever sent to a CLI whose permissions are already
   auto-approved, it is skipped when the console tail looks like a confirmation
-  prompt, and any operator keystroke suppresses it for the rest of the invocation.
-  Every delivery is recorded in a run-level `reminders.log`, never in the run log
-  the router scans.
+  prompt or still shows turn markers, and a recent operator keystroke holds it off
+  for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the
+  engine presses Enter again — see the caveat below.
+
+### The reminder is best-effort, and the audit says why
+
+`reminders.log` in the run directory records **every** decision, not only the
+deliveries. A line naming a gate means the message was suppressed, and by what:
+
+| Gate | Meaning |
+| --- | --- |
+| `no-input` | the harness has not started, so there is no input channel |
+| `disabled` | this CLI can prompt the operator, so it is never typed into |
+| `operator-hold` | someone typed recently; the grace window has not passed |
+| `busy-tail` | the console still shows turn markers, so the agent is mid-thought |
+| `prompt-shaped-tail` | the console tail looks like a dialog |
+| `quiet-period-cap` | the allowance for this quiet period is spent |
+| `invocation-cap` | the allowance for this whole invocation is spent |
+| `too-early` | not enough quiet time yet |
+| `delivery-failed` | the write to the pty failed |
+
+An empty `reminders.log` means no gate fired and nothing was sent either.
+
+**Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into
+their TUI while the agent is idle and never submit it — opencode issue 20529, closed
+as "not planned". The re-sent Enter exists because of that, and it is the only
+recovery available from outside the process, but it is not a guarantee. To find out
+what your CLI does, run `glide nudgecheck` (hermetic, no spend), then type a short
+line and Enter into a real idle TUI and watch whether the turn starts.
 
 If the work really is done and the signal was simply never written, recover it
 explicitly:
@@ -109,7 +139,27 @@ and rotation is untouched, because no new invocation happened. It refuses a sign
 that matches no edge, and refuses a step at its round cap unless you add `--force`.
 
 Verify the work before you use it. `--mark-done` is a statement that the work is
-finished, and the engine takes it at your word.
+finished, and the engine takes it at your word. Do not run it while the live run is
+still attached: two processes writing one run directory produce two ledger entries
+and consume the rotation slot twice.
+
+### Why the reminder is shaped this way
+
+The alternatives, and what each one does not fix, so the next change is chosen
+against something rather than by taste:
+
+| Option | Fixes | Leaves broken |
+| --- | --- | --- |
+| Bound the operator hold (chosen) | a keypress no longer silences a whole run | a dropped Enter; a silent mid-thought agent |
+| Skip only when the input box holds text | never overwrites a human's draft | needs TUI-specific parsing no generic engine can do |
+| Re-send Enter while the agent logs no progress (chosen) | a TUI that drops the Enter | a CLI that ignores typed input entirely |
+| Refill the allowance on real output (chosen) | a long step no longer spends its budget early | nothing on its own |
+| Type the text but never press Enter | cannot submit a human's fragment | the message is never delivered at all |
+| Deliver out of band, through the CLI's own API | immune to TUI submission state | needs a per-CLI sender; `nudge.deliver` is the seam |
+
+The chosen set is the one needing no TUI-specific knowledge. That is also its
+limit: everything here is best-effort, which is why the recovery line and
+`--mark-done` remain the operator's real tools.
 
 ## Host behaviour
 
@@ -128,6 +178,7 @@ glide selftest --pipeline pipeline.yaml --live   # adds probes that spend
 glide check-workers --pipeline pipeline.yaml     # the worker contract
 glide fuzz --trials 50                   # randomized router property trials
 glide autoexit                           # scripted auto-exit checks, no spend
+glide nudgecheck                         # scripted idle-reminder checks over a pty
 ```
 
 A check that cannot be answered in the current environment is reported as

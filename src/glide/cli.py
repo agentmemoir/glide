@@ -43,6 +43,7 @@ from glide.runner_app import execute
 _NO_JOB_FLAGS = (
     "fuzz",
     "autoexit",
+    "nudgecheck",
     "self_test",
     "audit_ledger",
     "migrate_ledger",
@@ -87,6 +88,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser(
         "autoexit", help="scripted auto-exit checks with a fake harness (no spend)"
+    )
+
+    sub.add_parser(
+        "nudgecheck",
+        help="scripted idle-reminder checks over a pty, with a fake TUI (no spend)",
     )
 
     workers = sub.add_parser(
@@ -207,6 +213,10 @@ def main(argv: list[str] | None = None) -> int:
         from glide.autoexit import run_autoexit
 
         return run_autoexit()
+    if args.command == "nudgecheck":
+        from glide.nudgecheck import run_nudgecheck
+
+        return run_nudgecheck()
     if args.command == "check-workers":
         from glide.workercheck import check_workers
 
@@ -222,9 +232,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error(
             "--customize-harness applies only to a run that starts harnesses: not "
-            "with --fuzz, --autoexit, --selftest, --doctor, --audit-ledger, "
-            "--migrate-ledger, --repin-head, --mark-done, --reset-rotation, or "
-            "--check-workers"
+            "with --fuzz, --autoexit, --nudgecheck, --selftest, --doctor, "
+            "--audit-ledger, --migrate-ledger, --repin-head, --mark-done, "
+            "--reset-rotation, or --check-workers"
         )
     return _run(args)
 

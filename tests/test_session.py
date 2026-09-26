@@ -179,14 +179,31 @@ class TestReminderSchedule:
         """There is no input channel to type into yet."""
         assert not reminder_due(1e9, 0.0, 0, 0.0, default_plan(), started=False)
 
-    def test_any_operator_typing_suppresses_it(self) -> None:
-        """A human at the keyboard is the intended handler.
+    def test_recent_operator_typing_suppresses_it(self) -> None:
+        """A human who just typed owns the input box, so nothing is typed yet.
 
-        Source: reminder.py, "**Any operator keystroke suppresses it.** A human at
-        the keyboard is the intended handler, so the engine never types into their
-        input."
+        Source: reminder.py, "a half-typed human message is never submitted by the
+        reminder's own Enter".
         """
-        assert not reminder_due(1e9, 0.0, 0, 1.0, default_plan())
+        plan = default_plan()
+        typed = 1e6
+        inside = typed + plan["operator_grace_s"] - 1
+        assert not reminder_due(inside, 0.0, 0, typed, plan)
+
+    def test_the_operator_hold_expires(self) -> None:
+        """A keypress silences the reminder briefly, not for the whole run.
+
+        This is the failure the grace window exists for: a keypress during a
+        long run used to suppress every later reminder, so a finished-but-silent
+        agent stayed silent and the run looked stuck.
+
+        Source: reminder.py, "the wait is bounded on purpose: a keypress during a
+        multi-hour run used to silence the reminder for the rest of that run".
+        """
+        plan = default_plan()
+        typed = 1e6
+        after = typed + plan["operator_grace_s"]
+        assert reminder_due(after, 0.0, 0, typed, plan)
 
     def test_the_production_schedule_is_the_documented_one(self) -> None:
         """The constants in the module docstring and the schedule must agree."""

@@ -1,11 +1,19 @@
 # Copyright 2026 Agent Memoir Developers (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""The idle reminder: telling an agent to write its signal line.
+"""The idle reminder's schedule: when an agent should be told to write its signal.
 
 A stage ends when the agent writes the final-line signal to its run log. An
 agent that finished its work and forgot that line leaves the run hanging with
 nothing to distinguish "still working" from "done, silent". The reminder types a
 short nudge into the harness's own input so the agent can be told to write it.
+
+This module owns *when*. Typing it, insisting on it, and recording what happened
+belong to :mod:`glide.nudge`.
+
+## Does not own
+
+Delivery, the audit trail, and the liveness marker — :mod:`glide.nudge`. The
+recovery line printed for the operator — :mod:`glide.quiet`.
 
 It can never complete a step, and the safety rules here are what make that true
 in the cases that would otherwise be dangerous:
@@ -17,31 +25,52 @@ in the cases that would otherwise be dangerous:
   the nudge could answer the dialog.
 * **A prompt-shaped console tail is skipped.** A false skip costs one nudge; a
   false send could answer a dialog. The pattern is deliberately narrow.
-* **Any operator keystroke suppresses it.** A human at the keyboard is the
-  intended handler, so the engine never types into their input.
+* **A recent operator keystroke suppresses it, briefly.** Someone who just typed
+  owns the input box, so the engine waits ``OPERATOR_GRACE_S`` before typing over
+  them. The wait is bounded on purpose: a keypress during a multi-hour run used to
+  silence the reminder for the rest of that run, which left a finished-but-silent
+  agent looking like a stuck one.
 * **It is rate-limited and audited.** A first nudge after the quiet interval, each
-  later one twice as far out, capped per invocation, and recorded in a run-level
-  sidecar — never in the run log the router scans.
+  later one twice as far out, capped per quiet period *and* per invocation, and
+  every decision recorded in a run-level sidecar — never in the run log the router
+  scans. The cap refills when the harness produces output again, so a long step
+  cannot spend its whole allowance early and then sit silent for hours.
 """
 
 from __future__ import annotations
 
-import contextlib
-import os
 import re
-import sys
-import time
-from pathlib import Path
 from typing import Any, Protocol
 
 # Quiet time before the first reminder, then a doubling backoff.
 IDLE_REMIND_S = 300.0
 IDLE_REMIND_BACKOFF = 2.0
+
+# Reminders allowed per uninterrupted quiet period. The budget refills whenever
+# the harness produces output again, so a long step cannot spend its whole
+# allowance in its first quiet moments and then sit silent for hours.
 IDLE_REMIND_MAX = 3
 
-# If the first Enter looks swallowed — no signal yet — press it once more. The
-# existing auto-submit relies on the same tolerance.
+# A ceiling on reminders per invocation, so a harness that keeps chattering
+# between quiet periods cannot be typed at indefinitely.
+IDLE_REMIND_TOTAL_MAX = 12
+
+# If the first Enter looks swallowed — no signal yet — press it again. A TUI can
+# accept the text and drop the Enter (opencode issue 20529, closed as not
+# planned), and a second Enter is the only recovery available from outside the
+# process. The existing auto-submit relies on the same tolerance.
 IDLE_REMIND_RESUBMIT_S = 2.0
+
+# How many extra Enters a reminder may re-send while the console stays flat.
+IDLE_REMIND_SUBMIT_TRIES = 3
+
+# How long a reminder waits after the operator last typed. This is a judgement
+# call with a real cost either way, and the audit is what makes it survivable:
+# too short and the reminder submits a half-typed human message, too long and a
+# finished agent sits silent. 60 s covers reading the message and deciding, and
+# every hold is recorded so a surprise is visible in reminders.log rather than
+# mysterious. Overridable per plan, and measured by nudgecheck.
+OPERATOR_GRACE_S = 60.0
 
 # The sidecar that records every delivered reminder.
 REMINDER_LOG_NAME = "reminders.log"
@@ -74,7 +103,10 @@ class ReminderPlan(Protocol):
     first_s: float
     backoff: float
     max: int
+    total_max: int
     resubmit_s: float
+    submit_tries: int
+    operator_grace_s: float
     text: str
     enabled: bool
 
@@ -90,10 +122,61 @@ def default_plan() -> dict[str, Any]:
         "first_s": IDLE_REMIND_S,
         "backoff": IDLE_REMIND_BACKOFF,
         "max": IDLE_REMIND_MAX,
+        "total_max": IDLE_REMIND_TOTAL_MAX,
         "resubmit_s": IDLE_REMIND_RESUBMIT_S,
+        "submit_tries": IDLE_REMIND_SUBMIT_TRIES,
+        "operator_grace_s": OPERATOR_GRACE_S,
         "text": IDLE_REMIND_TEXT,
         "enabled": True,
     }
+
+
+def reminder_decision(
+    now: float,
+    quiet_since: float,
+    sent: int,
+    last_operator: float,
+    plan: dict[str, Any],
+    started: bool = True,
+    total: int = 0,
+) -> tuple[bool, str, str]:
+    """Decide whether a reminder is due, and name the gate if it is not.
+
+    Returning the gate rather than a bare ``False`` is what makes the suppressed
+    case explainable. "No message appeared" otherwise has five possible answers
+    and no way to tell them apart from the outside.
+
+    Pure scheduling, with no I/O, so every branch is directly testable.
+
+    Args:
+        now: Current time.
+        quiet_since: When the run last produced output.
+        sent: How many reminders were delivered in this quiet period.
+        last_operator: When the operator last typed; ``0.0`` means never.
+        plan: The schedule, from :func:`default_plan` or a test override.
+        started: Whether the agent's input exists yet.
+        total: How many reminders were delivered in this whole invocation.
+
+    Returns:
+        Whether one is due, the gate name (``"-"`` when due), and a detail string.
+    """
+    if not started:
+        return False, "no-input", "harness has not started"
+    if not plan.get("enabled", True):
+        return False, "disabled", "cli may prompt the operator"
+    grace = float(plan.get("operator_grace_s", OPERATOR_GRACE_S))
+    if last_operator and now - last_operator < grace:
+        left = grace - (now - last_operator)
+        return False, "operator-hold", f"{int(left)}s of grace left"
+    if total >= int(plan.get("total_max", IDLE_REMIND_TOTAL_MAX)):
+        return False, "invocation-cap", f"{total} sent"
+    if sent >= int(plan.get("max", IDLE_REMIND_MAX)):
+        return False, "quiet-period-cap", f"{sent} sent this quiet period"
+    first = float(plan["first_s"])
+    backoff = float(plan["backoff"])
+    if now - quiet_since < first * (backoff**sent):
+        return False, "too-early", f"{int(now - quiet_since)}s quiet"
+    return True, "-", ""
 
 
 def reminder_due(
@@ -103,31 +186,26 @@ def reminder_due(
     last_operator: float,
     plan: dict[str, Any],
     started: bool = True,
+    total: int = 0,
 ) -> bool:
     """Whether an agent-facing idle reminder is due.
-
-    Pure scheduling, with no I/O, so every branch is directly testable: enough
-    quiet, budget left, the reminder enabled for this harness, the agent's input
-    exists, and the operator has not typed during this invocation.
 
     Args:
         now: Current time.
         quiet_since: When the run last produced output.
-        sent: How many reminders have already been delivered.
+        sent: How many reminders were delivered in this quiet period.
         last_operator: When the operator last typed; ``0.0`` means never.
         plan: The schedule, from :func:`default_plan` or a test override.
         started: Whether the agent's input exists yet.
+        total: How many reminders were delivered in this whole invocation.
 
     Returns:
-        Whether to deliver one now.
+        Whether to deliver one now. Use :func:`reminder_decision` when the reason
+        matters, because this discards it.
     """
-    if not started or not plan.get("enabled", True) or sent >= plan["max"]:
-        return False
-    if last_operator:
-        return False
-    first = float(plan["first_s"])
-    backoff = float(plan["backoff"])
-    return bool(now - quiet_since >= first * (backoff**sent))
+    return reminder_decision(
+        now, quiet_since, sent, last_operator, plan, started, total
+    )[0]
 
 
 def looks_like_prompt(mirror: str) -> bool:
@@ -145,54 +223,6 @@ def looks_like_prompt(mirror: str) -> bool:
     if not lines:
         return False
     return re.search(PROMPT_TAIL_RE, lines[-1], re.IGNORECASE) is not None
-
-
-def deliver(master: int, text: str) -> bool:
-    """Send one reminder to the harness's own input.
-
-    This is the single seam a harness-native sender could replace — a server
-    call, say — without touching the schedule or any safety rule. The pty write
-    stays the fallback.
-
-    Args:
-        master: The pty master file descriptor.
-        text: The reminder text.
-
-    Returns:
-        Whether the bytes were written.
-    """
-    try:
-        os.write(master, text.encode() + b"\r")
-    except OSError:
-        return False
-    return True
-
-
-def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:
-    """Audit one delivered reminder.
-
-    Best-effort throughout: a failed report must never disturb a running step.
-    The text goes to a run-level sidecar and to stderr, and **never** to the run
-    log, because the run log is what the router scans for a completion signal.
-
-    Args:
-        log_path: The step's run log, used to find the run directory and name.
-        number: Which reminder this is, counting from 1.
-        quiet_s: How long the step had been quiet.
-        text: The reminder text that was delivered.
-    """
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    line = (
-        f"{stamp} {Path(log_path).name}: reminder #{number} after "
-        f"{int(quiet_s)}s quiet to agent input: {text}"
-    )
-    # Both writes are best-effort: a failed audit must never disturb a running
-    # step, and neither may raise over the operator's terminal.
-    with contextlib.suppress(Exception):
-        print(f"glide: {line}", file=sys.stderr, flush=True)
-    sidecar = Path(log_path).parent / REMINDER_LOG_NAME
-    with contextlib.suppress(OSError), sidecar.open("a") as handle:
-        handle.write(line + "\n")
 
 
 def is_signal_safe(text: str) -> bool:
@@ -215,14 +245,16 @@ __all__ = [
     "IDLE_REMIND_MAX",
     "IDLE_REMIND_RESUBMIT_S",
     "IDLE_REMIND_S",
+    "IDLE_REMIND_SUBMIT_TRIES",
     "IDLE_REMIND_TEXT",
+    "IDLE_REMIND_TOTAL_MAX",
+    "OPERATOR_GRACE_S",
     "PROMPT_TAIL_RE",
     "REMINDER_LOG_NAME",
     "ReminderPlan",
     "default_plan",
-    "deliver",
     "is_signal_safe",
     "looks_like_prompt",
+    "reminder_decision",
     "reminder_due",
-    "report",
 ]
