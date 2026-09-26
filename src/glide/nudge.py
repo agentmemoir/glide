@@ -36,6 +36,7 @@ import contextlib
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -57,18 +58,49 @@ BUSY_TAIL_RE = (
 _BUSY_RE = re.compile(BUSY_TAIL_RE, re.IGNORECASE)
 
 
+def _replace_atomically(target: Path, text: str) -> None:
+    """Write ``text`` to ``target`` so a concurrent reader never sees half of it.
+
+    :meth:`Path.write_text` truncates before it writes, so a reader that
+    arrives in between sees an empty or short file. That reader is not
+    hypothetical: a host watchdog stats the marker, and a tool that snapshots
+    the run directory reads its contents, several times a second. A reader
+    that gets a short read treats the file as corrupt, which is how a
+    perfectly healthy run directory ends up reported as broken.
+
+    A same-directory temporary file plus :func:`os.replace` is atomic on POSIX,
+    so a reader sees either the previous content or the new content and never
+    a partial write. The temporary name is dot-prefixed, which is the
+    conventional way to keep a scratch file out of listings and out of the
+    usual ignore rules, and it is removed on every failure path.
+    """
+    handle_fd, temp_name = tempfile.mkstemp(dir=target.parent,
+                                            prefix=f".{target.name}.")
+    scratch = Path(temp_name)
+    try:
+        with os.fdopen(handle_fd, "w") as handle:
+            handle.write(text)
+        scratch.replace(target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            scratch.unlink()
+        raise
+
+
 def touch_activity(log_path: Path) -> None:
     """Record that the harness produced output.
 
     Best-effort throughout: a watchdog marker that cannot be written must never
-    disturb a running step.
+    disturb a running step. The write is atomic, because the marker's readers
+    are running while the step is, and a truncated marker reads as corruption
+    to them.
 
     Args:
         log_path: The step's run log, used to find the run directory.
     """
     with contextlib.suppress(OSError):
         marker = Path(log_path).parent / ACTIVITY_NAME
-        marker.write_text(f"harness output at {time.time():.0f}\n")
+        _replace_atomically(marker, f"harness output at {time.time():.0f}\n")
 
 
 def submit(master: int) -> bool:

@@ -16,6 +16,7 @@ code.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -233,6 +234,54 @@ class TestActivityMarker:
     def test_a_missing_directory_is_not_fatal(self, tmp_path: Path) -> None:
         """A watchdog marker that cannot be written must not disturb a step."""
         touch_activity(tmp_path / "gone" / "s-task-r1.log")
+
+    def test_a_reader_never_sees_a_truncated_marker(self, tmp_path: Path) -> None:
+        """The rewrite is atomic, so a concurrent reader sees old or new.
+
+        A truncated marker is read as corruption by whatever snapshots the run
+        directory, which is how a healthy run gets reported as broken. The
+        reader here is a thread that opens the marker as fast as it can while
+        the writer rewrites it, and every read must be a complete line.
+        """
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        touch_activity(log)
+        marker = tmp_path / ACTIVITY_NAME
+        stop = threading.Event()
+        reads: list[str] = []
+        failures: list[str] = []
+
+        def reader() -> None:
+            while not stop.is_set():
+                try:
+                    content = marker.read_text()
+                except OSError as exc:  # pragma: no cover - race dependent
+                    failures.append(str(exc))
+                    continue
+                reads.append(content)
+                if not content.startswith("harness output at ") or \
+                        not content.endswith("\n"):
+                    failures.append(repr(content))
+
+        thread = threading.Thread(target=reader, daemon=True)
+        thread.start()
+        try:
+            for _ in range(400):
+                touch_activity(log)
+        finally:
+            stop.set()
+            thread.join(timeout=5)
+        assert reads, "the reader never got a turn; the test proves nothing"
+        assert not failures, failures[:5]
+
+    def test_no_temporary_file_is_left_behind(self, tmp_path: Path) -> None:
+        """The scratch file is removed on the success path."""
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        touch_activity(log)
+        leftovers = [p.name for p in tmp_path.iterdir()
+                     if p.name != ACTIVITY_NAME and p.name != log.name]
+        assert leftovers == []
 
 
 class TestRecoveryLine:
