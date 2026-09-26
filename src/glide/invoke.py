@@ -35,11 +35,11 @@ from glide.signals import log_done
 # The per-invocation banner, so an operator watching a long run can see at a
 # glance which step is live and where its evidence goes.
 BANNER_ART = r"""
-  ____ _ _
- / ___| | | |__   ___  _ __
-| |  _| | | '_ \ / _ \| '_ \
-| |_| | | | | | | (_) | | | |
- \____|_|_|_| |_|\___/|_| |_|
+█▀▀█  █    █████  █▀▀▄  █▀▀█
+█     █      █    █  █  █
+█ ▀▀  █      █    █  █  █▀▀
+█  █  █      █    █  █  █
+█▄▄█  █▄▄▄ █████  █▄▄▀  █▄▄█
 """
 
 _BAR = "=" * 76
