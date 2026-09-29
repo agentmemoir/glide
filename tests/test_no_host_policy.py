@@ -68,7 +68,16 @@ class TestNoHostPolicyInCode:
         Each allowlisted file exists to *describe* a pattern, so it has to still
         describe it. If one stopped, the scan above would be scanning for
         something nobody had written down.
+
+        The allowlist names this repository's own ``AGENTS.md``, which is
+        machine-local and globally ignored rather than tracked. A fresh checkout
+        does not have one, and there is no rule here for it to declare. The test
+        skips with that reason rather than failing, and still checks the file on
+        any checkout that has one.
         """
-        text = (ROOT / name).read_text()
+        path = ROOT / name
+        if not path.is_file():
+            pytest.skip(f"{name} is not present in this checkout")
+        text = path.read_text()
         for marker in ("private/", "phase-", "token", "secret", "password"):
             assert marker in text, f"{name} no longer declares {marker!r}"

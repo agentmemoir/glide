@@ -32,13 +32,19 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 # Directories that are not ours to scan. `private/` holds a verbatim copy of the
-# host tree and is git-ignored on purpose; `.venv` is installed dependencies.
+# host tree and is git-ignored on purpose; `.venv` is installed dependencies. The
+# cache directories are written by tools during a run, and `.pytest-tmp` is
+# pytest's base temp directory, which the hook tests write real scripts into — so
+# it necessarily holds this host's absolute paths and run state. It is covered by
+# the same git-ignore rule as the other tool directories, so it is never
+# published either.
 SKIP_DIRS = {
     ".git",
     ".venv",
     "private",
     "__pycache__",
     ".pytest_cache",
+    ".pytest-tmp",
     ".mypy_cache",
     ".ruff_cache",
     "dist",
