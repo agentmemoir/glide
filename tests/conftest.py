@@ -20,6 +20,7 @@ the fixtures and the constants.
 
 from __future__ import annotations
 
+import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -42,6 +43,26 @@ from builders import (
     stub_invoke,
     write_stage,
 )
+
+# The repository root, from this file: tests/ -> the root.
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Put pytest's base temp directory inside the checkout, once per run.
+
+    The hook tests run real shell scripts out of ``tmp_path``, so that directory
+    has to be on a filesystem that can execute. A host may mount its temp
+    filesystem ``noexec``, and then every hook test fails on a permission error
+    that has nothing to do with the code. Deriving the location here rather than
+    in ``addopts`` lets each run get its own subdirectory: pytest clears the base
+    temp directory on start, so a single shared path would let two concurrent
+    runs delete each other's scripts mid-flight.
+    """
+    base = ROOT / ".pytest-tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    config.option.basetemp = str(base / str(os.getpid()))
+
 
 __all__ = [
     "BINARIES",

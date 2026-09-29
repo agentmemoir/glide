@@ -108,7 +108,7 @@ build: ## Build the wheel and sdist
 	$(UV) build
 
 clean: ## Remove caches and build artefacts
-	rm -rf .pytest_cache .mypy_cache .ruff_cache dist build
+	rm -rf .pytest_cache .pytest-tmp .mypy_cache .ruff_cache dist build
 	find . -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 distclean: clean ## Also remove the local environment
