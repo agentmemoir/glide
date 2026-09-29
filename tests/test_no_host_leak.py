@@ -31,8 +31,7 @@ import pytest
 # The repository root, from this file: tests/ -> the root.
 ROOT = Path(__file__).resolve().parents[1]
 
-# Directories that are not ours to scan. `private/` holds a verbatim copy of the
-# host tree and is git-ignored on purpose; `.venv` is installed dependencies. The
+# Directories that are not ours to scan. `.venv` is installed dependencies. The
 # cache directories are written by tools during a run, and `.pytest-tmp` is
 # pytest's base temp directory, which the hook tests write real scripts into — so
 # it necessarily holds this host's absolute paths and run state. It is covered by
