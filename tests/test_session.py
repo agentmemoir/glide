@@ -25,6 +25,7 @@ from glide.attach import (
     wanted_signal,
 )
 from glide.errors import Fail
+from glide.ptypump import read_state
 from glide.quiet import QUIET_S, nudge_stderr
 from glide.reminder import (
     IDLE_REMIND_BACKOFF,
@@ -33,7 +34,14 @@ from glide.reminder import (
     default_plan,
     reminder_due,
 )
-from glide.runlog import MIRROR_SUFFIX, latest_run_log, read_log, run_logs
+from glide.runlog import (
+    MIRROR_SUFFIX,
+    latest_run_log,
+    log_text,
+    read_log,
+    run_logs,
+)
+from glide.signals import log_done
 
 NONCE = "a1b2c3d4"
 
@@ -265,3 +273,72 @@ class TestRunLogSelection:
         depending on how the operator launched the run.
         """
         assert QUIET_S == IDLE_NUDGE_S
+
+
+# A lone continuation byte, the shape a harness leaves when one byte of a
+# multi-byte character is written on its own.
+STRAY_BYTE = b"\x82"
+
+
+class TestUndecodableLogBytes:
+    """A run log is agent-written, so it is untrusted input.
+
+    The failure these pin: a harness wrote one undecodable byte into its run log,
+    the forwarding loop's strict decode raised ``UnicodeDecodeError`` out of
+    ``pump``, and the engine exited non-zero. The driver read that as the phase
+    stopping, wrote a halt marker, and the pipeline sat refusing to advance for
+    hours over a single byte in a file the agent cannot edit.
+    """
+
+    def test_a_stray_byte_does_not_raise(self) -> None:
+        """The decode must not raise; that raise is what killed the run."""
+        assert log_text(b"note: " + STRAY_BYTE + b"tail") == "note: \ufffdtail"
+
+    def test_the_signal_still_routes(self, tmp_path: Path) -> None:
+        """A byte earlier in the log must not cost the step its completion."""
+        path = tmp_path / "s-task-r1.log"
+        path.write_bytes(b"progress " + STRAY_BYTE + b"\nDEVELOPER_DONE a1b2c3d4\n")
+        assert log_done(read_log(path), {"DEVELOPER_DONE": "next"}, "a1b2c3d4")
+
+    def test_a_mangled_byte_cannot_invent_a_completion(self, tmp_path: Path) -> None:
+        """Replacement must not route the pipeline on a signal nobody wrote.
+
+        The signal grammar matches bare ASCII tokens and the replacement
+        character is not one, so a mangled byte can only hide a signal, never
+        create one.
+        """
+        path = tmp_path / "s-task-r1.log"
+        path.write_bytes(b"still working" + STRAY_BYTE + b"\n")
+        assert not log_done(read_log(path), {"DEVELOPER_DONE": "next"}, "a1b2c3d4")
+
+    def test_the_poll_loop_survives_a_stray_byte(self, tmp_path: Path) -> None:
+        """The forwarding loop's read must survive what a harness can write.
+
+        Source: runlog.py, "a strict decode would kill the run over one stray byte
+        in a file the agent cannot edit."
+        """
+        path = tmp_path / "s-task-r1.log"
+        path.write_bytes(b"working" + STRAY_BYTE + b"\n")
+        text, size = read_state(path)
+        assert text.endswith("\n")
+        assert size == path.stat().st_size
+
+    def test_the_size_describes_the_bytes_that_were_decoded(
+        self, tmp_path: Path
+    ) -> None:
+        """A size and a text must never describe different moments.
+
+        Growth detection compares the size across polls, so a size taken from a
+        second stat of a log still being appended to can describe bytes the text
+        never saw. The size must come from the same read.
+        """
+        path = tmp_path / "s-task-r1.log"
+        path.write_bytes(b"one\n")
+        _, first = read_state(path)
+        path.write_bytes(b"one\ntwo\n")
+        _, second = read_state(path)
+        assert first < second
+
+    def test_a_missing_log_is_still_reported_as_missing(self, tmp_path: Path) -> None:
+        """Tolerance for bad bytes must not hide an absent log."""
+        assert read_state(tmp_path / "absent.log") == ("", -1)

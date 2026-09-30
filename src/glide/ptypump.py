@@ -35,6 +35,7 @@ from glide.attach import (
 )
 from glide.ptysession import set_winsize
 from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
+from glide.runlog import log_text
 from glide.signals import clean_mirror, log_done
 
 # The in-memory console mirror is trimmed to the same window the signal scan
@@ -251,20 +252,25 @@ def maybe_submit(master: int, state: State, log_size: int) -> None:
 
 
 def read_state(log_path: Path) -> tuple[str, int]:
-    """Read the run log and its size together.
+    """Read the run log and the size of exactly those bytes.
+
+    The size comes from the bytes that were decoded, not from a second stat, so a
+    size and a text can never describe different moments, which would make growth
+    detection flap. The log is agent-written, so it is decoded lossily: one
+    undecodable byte must not raise out of the forwarding loop and take the whole
+    run down with it.
 
     Args:
         log_path: The step's run log.
 
     Returns:
-        The log text, and its size or ``-1`` when it does not exist yet. The two
-        are read together so a size and a text can never describe different
-        moments, which would make growth detection flap.
+        The log text, and its size in bytes or ``-1`` when it does not exist yet.
     """
     try:
-        return log_path.read_text(), log_path.stat().st_size
+        raw = log_path.read_bytes()
     except OSError:
         return "", -1
+    return log_text(raw), len(raw)
 
 
 def file_size(path: Path) -> int:
