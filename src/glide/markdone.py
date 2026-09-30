@@ -32,7 +32,7 @@ from glide.errors import Fail
 from glide.ledger import verify_ledger
 from glide.routedecide import skip_target
 from glide.routelog import commit, transcript_row, write_resume
-from glide.runlog import latest_run_log
+from glide.runlog import latest_run_log, log_text
 from glide.signals import END_TOKENS, find_signal, is_blocked, match_signal, signal_head
 
 # The resume state file.
@@ -78,7 +78,7 @@ def mark_done(
     verify_ledger(run, run.outputs, step_id)
 
     append_signal(log_path, line)
-    text = log_path.read_text()
+    text = log_text(log_path.read_bytes())
     if find_signal(text, list(step["when"]) if "when" in step else None) is None:
         raise Fail(
             f"--mark-done: appended signal is not parseable from {log_path}; "

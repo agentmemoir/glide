@@ -80,6 +80,30 @@ def _attempt_number(path: Path) -> int:
         return 0
 
 
+def log_text(raw: bytes) -> str:
+    """Decode run-log bytes, replacing anything that is not valid UTF-8.
+
+    A run log is written by a language model, so it is untrusted input, and two
+    things make an undecodable byte ordinary rather than exceptional. A harness
+    can emit a byte on its own, and a log that is still being appended to can be
+    read with a multi-byte character split across the read. Neither is a reason
+    to stop: the engine's job is to watch the run, and a strict decode would kill
+    the run over one stray byte in a file the agent cannot edit.
+
+    Replacement cannot invent a completion. The signal grammar matches bare
+    ASCII tokens, and the replacement character is not one, so a mangled byte can
+    only ever hide a signal — which the stall watchdog already reports — and never
+    route the pipeline on one.
+
+    Args:
+        raw: The run log's bytes.
+
+    Returns:
+        The decoded text, with undecodable bytes replaced.
+    """
+    return raw.decode("utf-8", errors="replace")
+
+
 def read_log(log_path: Path) -> str:
     """Read a run log, refusing one that is empty.
 
@@ -96,7 +120,7 @@ def read_log(log_path: Path) -> str:
     Raises:
         Fail: The log is empty or whitespace only.
     """
-    text = Path(log_path).read_text()
+    text = log_text(Path(log_path).read_bytes())
     if not text.strip():
         raise Fail(f"run log empty: {log_path}")
     return text
@@ -129,6 +153,7 @@ __all__ = [
     "SIGNAL_SCAN_LINES",
     "TAIL_BYTES",
     "latest_run_log",
+    "log_text",
     "mirror_signal",
     "read_log",
     "run_logs",

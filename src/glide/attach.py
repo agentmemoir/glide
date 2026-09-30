@@ -37,7 +37,7 @@ from typing import Any
 from glide.errors import Fail
 from glide.nudge import touch_activity
 from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
-from glide.runlog import read_log
+from glide.runlog import log_text, read_log
 from glide.signals import log_done
 
 # How often the attached session is polled for growth and for the signal.
@@ -193,7 +193,7 @@ def poll_loop(
                 next_nudge = last_change + QUIET_S
                 touch_activity(log_path)
             try:
-                done = log_done(log_path.read_text(), when, nonce)
+                done = log_done(log_text(log_path.read_bytes()), when, nonce)
             except OSError:
                 done = False
             stable = poll_stable(done, grew, stable)
