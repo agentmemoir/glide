@@ -32,6 +32,7 @@ from glide.nudge import (
 from glide.quiet import LIVENESS_HINT, nudge_stderr
 from glide.reminder import (
     IDLE_REMIND_TOTAL_MAX,
+    ReminderArgs,
     default_plan,
     reminder_decision,
     reminder_due,
@@ -106,7 +107,7 @@ class TestDecisionReasons:
             ((NOW, NOW, 0, NOW, default_plan()), "operator-hold"),
         ],
     )
-    def test_each_gate_is_named(self, args: tuple, gate: str) -> None:
+    def test_each_gate_is_named(self, args: ReminderArgs, gate: str) -> None:
         """ "No message appeared" has several causes; the audit must say which.
 
         Source: reminder.py, "Returning the gate rather than a bare ``False`` is

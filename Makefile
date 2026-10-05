@@ -14,7 +14,8 @@ DOCS        := docs
 LINE_LIMIT  := 350
 
 .DEFAULT_GOAL := help
-.PHONY: help install sync lint fmt fmt-check typecheck test test-verbose \
+.PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
+        test test-verbose \
         lines leakscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
@@ -44,6 +45,20 @@ fmt-check: ## Fail if formatting would change anything
 
 typecheck: ## Type-check the package (mypy, strict)
 	$(RUN) mypy $(PY_SRC)
+
+# mypy treats an `Any` as a deliberate, trusted escape hatch. pyright treats
+# the same `Any` as unknown, so a value of that type flowing into a `.get()`
+# reports a partially unknown member instead of passing quietly. The two
+# disagree, and only mypy was a gate, so a boundary that hands untyped CLI or
+# JSON data to the rest of the engine could be called clean by `make verify`
+# while a strict checker reported it.
+#
+# This is scoped to `harness/` because that is where untrusted input enters:
+# the CLI launchers, the model catalog, and the usage readers. Widening it to
+# the whole package is a separate piece of work, not a side effect of adding a
+# reader.
+typecheck-strict: ## Type-check the untrusted-input boundary (pyright, strict)
+	$(RUN) pyright --project pyright-boundary.json
 
 # ---------------------------------------------------------------- tests ----
 
@@ -75,8 +90,8 @@ leakscan: ## Run the leak tests: host paths, phase numbers, credential assignmen
 	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py
 	@printf 'clean\n'
 
-check: lint typecheck lines test ## The full local gate
-	@printf '\ncheck: lint, types, line limit, and tests all passed\n'
+check: lint typecheck typecheck-strict lines test ## The full local gate
+	@printf '\ncheck: lint, types, boundary types, line limit, and tests all passed\n'
 
 verify: check leakscan ## The full gate plus the leak scan, as before a commit
 	@printf '\nverify: everything passed. Committing is a separate, explicit step.\n'

@@ -17,6 +17,7 @@ the step ran at all.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +100,53 @@ def usage_path(run_dir: Path, step_id: str, attempt: int, cli: str) -> Path | No
     return run_dir / f"{step_id}-usage-r{attempt}.json"
 
 
+def record_usage(
+    run_dir: Path, step_id: str, attempt: int, cli: str, repo: Path, started: float
+) -> dict[str, Any]:
+    """Read what the step just cost and append it to the run's usage log.
+
+    Telemetry must never fail a step, so every failure here is absorbed: a CLI
+    with no reader, an unreadable record, or a moved storage layout all produce
+    an empty record that says so. The step's own verdict is decided elsewhere.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step being invoked.
+        attempt: The attempt number.
+        cli: The CLI word.
+        repo: The working directory the harness ran in.
+        started: Epoch seconds from before the harness was launched.
+
+    Returns:
+        A summary mapping for the step's event, with ``recorded`` telling whether
+        any call was actually found.
+    """
+    from glide.harness.usage import usage_line
+    from glide.harness.usage_read import READABLE_CLIS, read_usage
+
+    if cli not in READABLE_CLIS:
+        return {"usage": "unsupported", "usage_file": None}
+    try:
+        usage = read_usage(cli, repo, started)
+    except Exception:  # noqa: BLE001 - telemetry cannot fail a step
+        return {"usage": "unreadable", "usage_file": None}
+    if not usage.calls:
+        return {"usage": "no-record", "usage_file": None}
+    path = run_dir / f"{step_id}-usage-r{attempt}.jsonl"
+    try:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(usage_line(usage) + "\n")
+    except OSError:
+        return {"usage": "unwritable", "usage_file": None}
+    return {
+        "usage": "recorded",
+        "usage_file": str(path),
+        "usage_calls": len(usage.calls),
+        "usage_cached_read": usage.total.cached_read,
+        "usage_cache_hit_rate": usage.cache_hit_rate,
+    }
+
+
 def invoke(
     harness: str,
     task_path: Path,
@@ -158,6 +206,10 @@ def invoke(
         if run_dir is not None and sid
         else None
     )
+    # Taken before the launch so the usage reader can bound its search to
+    # sessions this invocation could have started. A neighbouring session in the
+    # same directory, or an earlier attempt of this same step, both fall outside.
+    started = time.time()
     launch = build_launch(
         ref,
         TASK_POINTER.format(path=task_path),
@@ -184,6 +236,10 @@ def invoke(
         raise Fail(f"{launch.cmd[0]} exited {code} (step failed; rerun to resume)")
     meta: dict[str, Any] = {"usage_file": str(usage)} if usage else {}
     meta.update({key: value for key, value in info.items() if value is not None})
+    if run_dir is not None and sid and repo is not None:
+        meta.update(
+            record_usage(run_dir, sid, _attempt_of(task_path), ref.cli, repo, started)
+        )
     return text, meta
 
 
@@ -213,4 +269,11 @@ def announce(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-__all__ = ["BANNER_ART", "announce", "banner", "invoke", "usage_path"]
+__all__ = [
+    "BANNER_ART",
+    "announce",
+    "banner",
+    "invoke",
+    "record_usage",
+    "usage_path",
+]

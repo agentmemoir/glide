@@ -23,7 +23,7 @@ cmd:deepseek/deepseek-v4-flash@max
 | `opencode` | `opencode` | Full TUI; model and effort injected as config. |
 | `agy` | `agy` | Interactive; `-i` carries the prompt. |
 | `cursor` | `agent` | Interactive; the CLI word is `cursor`, the binary is `agent`. |
-| `hermes` | `hermes` | Takes `--usage-file`; the only CLI that reports usage. |
+| `hermes` | `hermes` | Takes `--usage-file`; hermes writes the report itself. |
 | `cmd` | `cmd` | Command Code; native catalog only. |
 
 A present but unknown `@effort` is a config error. Known efforts are `none`,
@@ -82,8 +82,28 @@ agent instead of the CLI.
 ### `hermes`
 
 `--usage-file` is a top-level flag and goes **before** the `chat` subcommand, or
-hermes rejects the invocation. This is the only CLI that writes a usage report,
-which is why the run directory has usage files for it alone.
+hermes rejects the invocation. hermes is the one CLI that writes its own usage
+report, so its usage file is the one the CLI produced rather than one the engine
+assembled.
+
+### Token usage
+
+The engine records what each step cost for `opencode` and `cmd`, the two CLIs
+that keep their own usage records. `agy`, `cursor`, and `hermes` are recorded as
+unsupported rather than as zero, so a missing number is never mistaken for a
+free call.
+
+Usage is read after a step finishes and appended to
+`<step-id>-usage-r<attempt>.jsonl` in the run directory, one JSON object per
+attempt holding the per-call list and its total. Nothing about a step's verdict
+depends on it: an unreadable record, a CLI with no reader, and a moved storage
+layout all leave the step's own result untouched.
+
+Neither CLI's interactive launcher accepts a name for a new session, so a step's
+transcript cannot be labelled at launch and looked up by that label afterwards.
+The engine instead finds it by working directory plus the moment the step began.
+That window is the only thing separating a step's calls from a neighbouring
+session's, so it is deliberately narrow.
 
 ### `cmd` (Command Code)
 
