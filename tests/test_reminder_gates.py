@@ -260,8 +260,9 @@ class TestActivityMarker:
                     failures.append(str(exc))
                     continue
                 reads.append(content)
-                if not content.startswith("harness output at ") or \
-                        not content.endswith("\n"):
+                if not content.startswith("harness output at ") or not content.endswith(
+                    "\n"
+                ):
                     failures.append(repr(content))
 
         thread = threading.Thread(target=reader, daemon=True)
@@ -280,8 +281,11 @@ class TestActivityMarker:
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         touch_activity(log)
-        leftovers = [p.name for p in tmp_path.iterdir()
-                     if p.name != ACTIVITY_NAME and p.name != log.name]
+        leftovers = [
+            p.name
+            for p in tmp_path.iterdir()
+            if p.name != ACTIVITY_NAME and p.name != log.name
+        ]
         assert leftovers == []
 
 
