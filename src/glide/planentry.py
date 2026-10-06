@@ -17,6 +17,7 @@ from typing import Any
 
 from glide.errors import HarnessUnavailable
 from glide.harness.registry import binary_for, is_harness_available, select_harness
+from glide.jsonio import maybe_record
 
 # The keys an option carries, and therefore the keys a saved plan preserves.
 OPTION_KEYS = ("harness", "display", "binary", "available")
@@ -141,10 +142,11 @@ def planned_entry(
     Returns:
         The plan entry to use for this run.
     """
-    if isinstance(recorded, dict) and usable_counts(recorded, options):
-        chosen = next((o for o in options if o["harness"] == recorded["harness"]), None)
+    kept = maybe_record(recorded)
+    if kept is not None and usable_counts(kept, options):
+        chosen = next((o for o in options if o["harness"] == kept["harness"]), None)
         if chosen is not None and is_harness_available(chosen["harness"], lookup):
-            entry = dict(recorded)
+            entry = dict(kept)
             entry["display"] = chosen["display"]
             entry["options"] = stored_options(options)
             return entry

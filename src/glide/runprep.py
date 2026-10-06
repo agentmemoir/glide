@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.authority import load_ledger
 from glide.dominate import dominators
@@ -26,6 +26,7 @@ from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
+from glide.jsonio import maybe_record, require_mapping
 from glide.ledger import verify_ledger
 from glide.rotation import load_rotation
 from glide.run import Run
@@ -98,9 +99,9 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         decoded: object = json.loads(path.read_text())
     except ValueError as err:
         raise Fail(f"resume.json does not parse ({err})") from err
-    if not isinstance(decoded, dict):
-        raise Fail(f"resume.json is not a mapping: {path}")
-    resumed: dict[str, Any] = decoded
+    resumed = require_mapping(
+        decoded, "resume.json", f"resume.json is not a mapping: {path}"
+    )
     verify_ledger(run, resumed.get("outputs", {}), resumed.get("current"))
     if want_from:
         rebase_on_step(run, resumed, want_from)
@@ -171,7 +172,9 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
             "bytes": path.stat().st_size if path.is_file() else 0,
         }
     info["tracked_touched"] = touched_files(run.repo)
-    if info["require_file"] and info["require_file"]["bytes"] > 0:
+    require_file = maybe_record(info["require_file"])
+    file_bytes = cast("int", require_file.get("bytes", 0)) if require_file else 0
+    if require_file and file_bytes > 0:
         info["verdict"] = (
             "resumable (partial artifact present; harness continues from file state)"
         )

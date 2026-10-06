@@ -22,11 +22,20 @@ text — inventing the exact confusion the ledger exists to prevent.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
-from glide.jsonio import read_json, require_inside, sha_file, sha_str
+from glide.jsonio import (
+    maybe_record,
+    read_json,
+    require_inside,
+    require_mapping,
+    require_names,
+    sha_file,
+    sha_str,
+)
 
 LEDGER_FILENAME = "ledger.json"
 
@@ -126,17 +135,17 @@ def load_ledger(run_dir: Path) -> dict[str, Any] | None:
     data = read_json(Path(run_dir) / LEDGER_FILENAME)
     if data is None:
         return None
-    if (
-        not isinstance(data, dict)
-        or not isinstance(data.get("order"), list)
-        or not isinstance(data.get("steps"), dict)
+    complaint = f"{LEDGER_FILENAME} has an invalid shape"
+    record = require_mapping(data, LEDGER_FILENAME, complaint)
+    if not isinstance(record.get("order"), list) or not isinstance(
+        record.get("steps"), dict
     ):
-        raise Fail(f"{LEDGER_FILENAME} has an invalid shape")
-    return data
+        raise Fail(complaint)
+    return record
 
 
 def authoritative_attempt(
-    run_dir: Path, step_id: str, display_of: Any
+    run_dir: Path, step_id: str, display_of: Callable[[str], str]
 ) -> dict[str, Any] | None:
     """Return the validated completion record for one step.
 
@@ -166,33 +175,35 @@ def authoritative_attempt(
     entry = ledger["steps"].get(step_id)
     if entry is None:
         return None
-    if not isinstance(entry, dict):
+    record = maybe_record(entry)
+    if record is None:
         raise Fail(f"ledger entry for {step_id!r} is not an object")
-    if not _has_authority(entry):
+    if not _has_authority(record):
         raise Fail(
             f"ledger entry for {step_id!r} predates attempt authority and has "
             "no task snapshot; run with --migrate-ledger to backfill it"
         )
 
-    harness = entry.get("harness")
+    harness = record.get("harness")
     if not isinstance(harness, str) or not harness:
         raise Fail(f"ledger entry for {step_id!r} has no valid harness")
-    signal = entry.get("signal")
-    if "signal" in entry and (not isinstance(signal, str) or not signal):
+    signal = record.get("signal")
+    if "signal" in record and (not isinstance(signal, str) or not signal):
         raise Fail(f"ledger entry for {step_id!r} has no valid signal")
-    if entry.get("authoritative") is True and "signal" not in entry:
+    if record.get("authoritative") is True and "signal" not in record:
         raise Fail(f"ledger entry for {step_id!r} has no valid signal")
-    agent = entry.get("agent")
+    agent = record.get("agent")
     if agent is not None and agent != display_of(harness):
         raise Fail(f"ledger harness and agent disagree for {step_id!r}")
-    superseded = entry.get("superseded_task_files", [])
-    if not isinstance(superseded, list) or not all(
-        isinstance(item, str) for item in superseded
-    ):
-        raise Fail(f"ledger entry for {step_id!r} has invalid superseded task files")
-    if "task_file" in entry:
-        _verify_task_file(run_dir, step_id, entry)
-    return entry
+    superseded = record.get("superseded_task_files", [])
+    require_names(
+        superseded,
+        "superseded task files",
+        f"ledger entry for {step_id!r} has invalid superseded task files",
+    )
+    if "task_file" in record:
+        _verify_task_file(run_dir, step_id, record)
+    return record
 
 
 def _has_authority(entry: dict[str, Any]) -> bool:

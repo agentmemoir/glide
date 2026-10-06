@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from glide.errors import Fail
+from glide.jsonio import maybe_record
 from glide.stage import HARNESS_TOKEN, Stage
 
 # The source kinds a binding value may name. Exactly one per binding.
@@ -96,9 +97,10 @@ def check_source(sid: str, name: str, src: Any, steps: dict[str, Any]) -> None:
     """
     if isinstance(src, str):
         return
-    kinds = [key for key in SOURCE_KEYS if key in src] if isinstance(src, dict) else []
+    declared = maybe_record(src)
+    kinds = [key for key in SOURCE_KEYS if key in declared] if declared else []
     if (
-        not isinstance(src, dict)
+        declared is None
         or len(kinds) != 1
         or set(src) - SOURCE_KEYS - _EXTRA_KEYS
         or ("sep" in src and "join" not in src)

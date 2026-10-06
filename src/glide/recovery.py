@@ -27,6 +27,7 @@ from typing import Any
 from glide.authority import output_matches
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
 from glide.errors import Fail
+from glide.jsonio import maybe_record
 from glide.ledger import verify_ledger
 from glide.routelog import result, write_resume
 
@@ -58,8 +59,10 @@ def restore(
         run.seed_rotation()
         pending = read_pending(run.run_dir)
         return None if pending is None else replay(run, pending, transcript, events)
-    if not isinstance(resumed, dict) or resumed.get("current") not in run.steps:
+    snapshot = maybe_record(resumed)
+    if snapshot is None or snapshot.get("current") not in run.steps:
         raise Fail("resume.json is corrupt or its step resolves nowhere")
+    resumed = snapshot
     run.outputs = dict(resumed.get("outputs", {}))
     run.visits = {str(k): int(v) for k, v in dict(resumed.get("visits", {})).items()}
     run.merge_rotation(resumed)

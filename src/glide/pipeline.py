@@ -28,6 +28,7 @@ import yaml
 
 from glide.errors import Fail
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
+from glide.jsonio import require_mapping, require_names
 from glide.stage import Stage, load_stage
 from glide.stepcheck import check_bindings, check_source, check_target
 
@@ -104,8 +105,8 @@ class Pipeline:
     state_dir: str | None = None
     run_id: str | None = None
     default_rounds: int = 1
-    hooks: dict[str, Any] = field(default_factory=dict)
-    stages: dict[str, Stage] = field(default_factory=dict)
+    hooks: dict[str, Any] = field(default_factory=lambda: {})
+    stages: dict[str, Stage] = field(default_factory=lambda: {})
     path: Path | None = None
     dir: Path | None = None
 
@@ -181,28 +182,27 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         Fail: Any rule of the format is violated. The message names the step and
             the key, so the fix is obvious from the error alone.
     """
-    if not isinstance(pipe, dict):
-        raise Fail("pipeline is not a mapping")
-    if pipe.get("version") != PIPELINE_VERSION:
+    mapping = require_mapping(pipe, "pipeline")
+    if mapping.get("version") != PIPELINE_VERSION:
         raise Fail(
-            f"unsupported pipeline version {pipe.get('version')!r} "
+            f"unsupported pipeline version {mapping.get('version')!r} "
             f"(this engine handles {PIPELINE_VERSION})"
         )
-    for key in pipe:
+    for key in mapping:
         if key not in TOP_KEYS:
             raise Fail(f"unknown pipeline key {key!r}")
     for key in _REQUIRED_TOP:
-        if key not in pipe:
+        if key not in mapping:
             raise Fail(f"pipeline missing {key!r}")
 
-    steps = pipe["steps"]
-    if not isinstance(steps, dict):
-        raise Fail("pipeline steps must be a mapping")
-    ends = pipe["ends"]
-    if not isinstance(ends, list) or not all(isinstance(e, str) for e in ends):
-        raise Fail("pipeline ends must be a list of state names")
-    if pipe["start"] not in steps:
-        raise Fail(f"start {pipe['start']!r} resolves to no step")
+    steps = require_mapping(
+        mapping["steps"], "pipeline steps", "pipeline steps must be a mapping"
+    )
+    ends = require_names(
+        mapping["ends"], "pipeline ends", "pipeline ends must be a list of state names"
+    )
+    if mapping["start"] not in steps:
+        raise Fail(f"start {mapping['start']!r} resolves to no step")
     for end in ends:
         if end in steps:
             raise Fail(f"end state {end!r} collides with a step id")
@@ -213,15 +213,15 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
 
     return Pipeline(
         version=PIPELINE_VERSION,
-        run_dir=str(pipe["run_dir"]),
+        run_dir=str(mapping["run_dir"]),
         steps=steps,
-        start=str(pipe["start"]),
+        start=str(mapping["start"]),
         ends=list(ends),
-        inputs=validate_inputs(pipe["inputs"]),
-        state_dir=pipe.get("state_dir"),
-        run_id=pipe.get("run_id"),
-        default_rounds=check_default_rounds(pipe.get("default_rounds", 1)),
-        hooks=pipe.get("hooks") or {},
+        inputs=validate_inputs(mapping["inputs"]),
+        state_dir=mapping.get("state_dir"),
+        run_id=mapping.get("run_id"),
+        default_rounds=check_default_rounds(mapping.get("default_rounds", 1)),
+        hooks=mapping.get("hooks") or {},
         stages=stages,
         path=Path(path).resolve() if path is not None else None,
         dir=Path(pipe_dir).resolve(),
@@ -251,41 +251,49 @@ def _validate_step(
         Fail: The step violates the format, or its stage file is missing or
             malformed.
     """
-    if not isinstance(step, dict):
-        raise Fail(f"step {sid}: definition is not a mapping")
-    for key in step:
+    record = require_mapping(step, f"step {sid}: definition")
+    for key in record:
         if key not in STEP_KEYS:
             raise Fail(f"step {sid}: unknown key {key!r}")
     for key in _REQUIRED_STEP:
-        if key not in step:
+        if key not in record:
             raise Fail(f"step {sid}: missing {key!r}")
-    if ("when" in step) == ("end" in step):
+    if ("when" in record) == ("end" in record):
         raise Fail(f"step {sid}: needs exactly one of when/end")
-    if "end" in step and step["end"] not in ends:
-        raise Fail(f"step {sid}: end {step['end']!r} not in ends")
-    if "when" in step:
-        if not isinstance(step["when"], dict) or not step["when"]:
+    if "end" in record and record["end"] not in ends:
+        raise Fail(f"step {sid}: end {record['end']!r} not in ends")
+    if "when" in record:
+        declared = record["when"]
+        if not declared:
             raise Fail(f"step {sid}: when must be a non-empty mapping")
-        for target in step["when"].values():
+        routing = require_mapping(
+            declared,
+            f"step {sid}: when",
+            f"step {sid}: when must be a non-empty mapping",
+        )
+        for target in routing.values():
             check_target(sid, target, steps, ends)
     for key in ("skip_when_empty", "on_exhausted"):
-        if key in step:
-            check_target(sid, step[key], steps, ends)
-    if "max_rounds" in step:
-        rounds = step["max_rounds"]
+        if key in record:
+            check_target(sid, record[key], steps, ends)
+    if "max_rounds" in record:
+        rounds = record["max_rounds"]
         if not isinstance(rounds, int) or isinstance(rounds, bool) or rounds <= 0:
             raise Fail(f"step {sid}: max_rounds must be a positive int")
-    if not isinstance(step["bindings"], dict):
-        raise Fail(f"step {sid}: bindings must be a mapping")
-    if "snapshot" in step and set(step["snapshot"] or {}) != {"from", "to"}:
+    bindings = require_mapping(
+        record["bindings"],
+        f"step {sid}: bindings",
+        f"step {sid}: bindings must be a mapping",
+    )
+    if "snapshot" in record and set(record["snapshot"] or {}) != {"from", "to"}:
         raise Fail(f"step {sid}: snapshot needs exactly from/to")
 
-    stage_path = (pipe_dir / str(step["stage"])).resolve()
+    stage_path = (pipe_dir / str(record["stage"])).resolve()
     if not stage_path.is_file():
         raise Fail(f"step {sid}: stage file missing: {stage_path}")
     stage = load_stage(stage_path)
-    check_bindings(sid, step, stage)
-    for name, src in step["bindings"].items():
+    check_bindings(sid, record, stage)
+    for name, src in bindings.items():
         check_source(sid, name, src, steps)
     return stage
 

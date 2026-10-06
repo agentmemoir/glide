@@ -30,20 +30,18 @@ class TestBareSignal:
 
     def test_bare_token_matches(self) -> None:
         """A bare signal word is the normal case and must match."""
-        assert match_signal("DEVELOPER_DONE", {"DEVELOPER_DONE": "next"}) == (
-            "DEVELOPER_DONE"
-        )
+        assert match_signal("DEVELOPER_DONE", ["DEVELOPER_DONE"]) == "DEVELOPER_DONE"
 
     def test_signal_with_arguments_matches(self) -> None:
         """A signal carries arguments after a space."""
         assert (
-            match_signal("ADVERSARY_DONE findings=/r/f.json", {"ADVERSARY_DONE": "fix"})
+            match_signal("ADVERSARY_DONE findings=/r/f.json", ["ADVERSARY_DONE"])
             == "ADVERSARY_DONE"
         )
 
     def test_signal_with_colon_reason_matches(self) -> None:
         """A colon introduces a reason, which is still the same signal."""
-        assert match_signal("DRAFT_DONE: ok", {"DRAFT_DONE": "next"}) == "DRAFT_DONE"
+        assert match_signal("DRAFT_DONE: ok", ["DRAFT_DONE"]) == "DRAFT_DONE"
 
     def test_signal_mentioned_mid_line_does_not_match(self) -> None:
         """The match anchors at the start: a signal word in prose is prose.
@@ -51,8 +49,7 @@ class TestBareSignal:
         Source: signals.py, "match_signal anchors at the start".
         """
         assert (
-            match_signal("I think DEVELOPER_DONE is next", {"DEVELOPER_DONE": "n"})
-            is None
+            match_signal("I think DEVELOPER_DONE is next", ["DEVELOPER_DONE"]) is None
         )
 
     def test_end_step_accepts_only_completion_tokens(self) -> None:
@@ -94,14 +91,14 @@ class TestTimestampTolerance:
         Source: self_test, "signal parse: bare timestamp untouched".
         """
         assert last_line("2026-09-18T00:00:00Z") == "2026-09-18T00:00:00Z"
-        assert find_signal("2026-09-18T00:00:00Z", {"STEP_DONE": "n"}) is None
+        assert find_signal("2026-09-18T00:00:00Z", ["STEP_DONE"]) is None
 
     def test_non_signal_after_timestamp_does_not_match(self) -> None:
         """Stripping a timestamp must not promote ordinary prose to a signal."""
         assert (
             match_signal(
                 last_line("2026-09-18T00:00:00Z FINISH report ready"),
-                {"ADVERSARY_DONE": "n"},
+                ["ADVERSARY_DONE"],
             )
             is None
         )
@@ -122,7 +119,7 @@ class TestScanBack:
         Source: signals.py, "so a trailing summary or blank line cannot hide it".
         """
         assert find_signal(
-            "REMEDIATOR_DONE\nall cleaned up\n", {"REMEDIATOR_DONE": "n"}
+            "REMEDIATOR_DONE\nall cleaned up\n", ["REMEDIATOR_DONE"]
         ) == ("REMEDIATOR_DONE")
 
     def test_scan_depth_is_bounded(self) -> None:
@@ -133,24 +130,24 @@ class TestScanBack:
         thing a fresh per-invocation nonce exists to prevent.
         """
         buried = "\n".join(["STEP_DONE", *(["filler"] * (SIGNAL_SCAN_LINES + 5))])
-        assert find_signal(buried, {"STEP_DONE": "n"}) is None
+        assert find_signal(buried, ["STEP_DONE"]) is None
 
     def test_signal_within_depth_is_found(self) -> None:
         """A signal just inside the window is still found."""
         buried = "\n".join(["STEP_DONE", *(["filler"] * (SIGNAL_SCAN_LINES - 2))])
-        assert find_signal(buried, {"STEP_DONE": "n"}) == "STEP_DONE"
+        assert find_signal(buried, ["STEP_DONE"]) == "STEP_DONE"
 
     def test_empty_lines_are_skipped(self) -> None:
         """Blank lines do not consume scan depth."""
         text = "STEP_DONE\n" + "\n" * 20
-        assert find_signal(text, {"STEP_DONE": "n"}) == "STEP_DONE"
+        assert find_signal(text, ["STEP_DONE"]) == "STEP_DONE"
 
     def test_summary_without_a_signal_is_not_a_signal(self) -> None:
         """Prose that merely resembles a journal entry must not route."""
         assert (
             find_signal(
                 "2026-09-18T14:55:29Z | r1 | finish | F-01 stuff",
-                {"REMEDIATOR_DONE": "n"},
+                ["REMEDIATOR_DONE"],
             )
             is None
         )
@@ -176,7 +173,7 @@ class TestJournalPrefix:
         """
         assert (
             find_signal(
-                "| Remediator | r1 | OpenCode CLI | done |", {"REMEDIATOR_DONE": "n"}
+                "| Remediator | r1 | OpenCode CLI | done |", ["REMEDIATOR_DONE"]
             )
             is None
         )

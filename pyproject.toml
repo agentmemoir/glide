@@ -22,7 +22,7 @@ classifiers = [
 dependencies = ["pyyaml>=6.0"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11", "pyright>=1.1.390"]
 
 [tool.uv]
 package = true

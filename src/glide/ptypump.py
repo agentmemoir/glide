@@ -74,7 +74,7 @@ class State:
         self.capture: Any = None
         self.mirror = bytearray()
         self.stable = 0
-        self.last_key = (-1, -1)
+        self.last_key: tuple[int, int] = (-1, -1)
         self.last_log_size = -1
         self.last_change = time.time()
         self.next_nudge = self.last_change + QUIET_S

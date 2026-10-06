@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -38,6 +39,14 @@ from glide.reminder import (
 )
 
 NOW = 10_000.0
+
+# The positional arguments of ``reminder_decision``, in declaration order. Rows
+# are shorter than the full parameter list wherever the trailing optionals keep
+# their defaults, which is why this is a union rather than one tuple type.
+GateArgs = (
+    tuple[float, float, int, float, dict[str, Any]]
+    | tuple[float, float, int, float, dict[str, Any], bool, int]
+)
 
 
 class TestBusyTail:
@@ -106,13 +115,17 @@ class TestDecisionReasons:
             ((NOW, NOW, 0, NOW, default_plan()), "operator-hold"),
         ],
     )
-    def test_each_gate_is_named(self, args: tuple, gate: str) -> None:
+    def test_each_gate_is_named(self, args: GateArgs, gate: str) -> None:
         """ "No message appeared" has several causes; the audit must say which.
 
         Source: reminder.py, "Returning the gate rather than a bare ``False`` is
         what makes the suppressed case explainable."
         """
-        due, named, detail = reminder_decision(*args)
+        if len(args) == 7:
+            started, total = args[5], args[6]
+        else:
+            started, total = True, 0
+        due, named, detail = reminder_decision(*args[:5], started=started, total=total)
         assert not due and named == gate and detail
 
     def test_not_started_names_the_missing_input(self) -> None:
@@ -259,8 +272,9 @@ class TestActivityMarker:
                     failures.append(str(exc))
                     continue
                 reads.append(content)
-                if not content.startswith("harness output at ") or \
-                        not content.endswith("\n"):
+                if not content.startswith("harness output at ") or not content.endswith(
+                    "\n"
+                ):
                     failures.append(repr(content))
 
         thread = threading.Thread(target=reader, daemon=True)
@@ -279,8 +293,11 @@ class TestActivityMarker:
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         touch_activity(log)
-        leftovers = [p.name for p in tmp_path.iterdir()
-                     if p.name != ACTIVITY_NAME and p.name != log.name]
+        leftovers = [
+            p.name
+            for p in tmp_path.iterdir()
+            if p.name != ACTIVITY_NAME and p.name != log.name
+        ]
         assert leftovers == []
 
 

@@ -246,7 +246,9 @@ class TestRunLogSelection:
         """A retry's log is the current one."""
         for visit in (1, 2, 10):
             (tmp_path / f"s-task-r{visit}.log").write_text("x")
-        assert latest_run_log(tmp_path, "s").name == "s-task-r10.log"
+        latest = latest_run_log(tmp_path, "s")
+        assert latest is not None
+        assert latest.name == "s-task-r10.log"
 
     def test_no_logs_returns_none(self, tmp_path: Path) -> None:
         """A step that never ran has no log."""
@@ -298,7 +300,7 @@ class TestUndecodableLogBytes:
         """A byte earlier in the log must not cost the step its completion."""
         path = tmp_path / "s-task-r1.log"
         path.write_bytes(b"progress " + STRAY_BYTE + b"\nDEVELOPER_DONE a1b2c3d4\n")
-        assert log_done(read_log(path), {"DEVELOPER_DONE": "next"}, "a1b2c3d4")
+        assert log_done(read_log(path), ["DEVELOPER_DONE"], "a1b2c3d4")
 
     def test_a_mangled_byte_cannot_invent_a_completion(self, tmp_path: Path) -> None:
         """Replacement must not route the pipeline on a signal nobody wrote.
@@ -309,7 +311,7 @@ class TestUndecodableLogBytes:
         """
         path = tmp_path / "s-task-r1.log"
         path.write_bytes(b"still working" + STRAY_BYTE + b"\n")
-        assert not log_done(read_log(path), {"DEVELOPER_DONE": "next"}, "a1b2c3d4")
+        assert not log_done(read_log(path), ["DEVELOPER_DONE"], "a1b2c3d4")
 
     def test_the_poll_loop_survives_a_stray_byte(self, tmp_path: Path) -> None:
         """The forwarding loop's read must survive what a harness can write.

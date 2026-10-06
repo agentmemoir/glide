@@ -23,6 +23,8 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from glide.jsonio import maybe_record
+
 # Completion tokens accepted by an end step (a step with no `when` routing
 # map). A routing step matches its own `when` keys instead.
 END_TOKENS = ("_DONE", "_APPROVED", "_REJECTED")
@@ -93,10 +95,10 @@ def _signal_tokens(line: str) -> str:
         decoded = json.loads(text)
     except ValueError:
         return text
-    if isinstance(decoded, dict) and isinstance(decoded.get("signal"), str):
-        extra = decoded.get("nonce", "")
-        extra = extra if isinstance(extra, str) else ""
-        return f"{decoded['signal']} {extra}".strip()
+    payload = maybe_record(decoded)
+    if payload is not None and isinstance(payload.get("signal"), str):
+        extra = payload.get("nonce")
+        return f"{payload['signal']} {extra if isinstance(extra, str) else ''}".strip()
     return text
 
 

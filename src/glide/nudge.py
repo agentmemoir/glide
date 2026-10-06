@@ -74,8 +74,9 @@ def _replace_atomically(target: Path, text: str) -> None:
     conventional way to keep a scratch file out of listings and out of the
     usual ignore rules, and it is removed on every failure path.
     """
-    handle_fd, temp_name = tempfile.mkstemp(dir=target.parent,
-                                            prefix=f".{target.name}.")
+    handle_fd, temp_name = tempfile.mkstemp(
+        dir=target.parent, prefix=f".{target.name}."
+    )
     scratch = Path(temp_name)
     try:
         with os.fdopen(handle_fd, "w") as handle:

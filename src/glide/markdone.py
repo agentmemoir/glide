@@ -29,6 +29,7 @@ from typing import Any
 
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
+from glide.jsonio import require_mapping
 from glide.ledger import verify_ledger
 from glide.routedecide import skip_target
 from glide.routelog import commit, transcript_row, write_resume
@@ -227,9 +228,9 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
         decoded: object = json.loads(path.read_text())
     except ValueError as err:
         raise Fail(f"resume.json does not parse ({err})") from err
-    if not isinstance(decoded, dict):
-        raise Fail(f"resume.json is not a mapping: {path}")
-    resumed: dict[str, Any] = decoded
+    resumed = require_mapping(
+        decoded, "resume.json", f"resume.json is not a mapping: {path}"
+    )
     if resumed.get("current") != step_id:
         raise Fail(
             f"--mark-done: resume is at {resumed.get('current')!r}, not {step_id!r}"

@@ -34,7 +34,9 @@ from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
 from glide.headpin import git_head
 from glide.jsonio import (
+    maybe_record,
     require_inside,
+    require_mapping,
     run_relative_path,
     sha_file,
     sha_str,
@@ -44,6 +46,10 @@ from glide.jsonio import (
 # The keys a findings-style report must leave non-empty to count as actionable.
 # A report with neither is "nothing to do", which routes rather than fails.
 _ACTIONABLE_KEYS = ("findings", "addressed_issues")
+
+# What a step's absent or unusable ``snapshot`` block reads as. A step definition
+# is validated before it reaches here, so this is only ever an absent field.
+_NO_FIELDS: dict[str, Any] = {}
 
 
 def artifact_is_empty(path: Path) -> bool:
@@ -70,8 +76,9 @@ def artifact_is_empty(path: Path) -> bool:
         report = json.loads(text)
     except ValueError:
         return not text.strip()
-    if isinstance(report, dict) and _ACTIONABLE_KEYS[0] in report:
-        return not report.get(_ACTIONABLE_KEYS[0]) and not report.get(
+    record = maybe_record(report)
+    if record is not None and _ACTIONABLE_KEYS[0] in record:
+        return not record.get(_ACTIONABLE_KEYS[0]) and not record.get(
             _ACTIONABLE_KEYS[1]
         )
     return not text.strip()
@@ -111,7 +118,8 @@ def note_completion(
     run_dir = Path(run.run_dir)
     step = run.steps[step_id]
     artifacts: dict[str, Any] = {}
-    for rel in (step.get("require_file"), (step.get("snapshot") or {}).get("to")):
+    snapshot = maybe_record(step.get("snapshot")) or _NO_FIELDS
+    for rel in (step.get("require_file"), snapshot.get("to")):
         if not rel:
             continue
         candidate = run_dir / rel
@@ -196,19 +204,20 @@ def verify_ledger(
     ledger = load_ledger(run_dir)
     if ledger is None:
         return
-    mutable: set[str] = {
-        str((run.steps[sid].get("snapshot") or {}).get("from"))
-        for sid in run.steps
-        if (run.steps[sid].get("snapshot") or {}).get("from") is not None
-    }
+    mutable: set[str] = set()
+    for sid in run.steps:
+        source = maybe_record(run.steps[sid].get("snapshot")) or _NO_FIELDS
+        origin = source.get("from")
+        if origin is not None:
+            mutable.add(str(origin))
     head_now = git_head(run.repo)
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
         if sid not in run.steps or sid not in ledger["steps"]:
             raise Fail(f"ledger: entry for unknown step {sid!r}")
-        entry = ledger["steps"][sid]
-        if not isinstance(entry, dict):
+        entry = maybe_record(ledger["steps"][sid])
+        if entry is None:
             raise Fail(f"ledger: entry for {sid!r} is not an object")
         run.prove_authority(sid)
         if sid not in outputs:
@@ -242,15 +251,19 @@ def _verify_artifacts(
     Raises:
         Fail: An artifact record is malformed, missing, or has changed.
     """
-    artifacts = entry.get("artifacts", {})
-    if not isinstance(artifacts, dict):
-        raise Fail(f"ledger: step {sid} has invalid artifacts")
+    artifacts = require_mapping(
+        entry.get("artifacts", {}),
+        f"ledger: step {sid} artifacts",
+        f"ledger: step {sid} has invalid artifacts",
+    )
     for rel, record in artifacts.items():
+        # Keys arrive from decoded JSON, so they are always strings; the shape
+        # check below is about the record, not the key.
+        pinned = maybe_record(record)
         if (
-            not isinstance(rel, str)
-            or not isinstance(record, dict)
-            or not isinstance(record.get("sha256"), str)
-            or not record["sha256"]
+            pinned is None
+            or not isinstance(pinned.get("sha256"), str)
+            or not pinned["sha256"]
         ):
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
         if rel in mutable:
@@ -258,7 +271,7 @@ def _verify_artifacts(
         path = run_dir / rel
         if not path.is_file():
             raise Fail(f"ledger: step {sid} artifact {rel} is gone")
-        if sha_file(path) != record["sha256"]:
+        if sha_file(path) != pinned["sha256"]:
             raise Fail(f"ledger: step {sid} artifact {rel} changed since completion")
 
 

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from glide.errors import Fail
-from glide.jsonio import read_json, write_json_atomic
+from glide.jsonio import maybe_record, read_json, write_json_atomic
 from glide.planentry import planned_entry
 
 # The plan file, inside the run directory.
@@ -67,11 +67,11 @@ class StepSource(Protocol):
     run_dir: Path
     pipe_path: Path | None
 
-    def harnesses(self, sid: str) -> list[str]:
+    def harnesses(self, step_id: str) -> list[str]:
         """Return a step's declared harness ids, in rotation order.
 
         Args:
-            sid: The step id.
+            step_id: The step id.
 
         Returns:
             The harness ids.
@@ -79,12 +79,12 @@ class StepSource(Protocol):
         ...
 
     def options(
-        self, sid: str, lookup: Callable[[str], str | None]
+        self, step_id: str, lookup: Callable[[str], str | None]
     ) -> list[dict[str, Any]]:
         """Return a step's options with live availability.
 
         Args:
-            sid: The step id.
+            step_id: The step id.
             lookup: The ``which`` implementation to use.
 
         Returns:
@@ -127,7 +127,7 @@ def decide_plan(
     Returns:
         The plan.
     """
-    recorded = (saved or {}).get("steps") or {}
+    recorded = maybe_record((saved or {}).get("steps")) or {}
     offsets = offsets or {}
     return {
         "version": PLAN_VERSION,
@@ -198,16 +198,17 @@ def load_plan(run_dir: Path | None) -> dict[str, Any] | None:
     data = read_json(path)
     if data is None:
         return None
+    record = maybe_record(data)
     if (
-        not isinstance(data, dict)
-        or data.get("version") != PLAN_VERSION
-        or not isinstance(data.get("steps"), dict)
+        record is None
+        or record.get("version") != PLAN_VERSION
+        or not isinstance(record.get("steps"), dict)
     ):
         raise Fail(
             f"plan: {PLAN_FILENAME} has an unusable shape (expected version "
             f"{PLAN_VERSION} and a steps mapping); delete it to replan this run"
         )
-    return data
+    return record
 
 
 def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:

@@ -20,11 +20,11 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.authority import LEDGER_FILENAME, task_files
 from glide.errors import Fail
-from glide.jsonio import sha_file, write_json_atomic
+from glide.jsonio import maybe_record, nested_record, sha_file, write_json_atomic
 
 # The report an audit or a migration writes beside the ledger.
 REPORT_FILENAME = "migration-report.json"
@@ -138,9 +138,9 @@ def audit(run_dir: Path) -> dict[str, Any]:
         report["errors"].append(f"no {LEDGER_FILENAME} in run directory")
         return report
 
-    for sid in list(ledger.get("order", [])):
-        entry = ledger["steps"].get(sid)
-        if not isinstance(entry, dict):
+    for sid in cast("list[str]", ledger.get("order", [])):
+        entry = maybe_record(nested_record(ledger, "steps", "ledger steps").get(sid))
+        if entry is None:
             report["errors"].append(f"{sid}: entry is not an object")
             continue
         if _is_authoritative(entry):
@@ -187,7 +187,10 @@ def migrate(run_dir: Path) -> dict[str, Any]:
             fresh = load_ledger(run_dir)
             if fresh is None:
                 continue
-            migrate_legacy_entry(run_dir, sid, fresh, fresh["steps"][sid], persist=True)
+            steps = nested_record(fresh, "steps", "ledger steps")
+            migrate_legacy_entry(
+                run_dir, sid, fresh, cast("dict[str, Any]", steps[sid]), persist=True
+            )
             written.append(sid)
         except Fail as err:
             report["errors"].append(f"{sid}: {err}")

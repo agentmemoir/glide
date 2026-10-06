@@ -27,9 +27,10 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from glide.errors import Fail
-from glide.jsonio import read_json, write_json_atomic
+from glide.jsonio import read_json, require_mapping, write_json_atomic
 
 # Directory name for the engine's own cross-run state, inside the pipeline's
 # declared state directory.
@@ -110,10 +111,11 @@ def _validated_counts(data: object, name: str) -> dict[str, int]:
         Fail: The record is not a mapping, or a count is not a real,
             non-negative integer.
     """
-    if not isinstance(data, dict):
-        raise Fail(f"rotation: {name} is not a mapping ({_REPAIR})")
+    record = require_mapping(
+        data, "rotation", f"rotation: {name} is not a mapping ({_REPAIR})"
+    )
     counts: dict[str, int] = {}
-    for step_id, value in data.items():
+    for step_id, value in record.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise Fail(
                 f"rotation: {name} has an invalid count for {step_id!r} ({_REPAIR})"
@@ -188,7 +190,7 @@ def reset_rotation(state: Path, key: str) -> Path:
     return path
 
 
-def merge_counts(base: dict[str, int], incoming: dict[str, int]) -> dict[str, int]:
+def merge_counts(base: dict[str, int], incoming: dict[str, Any]) -> dict[str, int]:
     """Max-merge two count mappings.
 
     Used on resume, where the durable file and the saved resume state can
@@ -204,7 +206,7 @@ def merge_counts(base: dict[str, int], incoming: dict[str, int]) -> dict[str, in
     """
     merged = dict(base)
     for step_id, count in incoming.items():
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             continue
         merged[step_id] = max(merged.get(step_id, 0), count)
     return merged
