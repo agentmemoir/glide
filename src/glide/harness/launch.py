@@ -174,7 +174,9 @@ def hermes_launch(ref: HarnessRef, task_path: str, usage_path: str | None) -> La
     return Launch(cmd=cmd, usage_path=str(usage_path) if usage_path else None)
 
 
-def cmd_launch(model: str, effort: str | None, pointer: str) -> Launch:
+def cmd_launch(
+    model: str, effort: str | None, pointer: str, session_name: str | None = None
+) -> Launch:
     """Build the interactive Command Code launch command.
 
     ``--trust`` skips the project trust prompt and ``--skip-onboarding`` is for
@@ -182,12 +184,16 @@ def cmd_launch(model: str, effort: str | None, pointer: str) -> Launch:
     mandate and which is also what makes the idle reminder safe here: with no
     approval dialog possible, the reminder cannot answer one.
 
-    The pointer is the positional initial message, so it must come last.
+    ``-n`` labels the session with a display name so the usage reader can find
+    this step's transcript afterwards by name rather than by time alone. The
+    pointer is the positional initial message, so it must come last.
 
     Args:
         model: The qualified model, or the literal ``"auto"``.
         effort: The reasoning-effort level, or ``None``.
         pointer: The task-file pointer.
+        session_name: The display name for this step's transcript, or ``None``
+            to leave the session unnamed.
 
     Returns:
         The launch to spawn.
@@ -195,6 +201,8 @@ def cmd_launch(model: str, effort: str | None, pointer: str) -> Launch:
     cmd = [CMD_BINARY, "--trust", "--yolo", "--skip-onboarding", "-m", model]
     if effort:
         cmd += ["--effort", effort]
+    if session_name:
+        cmd += ["-n", session_name]
     return Launch(cmd=cmd + [pointer])
 
 
@@ -205,6 +213,7 @@ def build_launch(
     stage_name: str = OPENCODE_AGENT,
     task_path: str = "",
     usage_path: str | None = None,
+    session_name: str | None = None,
 ) -> Launch:
     """Dispatch to the adapter for ``ref.cli``.
 
@@ -214,6 +223,7 @@ def build_launch(
         stage_name: The agent name for CLIs that name one.
         task_path: The task file, for CLIs that read it by path.
         usage_path: Usage-report destination, for CLIs that support one.
+        session_name: Display name for CLIs that label a new session.
 
     Returns:
         The launch to spawn.
@@ -232,7 +242,7 @@ def build_launch(
     if ref.cli == "hermes":
         return hermes_launch(ref, task_path, usage_path)
     if ref.cli == "cmd":
-        return cmd_launch(model, ref.effort, pointer)
+        return cmd_launch(model, ref.effort, pointer, session_name)
     raise Fail(f"no command mapping for cli {ref.cli!r}")
 
 

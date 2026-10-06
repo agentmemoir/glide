@@ -32,6 +32,7 @@ from glide.nudge import (
 from glide.quiet import LIVENESS_HINT, nudge_stderr
 from glide.reminder import (
     IDLE_REMIND_TOTAL_MAX,
+    ReminderArgs,
     default_plan,
     reminder_decision,
     reminder_due,
@@ -106,7 +107,7 @@ class TestDecisionReasons:
             ((NOW, NOW, 0, NOW, default_plan()), "operator-hold"),
         ],
     )
-    def test_each_gate_is_named(self, args: tuple, gate: str) -> None:
+    def test_each_gate_is_named(self, args: ReminderArgs, gate: str) -> None:
         """ "No message appeared" has several causes; the audit must say which.
 
         Source: reminder.py, "Returning the gate rather than a bare ``False`` is
@@ -259,8 +260,9 @@ class TestActivityMarker:
                     failures.append(str(exc))
                     continue
                 reads.append(content)
-                if not content.startswith("harness output at ") or \
-                        not content.endswith("\n"):
+                if not content.startswith("harness output at ") or not content.endswith(
+                    "\n"
+                ):
                     failures.append(repr(content))
 
         thread = threading.Thread(target=reader, daemon=True)
@@ -279,8 +281,11 @@ class TestActivityMarker:
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         touch_activity(log)
-        leftovers = [p.name for p in tmp_path.iterdir()
-                     if p.name != ACTIVITY_NAME and p.name != log.name]
+        leftovers = [
+            p.name
+            for p in tmp_path.iterdir()
+            if p.name != ACTIVITY_NAME and p.name != log.name
+        ]
         assert leftovers == []
 
 
