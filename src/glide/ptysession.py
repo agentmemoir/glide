@@ -22,7 +22,7 @@ import signal as signal_mod
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.errors import Fail
 
@@ -31,10 +31,12 @@ try:  # pragma: no cover - platform dependent, not exercised by the suite
     import pty
     import termios
     import tty
-
-    HAVE_PTY = True
 except ImportError:  # pragma: no cover - non-POSIX platforms
-    HAVE_PTY = False
+    fcntl = pty = termios = tty = cast("Any", None)
+
+# Whether the pty modules above are the real ones. Every entry point that needs
+# them checks this first, so a platform without them falls back to a plain spawn.
+HAVE_PTY = pty is not None
 
 # How long to wait for a child that has already been signalled to exit.
 REAP_TIMEOUT_S = 5

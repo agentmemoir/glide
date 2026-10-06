@@ -1,5 +1,0 @@
-{
-  "include": ["src/glide/harness"],
-  "typeCheckingMode": "strict",
-  "reportMissingTypeStubs": false
-}

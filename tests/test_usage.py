@@ -229,7 +229,7 @@ class TestReadUsageDispatch:
             + "\n",
             encoding="utf-8",
         )
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
         usage = read_usage("cmd", tmp_path, since=0)
         assert len(usage.calls) == 1
         assert usage.calls[0].cached_read == 7296
@@ -247,6 +247,6 @@ class TestReadUsageDispatch:
         import os
 
         os.utime(transcript, (0, 0))
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
         usage = read_usage("cmd", tmp_path, since=1_000_000.0)
         assert usage.calls == ()

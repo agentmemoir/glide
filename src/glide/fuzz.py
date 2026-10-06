@@ -318,8 +318,9 @@ def _pipe(pipe: dict[str, Any], root: Path) -> Any:
     """
     from glide.inputs import validate_inputs
     from glide.pipeline import Pipeline
+    from glide.stage import Stage
 
-    stages = {}
+    stages: dict[str, Stage] = {}
     for sid, step in pipe["steps"].items():
         from glide.stage import load_stage
 

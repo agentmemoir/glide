@@ -18,7 +18,7 @@ import hashlib
 import json
 import secrets
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.errors import Fail
 
@@ -111,12 +111,14 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
     return decoded
 
 
-def require_mapping(value: object, label: str) -> dict[str, Any]:
+def require_mapping(value: object, label: str, complaint: str = "") -> dict[str, Any]:
     """Assert that a decoded record is a mapping.
 
     Args:
         value: The decoded JSON value.
         label: The record's name, used in the error message.
+        complaint: The whole error message, for a caller whose existing wording
+            must not change. Defaults to ``"<label> is not a mapping"``.
 
     Returns:
         The value as a dict.
@@ -125,8 +127,88 @@ def require_mapping(value: object, label: str) -> dict[str, Any]:
         Fail: The value was not a mapping.
     """
     if not isinstance(value, dict):
-        raise Fail(f"{label} is not a mapping")
-    return value
+        raise Fail(complaint or f"{label} is not a mapping")
+    return cast("dict[str, Any]", value)
+
+
+def require_names(value: object, label: str, complaint: str = "") -> list[str]:
+    """Assert that a decoded value is a list of names.
+
+    Args:
+        value: The decoded JSON value.
+        label: The field's name, used in the error message.
+        complaint: The whole error message, for a caller whose existing wording
+            must not change. Defaults to ``"<label> is not a list of names"``.
+
+    Returns:
+        The value as a list of strings.
+
+    Raises:
+        Fail: The value was not a list of strings.
+    """
+    if not isinstance(value, list):
+        raise Fail(complaint or f"{label} is not a list of names")
+    if not all(isinstance(name, str) for name in cast("list[object]", value)):
+        raise Fail(complaint or f"{label} is not a list of names")
+    return cast("list[str]", value)
+
+
+def as_record(value: object, label: str) -> dict[str, Any] | None:
+    """Narrow an optional field to a mapping.
+
+    The counterpart to :func:`require_mapping`. A field that may legitimately be
+    absent is a normal state and returns ``None``; a field that is present with
+    the wrong shape is corruption and raises. Failing on the value but not on the
+    absence is what keeps a missing optional field from being reported as a
+    broken record.
+
+    Args:
+        value: The decoded JSON value.
+        label: The field's name, used in the error message.
+
+    Returns:
+        The value as a mapping, or ``None`` when the field is absent.
+
+    Raises:
+        Fail: The field is present but is not a mapping.
+    """
+    if value is None:
+        return None
+    return require_mapping(value, label)
+
+
+def maybe_record(value: object) -> dict[str, Any] | None:
+    """Narrow a value to a mapping, or ``None`` when it is not one.
+
+    The one helper that does not raise. Use it only where a wrong shape is
+    genuinely skipped rather than reported, such as an entry in a ledger this
+    caller reads best-effort. Anywhere the caller is supposed to fail closed, use
+    :func:`as_record` or :func:`require_mapping` instead.
+
+    Args:
+        value: The decoded JSON value.
+
+    Returns:
+        The value as a mapping, or ``None`` when it is not one.
+    """
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
+def nested_record(record: dict[str, Any], key: str, label: str) -> dict[str, Any]:
+    """Read an optional nested mapping, reading an absent field as empty.
+
+    Args:
+        record: The parent record.
+        key: The nested field's name.
+        label: The field's name, used in the error message.
+
+    Returns:
+        The nested mapping, or an empty one when the field is absent.
+
+    Raises:
+        Fail: The field is present but is not a mapping.
+    """
+    return as_record(record.get(key), label) or {}
 
 
 def run_relative_path(run_dir: Path, path: Path | str) -> str:

@@ -113,6 +113,10 @@ class TestVerification:
         ledger = ledger_of(run.run_dir)
         ledger["steps"]["s"]["git_head"] = "a" * 40
         (run.run_dir / "ledger.json").write_text(json.dumps(ledger))
-        monkeypatch.setattr("glide.ledger.git_head", lambda repo: "b" * 40)
+
+        def fake_head(repo: Path) -> str | None:
+            return "b" * 40
+
+        monkeypatch.setattr("glide.ledger.git_head", fake_head)
         with pytest.raises(Fail, match="--repin-head"):
             verify_ledger(run, run.outputs)

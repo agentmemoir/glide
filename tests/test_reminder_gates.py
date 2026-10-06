@@ -113,7 +113,11 @@ class TestDecisionReasons:
         Source: reminder.py, "Returning the gate rather than a bare ``False`` is
         what makes the suppressed case explainable."
         """
-        due, named, detail = reminder_decision(*args)
+        if len(args) == 7:
+            started, total = args[5], args[6]
+        else:
+            started, total = True, 0
+        due, named, detail = reminder_decision(*args[:5], started=started, total=total)
         assert not due and named == gate and detail
 
     def test_not_started_names_the_missing_input(self) -> None:

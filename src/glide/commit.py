@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
-from glide.jsonio import read_json, write_json_atomic
+from glide.jsonio import nested_record, read_json, require_mapping, write_json_atomic
 
 # Journal format version. Bumped when the record shape changes incompatibly.
 COMMIT_VERSION = 1
@@ -93,12 +93,14 @@ def read_pending(run_dir: Path) -> dict[str, Any] | None:
     if data is None:
         return None
     path = pending_path(run_dir)
-    if not isinstance(data, dict) or data.get("version") != COMMIT_VERSION:
-        raise Fail(f"pending commit has an unsupported version: {path.name}")
+    complaint = f"pending commit has an unsupported version: {path.name}"
+    record = require_mapping(data, "pending commit", complaint)
+    if record.get("version") != COMMIT_VERSION:
+        raise Fail(complaint)
     for key in REQUIRED_KEYS:
-        if key not in data:
+        if key not in record:
             raise Fail(f"pending commit missing {key!r}: {path.name}")
-    return data
+    return record
 
 
 def clear_pending(run_dir: Path) -> None:
@@ -143,24 +145,33 @@ def apply_pending(
 
     Raises:
         Fail: The record carries no resume snapshot, or its counts are unusable.
+            A present-but-wrong-shape ``outputs``, ``visits``, or
+            ``harness_use`` map raises ``pending commit has bad counts``: the
+            outputs path previously escaped as an uncaught ``TypeError``.
     """
     step = record["step"]
-    resume_after = record.get("resume_after")
-    if not isinstance(resume_after, dict):
-        raise Fail("pending commit has no resume snapshot")
+    resume_after = require_mapping(
+        record.get("resume_after"),
+        "pending commit resume snapshot",
+        "pending commit has no resume snapshot",
+    )
+    try:
+        base_outputs = nested_record(resume_after, "outputs", "resume outputs")
+    except Fail as err:
+        raise Fail(f"pending commit has bad counts ({err})") from err
     if "output" in record:
-        outputs = dict(resume_after.get("outputs", {}))
+        outputs = dict(base_outputs)
         outputs[step] = record["output"]
         resume_after = dict(resume_after, outputs=outputs)
-    run.outputs = dict(resume_after.get("outputs", {}))
+        run.outputs = dict(outputs)
+    else:
+        run.outputs = dict(base_outputs)
     try:
-        run.visits = {
-            str(k): int(v) for k, v in dict(resume_after.get("visits", {})).items()
-        }
-        run.harness_use = {
-            str(k): int(v) for k, v in dict(resume_after.get("harness_use", {})).items()
-        }
-    except (TypeError, ValueError) as err:
+        visits = nested_record(resume_after, "visits", "resume visits")
+        harness_use = nested_record(resume_after, "harness_use", "resume harness_use")
+        run.visits = {str(k): int(v) for k, v in visits.items()}
+        run.harness_use = {str(k): int(v) for k, v in harness_use.items()}
+    except (Fail, TypeError, ValueError) as err:
         raise Fail(f"pending commit has bad counts ({err})") from err
     run.prev_step = resume_after.get("prev_step")
     task_file = record.get("task_file")

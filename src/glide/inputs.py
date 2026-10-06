@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from glide.errors import Fail
+from glide.jsonio import maybe_record, require_mapping
 
 # Accepted values for an input spec's ``type``.
 INPUT_TYPES = frozenset({"str", "int"})
@@ -64,7 +65,7 @@ class InputSpec:
         return raw
 
 
-def validate_inputs(declared: Any) -> dict[str, InputSpec]:
+def validate_inputs(declared: object) -> dict[str, InputSpec]:
     """Validate the ``inputs`` block and return it as specs.
 
     A bare value is shorthand for a string input with that default. A mapping
@@ -79,25 +80,27 @@ def validate_inputs(declared: Any) -> dict[str, InputSpec]:
     Raises:
         Fail: The block is not a mapping, or a spec is malformed.
     """
-    if not isinstance(declared, dict):
-        raise Fail("pipeline inputs must be a mapping")
+    block = require_mapping(
+        declared, "pipeline inputs", "pipeline inputs must be a mapping"
+    )
     specs: dict[str, InputSpec] = {}
-    for name, spec in declared.items():
-        if not isinstance(spec, dict):
+    for name, spec in block.items():
+        fields = maybe_record(spec)
+        if fields is None:
             specs[str(name)] = InputSpec(name=str(name), default=spec)
             continue
-        unknown = set(spec) - _SPEC_KEYS
+        unknown = set(fields) - _SPEC_KEYS
         if unknown:
             raise Fail(f"input {name!r}: unknown keys {sorted(unknown)}")
-        kind = spec.get("type", "str")
+        kind = fields.get("type", "str")
         if kind not in INPUT_TYPES:
             raise Fail(f"input {name!r}: type must be one of {sorted(INPUT_TYPES)}")
         specs[str(name)] = InputSpec(
             name=str(name),
             type=str(kind),
-            default=spec.get("default"),
-            required=bool(spec.get("required", False)),
-            description=spec.get("description"),
+            default=fields.get("default"),
+            required=bool(fields.get("required", False)),
+            description=fields.get("description"),
         )
     return specs
 

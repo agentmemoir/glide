@@ -49,9 +49,7 @@ CMD_USAGE_LINE = {
 }
 
 
-def _make_fake_opencode(
-    tmp_path: Path, listing: list[dict[str, object]], exports: dict[str, object]
-) -> Path:
+def _make_fake_opencode(tmp_path: Path, listing: object, exports: object) -> Path:
     """Create a fake ``opencode`` executable answering list and export."""
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
@@ -83,7 +81,7 @@ def _write_cmd_transcript(
     extra_name: str | None = None,
 ) -> Path:
     """Write one cmd transcript with a session header and usage lines."""
-    lines = []
+    lines: list[str] = []
     header: dict[str, object] = {"type": "session", "cwd": str(cwd)}
     if timestamp is not None:
         header["timestamp"] = timestamp
@@ -95,6 +93,11 @@ def _write_cmd_transcript(
     path = root / f"{name}.jsonl"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+def _use_temp_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point HOME at a temp dir so Path.home finds the fixture transcripts."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 class TestOpencodeDirectoryFilter:
@@ -130,7 +133,7 @@ class TestOpencodeDirectoryFilter:
         """An empty newest match is no-record, never the older neighbour."""
         step_dir = tmp_path / "step"
         step_dir.mkdir()
-        listing = [
+        listing: list[object] = [
             {
                 "id": "ses_new",
                 "directory": str(step_dir),
@@ -142,7 +145,10 @@ class TestOpencodeDirectoryFilter:
                 "created": 1_700_000_000_001,
             },
         ]
-        exports = {"ses_new": {"messages": []}, "ses_old": OPENCODE_EXPORT}
+        exports: dict[str, object] = {
+            "ses_new": {"messages": []},
+            "ses_old": OPENCODE_EXPORT,
+        }
         bindir = _make_fake_opencode(tmp_path, listing, exports)
         monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
         assert read_opencode(step_dir, since=0).calls == ()
@@ -173,7 +179,7 @@ class TestCmdTranscriptGuards:
             root, "other", Path("/other/dir"), "2026-10-06T00:00:02.000Z"
         )
         _write_cmd_transcript(root, "mine", tmp_path, "2026-10-06T00:00:01.000Z")
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        _use_temp_home(tmp_path, monkeypatch)
         usage = read_usage("cmd", tmp_path, since=0)
         assert len(usage.calls) == 1
 
@@ -187,7 +193,7 @@ class TestCmdTranscriptGuards:
         (root / "x.checkpoints.jsonl").write_text(
             json.dumps(CMD_USAGE_LINE) + "\n", encoding="utf-8"
         )
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        _use_temp_home(tmp_path, monkeypatch)
         assert read_usage("cmd", tmp_path, since=0).calls == ()
 
     def test_resumed_old_session_is_excluded(
@@ -198,7 +204,7 @@ class TestCmdTranscriptGuards:
         root = tmp_path / "home" / ".commandcode" / "projects" / slug
         root.mkdir(parents=True)
         _write_cmd_transcript(root, "resumed", tmp_path, "2020-01-01T00:00:00.000Z")
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        _use_temp_home(tmp_path, monkeypatch)
         assert read_usage("cmd", tmp_path, since=1_700_000_000.0).calls == ()
 
     def test_exact_name_beats_newer_neighbour(
@@ -219,7 +225,7 @@ class TestCmdTranscriptGuards:
             root, "neighbour", tmp_path, "2026-10-06T00:00:02.000Z"
         )
         assert neighbour.stat().st_mtime >= mine.stat().st_mtime
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        _use_temp_home(tmp_path, monkeypatch)
         usage = read_usage("cmd", tmp_path, since=0, session_name="glide-s-r1-abc")
         assert len(usage.calls) == 1
         assert usage.calls[0].cached_read == 40
@@ -236,21 +242,21 @@ class TestRecordUsageContract:
         meta.update({k: v for k, v in result.items() if v is not None})
         assert meta["usage_file"] == "/hermes.json"
 
-    def test_recorded_writes_one_json_line(self, tmp_path: Path) -> None:
+    def test_recorded_writes_one_json_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The file is appendable and the summary counts the calls."""
         from glide.harness import usage_read as reader
 
-        usage = Usage(
-            tuple(
-                calls_from_export(OPENCODE_EXPORT).calls,
-            )
-        )
-        monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(reader, "read_usage", lambda *a, **k: usage)
-        try:
-            result = record_usage(tmp_path, "s", 1, "opencode", tmp_path, 0)
-        finally:
-            monkeypatch.undo()
+        usage = Usage(tuple(calls_from_export(OPENCODE_EXPORT).calls))
+
+        def fake_read(
+            cli: str, cwd: Path, since: float, session_name: str | None = None
+        ) -> Usage:
+            return usage
+
+        monkeypatch.setattr(reader, "read_usage", fake_read)
+        result = record_usage(tmp_path, "s", 1, "opencode", tmp_path, 0)
         assert result["usage"] == "recorded"
         assert result["usage_calls"] == 1
         lines = (tmp_path / "s-usage-r1.jsonl").read_text(encoding="utf-8").splitlines()

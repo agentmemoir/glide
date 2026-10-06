@@ -30,6 +30,7 @@ from collections.abc import Callable
 from typing import Any
 
 from glide.errors import Aborted, Fail, HarnessUnavailable
+from glide.jsonio import maybe_record, nested_record
 from glide.plan import StepSource
 
 # Answers that abort the whole choice, at a per-stage prompt or the final one.
@@ -77,19 +78,19 @@ def completed_harnesses(run: StepSource) -> dict[str, str]:
     try:
         from glide.authority import load_ledger
 
-        ledger = load_ledger(run.run_dir) if run.run_dir is not None else None
+        ledger = load_ledger(run.run_dir)
     except Fail:
         return {}
     if not ledger:
         return {}
-    steps = ledger.get("steps") or {}
-    return {
-        sid: entry["harness"]
-        for sid, entry in steps.items()
-        if isinstance(entry, dict)
-        and isinstance(entry.get("harness"), str)
-        and entry["harness"]
-    }
+    steps = nested_record(ledger, "steps", "ledger steps")
+    done: dict[str, str] = {}
+    for sid, raw in steps.items():
+        entry = maybe_record(raw)
+        harness = None if entry is None else entry.get("harness")
+        if isinstance(harness, str) and harness:
+            done[sid] = harness
+    return done
 
 
 def apply_choice(entry: dict[str, Any], index: int, selected_by: str) -> None:

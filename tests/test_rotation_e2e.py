@@ -12,6 +12,7 @@ Split from ``test_plan.py`` because this drives the router, not the planner.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from glide.run import Run
 from steps import one_step
 
 
-def always(name: str | None) -> Any:
+def always(name: str | None) -> Callable[[str], str | None]:
     """Return a PATH lookup that finds exactly one executable.
 
     Args:
@@ -34,7 +35,12 @@ def always(name: str | None) -> Any:
     Returns:
         The lookup callable.
     """
-    return lambda candidate: f"/stub/{candidate}" if candidate == name else None
+
+    def lookup(candidate: str) -> str | None:
+        """Report ``candidate`` found only when it is the pinned name."""
+        return f"/stub/{candidate}" if candidate == name else None
+
+    return lookup
 
 
 class TestRotationAcrossRuns:

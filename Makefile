@@ -51,14 +51,18 @@ typecheck: ## Type-check the package (mypy, strict)
 # reports a partially unknown member instead of passing quietly. The two
 # disagree, and only mypy was a gate, so a boundary that hands untyped CLI or
 # JSON data to the rest of the engine could be called clean by `make verify`
-# while a strict checker reported it.
+# while a strict checker reported hundreds of errors.
 #
-# This is scoped to `harness/` because that is where untrusted input enters:
-# the CLI launchers, the model catalog, and the usage readers. Widening it to
-# the whole package is a separate piece of work, not a side effect of adding a
-# reader.
-typecheck-strict: ## Type-check the untrusted-input boundary (pyright, strict)
-	$(RUN) pyright --project pyright-boundary.json
+# The whole tree is now clean under this gate, so it runs over `src` and
+# `tests` together. Do not relax the strictness to make it pass: narrow the
+# boundary value instead, with the helpers in `glide.jsonio`.
+#
+# This supersedes the harness-only gate from PR #7 (merged); no separate
+# boundary config remains. `field(default_factory=lambda: {})` and the narrow
+# `cast("list[object]", ...)` forms are the pyright-strict-preferred way to
+# hand a typed empty default to the helpers: runtime-identical, type-precise.
+typecheck-strict: ## Type-check the package and the suite (pyright, strict)
+	$(RUN) pyright --project pyright.json
 
 # ---------------------------------------------------------------- tests ----
 
@@ -91,7 +95,7 @@ leakscan: ## Run the leak tests: host paths, phase numbers, credential assignmen
 	@printf 'clean\n'
 
 check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
-	@printf '\ncheck: lint, types, boundary types, line limit, and tests all passed\n'
+	@printf '\ncheck: lint, format, types, strict types, line limit, and tests all passed\n'
 
 verify: check leakscan ## The full gate plus the leak scan, as before a commit
 	@printf '\nverify: everything passed. Committing is a separate, explicit step.\n'

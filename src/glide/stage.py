@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 
@@ -31,6 +32,7 @@ from glide.harness.registry import (
     KNOWN_CLIS,
     parse_harness,
 )
+from glide.jsonio import require_mapping, require_names
 
 # A body token: ``{{NAME}}`` where NAME is an identifier.
 TOKEN_RE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
@@ -56,6 +58,10 @@ STAGE_KEYS = frozenset(
 # Frontmatter keys without which a stage cannot run.
 _REQUIRED_KEYS = ("name", "harness", "placeholders")
 
+# A typed stand-in for an absent optional mapping, so a default read at a call
+# site does not hand an untyped empty dict to the helper that reads it.
+_NO_NAMES: dict[str, Any] = {}
+
 _FRONTMATTER_FENCE = "---"
 
 
@@ -76,9 +82,9 @@ class Stage:
 
     name: str
     body: str
-    placeholders: dict[str, str] = field(default_factory=dict)
+    placeholders: dict[str, str] = field(default_factory=lambda: {})
     harnesses: tuple[str, ...] = ()
-    harness_names: dict[str, str] = field(default_factory=dict)
+    harness_names: dict[str, str] = field(default_factory=lambda: {})
     workers: tuple[str, ...] = ()
     role: str | None = None
     description: str | None = None
@@ -126,9 +132,7 @@ def load_stage(path: Path) -> Stage:
     parts = text.split(_FRONTMATTER_FENCE, 2)
     if len(parts) < 3 or parts[0].strip():
         raise Fail(f"{path.name}: missing frontmatter delimited by ---")
-    meta = yaml.safe_load(parts[1])
-    if not isinstance(meta, dict):
-        raise Fail(f"{path.name}: frontmatter is not a mapping")
+    meta = require_mapping(yaml.safe_load(parts[1]), f"{path.name}: frontmatter")
     for key in meta:
         if key not in STAGE_KEYS:
             raise Fail(f"{path.name}: unknown stage key {key!r}")
@@ -137,18 +141,22 @@ def load_stage(path: Path) -> Stage:
             raise Fail(f"{path.name}: stage missing {key!r}")
 
     harnesses = _load_harnesses(path, meta["harness"])
-    names = _load_harness_names(path, meta.get("harness_names", {}), harnesses)
-    if not isinstance(meta["placeholders"], dict):
-        raise Fail(f"{path.name}: placeholders must be a mapping")
-
-    workers = meta.get("workers", []) or []
-    if not isinstance(workers, list) or not all(isinstance(w, str) for w in workers):
-        raise Fail(f"{path.name}: workers must be a list of paths")
+    names = _load_harness_names(path, meta.get("harness_names", _NO_NAMES), harnesses)
+    placeholders = require_mapping(
+        meta["placeholders"],
+        f"{path.name}: placeholders",
+        f"{path.name}: placeholders must be a mapping",
+    )
+    workers = require_names(
+        meta.get("workers") or [],
+        f"{path.name}: workers",
+        f"{path.name}: workers must be a list of paths",
+    )
 
     return Stage(
         name=str(meta["name"]),
         body=parts[2],
-        placeholders=dict(meta["placeholders"]),
+        placeholders=dict(placeholders),
         harnesses=tuple(harnesses),
         harness_names=names,
         workers=tuple(workers),
@@ -170,7 +178,7 @@ def _load_harnesses(path: Path, declared: object) -> list[str]:
     Raises:
         Fail: The value is not a well-formed id, or names an unknown CLI.
     """
-    raw = declared if isinstance(declared, list) else [declared]
+    raw = cast("list[object]", declared) if isinstance(declared, list) else [declared]
     if not raw or not all(isinstance(h, str) and HARNESS_RE.fullmatch(h) for h in raw):
         raise Fail(
             f"{path.name}: harness must be "
@@ -205,20 +213,23 @@ def _load_harness_names(
     Raises:
         Fail: The value is not a mapping, is empty, or omits a harness.
     """
-    if not isinstance(declared, dict):
-        raise Fail(f"{path.name}: harness_names must be a mapping")
-    if not declared:
+    declared_names = require_mapping(
+        declared,
+        f"{path.name}: harness_names",
+        f"{path.name}: harness_names must be a mapping",
+    )
+    if not declared_names:
         raise Fail(
             f"{path.name}: missing harness_names; every harness id needs its "
             "display name beside the harness list"
         )
     for harness in harnesses:
-        if harness not in declared:
+        if harness not in declared_names:
             raise Fail(
                 f"{path.name}: harness {harness!r} has no display name in this "
                 "file's harness_names; add it beside the harness list"
             )
-    return {str(k): str(v) for k, v in declared.items()}
+    return {str(k): str(v) for k, v in declared_names.items()}
 
 
 __all__ = ["HARNESS_TOKEN", "STAGE_KEYS", "TOKEN_RE", "Stage", "load_stage"]

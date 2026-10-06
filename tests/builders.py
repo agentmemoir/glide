@@ -13,7 +13,7 @@ import json
 import stat
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 # The two harness ids the fixtures use. Availability is decided by the fake PATH,
 # never by what is really installed, so these only need distinct binaries.
@@ -148,7 +148,7 @@ def _step_yaml(step: dict[str, Any]) -> str:
             # produces parseable YAML and the engine gets to reject it on its own
             # rule rather than on a fixture artefact.
             lines.append("    snapshot:")
-            for sub_key, sub_value in value.items():
+            for sub_key, sub_value in cast("dict[str, Any]", value).items():
                 lines.append(f"      {sub_key}: {sub_value!r}")
         else:
             lines.append(f"    {key}: {value!r}")
@@ -168,10 +168,12 @@ def _source_yaml(src: Any) -> str:
     """
     if isinstance(src, str):
         return repr(src)
-    parts = []
-    for key, value in src.items():
+    parts: list[str] = []
+    for key, value in cast("dict[str, Any]", src).items():
         if isinstance(value, list):
-            inner = ", ".join(_source_yaml(item) for item in value)
+            inner = ", ".join(
+                _source_yaml(item) for item in cast("list[object]", value)
+            )
             rendered = f"[{inner}]"
         elif isinstance(value, str):
             rendered = repr(value)
@@ -192,7 +194,9 @@ def _input_yaml(spec: Any) -> str:
     """
     if not isinstance(spec, dict):
         return repr(spec)
-    parts = ", ".join(f"{key}: {value!r}" for key, value in spec.items())
+    parts = ", ".join(
+        f"{key}: {value!r}" for key, value in cast("dict[str, Any]", spec).items()
+    )
     return "{" + parts + "}"
 
 

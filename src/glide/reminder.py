@@ -135,8 +135,13 @@ def default_plan() -> dict[str, Any]:
 
 #: The positional arguments :func:`reminder_decision` accepts, in order. Named so
 #: that a caller passing them as a tuple — a parametrised gate table, say — can
-#: type the tuple instead of leaving every element unknown to a checker.
-ReminderArgs = tuple[float, float, int, float, "dict[str, Any]", bool, int]
+#: type the tuple instead of leaving every element unknown to a checker. Rows
+#: are shorter than the full parameter list wherever the trailing optionals
+#: keep their defaults, which is why this is a union rather than one tuple.
+ReminderArgs = (
+    tuple[float, float, int, float, dict[str, Any]]
+    | tuple[float, float, int, float, dict[str, Any], bool, int]
+)
 
 
 def reminder_decision(

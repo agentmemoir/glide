@@ -26,7 +26,7 @@ from typing import Any
 
 from glide.authority import LEDGER_FILENAME
 from glide.errors import Fail
-from glide.jsonio import read_json, write_json_atomic
+from glide.jsonio import maybe_record, read_json, write_json_atomic
 
 # Best-effort evidence gathering. A run outside a repository simply has no commit
 # to pin, and that must not fail a step: the commit is evidence, not a
@@ -58,7 +58,7 @@ def git_head(repo: Path) -> str | None:
     return result.stdout.strip() or None
 
 
-def repin_head(run: Any, reason: str) -> dict[str, Any]:
+def repin_head(run: Any, reason: object) -> dict[str, Any]:
     """Re-point every ledger entry's commit at the current commit.
 
     Every entry is re-pinned to the same commit, because one resume runs against
@@ -82,23 +82,26 @@ def repin_head(run: Any, reason: str) -> dict[str, Any]:
     if not isinstance(reason, str) or not reason.strip():
         raise Fail("repin: --repin-reason is required and must say why HEAD moved")
     decoded = read_json(ledger_path, absent_ok=False)
-    ledger: dict[str, Any] = decoded if isinstance(decoded, dict) else {}
-    steps = ledger.get("steps")
-    if not isinstance(steps, dict) or not steps:
+    ledger = maybe_record(decoded)
+    if ledger is None:
+        raise Fail("repin: ledger.json has no steps mapping")
+    steps = maybe_record(ledger.get("steps"))
+    if not steps:
         raise Fail("repin: ledger.json has no steps mapping")
     head = git_head(run.repo)
     if not head:
         raise Fail("repin: cannot read the current HEAD")
     previous = sorted(
         {
-            entry["git_head"]
-            for entry in steps.values()
-            if isinstance(entry, dict) and entry.get("git_head")
+            record["git_head"]
+            for raw in steps.values()
+            if (record := maybe_record(raw)) is not None and record.get("git_head")
         }
     )
     changed: list[dict[str, Any]] = []
-    for sid, entry in steps.items():
-        if not isinstance(entry, dict):
+    for sid, raw in steps.items():
+        entry = maybe_record(raw)
+        if entry is None:
             continue
         was = entry.get("git_head")
         if was != head:

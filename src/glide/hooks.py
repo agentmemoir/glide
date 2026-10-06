@@ -32,9 +32,10 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.errors import Fail
+from glide.jsonio import require_mapping
 
 # Whether a failing hook stops the run or is only recorded.
 GATING = "gating"
@@ -97,7 +98,7 @@ def as_argv(value: Any, label: str) -> Argv:
     if isinstance(value, str):
         parts = [value]
     elif isinstance(value, list):
-        parts = [str(part) for part in value]
+        parts = [str(part) for part in cast("list[object]", value)]
     else:
         raise Fail(f"hook {label}: must be a string or a list of strings")
     if any(not part for part in parts):
@@ -117,8 +118,8 @@ class HookSet:
             versioned declaration, ``"override"`` for the host-local file.
     """
 
-    commands: dict[str, Argv] = field(default_factory=dict)
-    sources: dict[str, str] = field(default_factory=dict)
+    commands: dict[str, Argv] = field(default_factory=lambda: {})
+    sources: dict[str, str] = field(default_factory=lambda: {})
 
     def get(self, point: str) -> Argv:
         """Return a point's command.
@@ -179,7 +180,7 @@ def resolve_hooks(
         sources[point] = SOURCE_PIPELINE
 
     path = override_path if override_path is not None else default_override_path()
-    if path is not None and Path(path).is_file():
+    if Path(path).is_file():
         for point, argv in _read_override(Path(path)).items():
             commands[point] = argv
             sources[point] = SOURCE_OVERRIDE
@@ -220,9 +221,11 @@ def _read_override(path: Path) -> dict[str, Argv]:
         data = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError) as err:
         raise Fail(f"hook override {path.name} is unusable ({err})") from err
-    block = data.get("hooks") or {}
-    if not isinstance(block, dict):
-        raise Fail(f"hook override {path.name}: [hooks] must be a table")
+    block = require_mapping(
+        data.get("hooks") or {},
+        f"hook override {path.name}: [hooks]",
+        f"hook override {path.name}: [hooks] must be a table",
+    )
     resolved: dict[str, Argv] = {}
     for point, value in block.items():
         _check_known_point(point, f"hook override {path.name}: {point!r}")

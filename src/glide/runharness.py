@@ -71,18 +71,18 @@ class HarnessLookup:
         return [str(item) for item in stage.harnesses]
 
     def options(
-        self, sid: str, lookup: Callable[[str], str | None]
+        self, step_id: str, lookup: Callable[[str], str | None]
     ) -> list[dict[str, Any]]:
         """Return a step's harness options with live availability.
 
         Args:
-            sid: The step to look at.
+            step_id: The step to look at.
             lookup: The ``which`` implementation to use.
 
         Returns:
             One option mapping per declared harness id.
         """
-        stage: Any = self.stages[sid]
+        stage: Any = self.stages[step_id]
         return [
             {
                 "harness": str(harness),

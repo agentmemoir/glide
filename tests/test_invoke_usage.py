@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,25 +24,90 @@ def _patch_invoke(
     import glide.invoke as invoke_mod
 
     seen: dict[str, object] = {}
-    monkeypatch.setattr(registry, "ensure_harness_path", lambda: None)
-    monkeypatch.setattr(
-        invoke_mod,
-        "resolve_harness",
-        lambda _h: HarnessRef(cli, None, "m", None),
-    )
-    monkeypatch.setattr(invoke_mod, "cmd_probe_problem", lambda _m, _e: None)
-    monkeypatch.setattr(invoke_mod, "banner", lambda *a, **k: None)
+
+    def fake_ensure_path() -> None:
+        return None
+
+    def fake_resolve(harness: str) -> HarnessRef:
+        return HarnessRef(cli, None, "m", None)
+
+    def fake_probe(model: str, effort: str | None) -> str | None:
+        return None
+
+    def fake_banner(
+        cli_name: str,
+        harness: str,
+        task_path: Path,
+        log_path: Path,
+        skipped: list[tuple[str, str]] | None = None,
+    ) -> None:
+        return None
 
     def fake_build(ref: HarnessRef, pointer: str, **kwargs: object) -> Launch:
         seen["session_name"] = kwargs.get("session_name")
         seen["cmd"] = ["fake", pointer]
         return Launch(cmd=["fake", pointer])
 
+    def fake_read(
+        cli_name: str, cwd: Path, since: float, session_name: str | None = None
+    ) -> Usage:
+        return usage
+
+    monkeypatch.setattr(registry, "ensure_harness_path", fake_ensure_path)
+    monkeypatch.setattr(invoke_mod, "resolve_harness", fake_resolve)
+    monkeypatch.setattr(invoke_mod, "cmd_probe_problem", fake_probe)
+    monkeypatch.setattr(invoke_mod, "banner", fake_banner)
     monkeypatch.setattr(invoke_mod, "build_launch", fake_build)
     import glide.harness.usage_read as reader
 
-    monkeypatch.setattr(reader, "read_usage", lambda *a, **k: usage)
+    monkeypatch.setattr(reader, "read_usage", fake_read)
     return seen
+
+
+def _failed_run(
+    cmd: list[str],
+    log_path: Path,
+    when: list[str] | None,
+    nonce: str | None,
+    *,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    autosubmit: bool = False,
+    reminder: dict[str, Any] | None = None,
+    out_fd: int | None = None,
+) -> tuple[str, int, dict[str, Any]]:
+    """Pretend the harness exited nonzero with no signal."""
+    return ("out", 1, {})
+
+
+def _never_done(
+    text: str, when: Sequence[str] | None, nonce: str | None = None
+) -> bool:
+    """Pretend no completion signal is visible."""
+    return False
+
+
+def _always_done(
+    text: str, when: Sequence[str] | None, nonce: str | None = None
+) -> bool:
+    """Pretend a completion signal is visible."""
+    return True
+
+
+def _succeeded_run(
+    cmd: list[str],
+    log_path: Path,
+    when: list[str] | None,
+    nonce: str | None,
+    *,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    autosubmit: bool = False,
+    reminder: dict[str, Any] | None = None,
+    out_fd: int | None = None,
+) -> tuple[str, int, dict[str, Any]]:
+    """Pretend the harness exited zero with a signal in the log."""
+    return ("out SIGNAL", 0, {})
 
 
 class TestFailedStepUsage:
@@ -54,8 +121,8 @@ class TestFailedStepUsage:
 
         usage = Usage((CallUsage(input_tokens=10, cached_read=90),))
         _patch_invoke(monkeypatch, "opencode", usage)
-        monkeypatch.setattr(invoke_mod, "run_attached", lambda *a, **k: ("out", 1, {}))
-        monkeypatch.setattr(invoke_mod, "log_done", lambda *a, **k: False)
+        monkeypatch.setattr(invoke_mod, "run_attached", _failed_run)
+        monkeypatch.setattr(invoke_mod, "log_done", _never_done)
         task = tmp_path / "s-task-r1.md"
         task.write_text("task", encoding="utf-8")
         with pytest.raises(Fail):
@@ -78,8 +145,8 @@ class TestFailedStepUsage:
 
         usage = Usage((CallUsage(input_tokens=1),))
         seen = _patch_invoke(monkeypatch, "cmd", usage)
-        monkeypatch.setattr(invoke_mod, "run_attached", lambda *a, **k: ("out", 1, {}))
-        monkeypatch.setattr(invoke_mod, "log_done", lambda *a, **k: False)
+        monkeypatch.setattr(invoke_mod, "run_attached", _failed_run)
+        monkeypatch.setattr(invoke_mod, "log_done", _never_done)
         task = tmp_path / "s-task-r2.md"
         task.write_text("task", encoding="utf-8")
         with pytest.raises(Fail):
@@ -105,10 +172,8 @@ class TestHermesUsageFile:
         import glide.invoke as invoke_mod
 
         _patch_invoke(monkeypatch, "hermes", Usage())
-        monkeypatch.setattr(
-            invoke_mod, "run_attached", lambda *a, **k: ("out SIGNAL", 0, {})
-        )
-        monkeypatch.setattr(invoke_mod, "log_done", lambda *a, **k: True)
+        monkeypatch.setattr(invoke_mod, "run_attached", _succeeded_run)
+        monkeypatch.setattr(invoke_mod, "log_done", _always_done)
         task = tmp_path / "s-task-r1.md"
         task.write_text("task", encoding="utf-8")
         _, meta = invoke_mod.invoke(
