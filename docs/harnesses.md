@@ -23,7 +23,7 @@ cmd:deepseek/deepseek-v4-flash@max
 | `opencode` | `opencode` | Full TUI; model and effort injected as config. |
 | `agy` | `agy` | Interactive; `-i` carries the prompt. |
 | `cursor` | `agent` | Interactive; the CLI word is `cursor`, the binary is `agent`. |
-| `hermes` | `hermes` | Takes `--usage-file`; the only CLI that reports usage. |
+| `hermes` | `hermes` | Takes `--usage-file`; hermes writes the report itself. |
 | `cmd` | `cmd` | Command Code; native catalog only. |
 
 A present but unknown `@effort` is a config error. Known efforts are `none`,
@@ -82,8 +82,34 @@ agent instead of the CLI.
 ### `hermes`
 
 `--usage-file` is a top-level flag and goes **before** the `chat` subcommand, or
-hermes rejects the invocation. This is the only CLI that writes a usage report,
-which is why the run directory has usage files for it alone.
+hermes rejects the invocation. hermes is the one CLI that writes its own usage
+report, so its usage file is the one the CLI produced rather than one the engine
+assembled.
+
+### Token usage
+
+The engine records what each step cost for `opencode` and `cmd`, the two CLIs
+that keep their own usage records. `agy`, `cursor`, and `hermes` are recorded as
+unsupported rather than as zero, so a missing number is never mistaken for a
+free call. A hermes step keeps the CLI-produced usage-file path in its event;
+an unsupported usage record never clears it.
+
+Usage is read after a step finishes, including a failed or interrupted attempt,
+and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one
+JSON object per attempt holding the per-call list and its total. A failed step
+still writes its usage file even though it has no event. Nothing about a step's
+verdict depends on it: an unreadable record, a CLI with no reader, and a moved
+storage layout all leave the step's own result untouched.
+
+`opencode` has no name flag for a new session, so its record is found by working
+directory plus the moment the step began. The listing scopes by repository
+rather than by directory, so the directory filter is the engine's own: only
+entries whose `directory` names this step's directory are considered. `cmd`
+sessions are launched with a unique `-n glide-<step>-r<attempt>` display name
+and looked up by that name first; the transcript header's `cwd` and `timestamp`
+plus the step's start moment are the fallback. In both paths only the newest
+matching candidate is read, the whole read shares a wall-clock deadline, and an
+empty newest match stays empty rather than becoming a neighbour's numbers.
 
 ### `cmd` (Command Code)
 
