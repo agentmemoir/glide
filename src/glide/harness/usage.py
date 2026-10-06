@@ -22,6 +22,7 @@ distinguish "no usage" from "this CLI does not report that".
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from typing import cast
 
@@ -106,7 +107,7 @@ def as_int(value: object) -> int:
         return 0
     try:
         number = int(value)
-    except ValueError:
+    except (ValueError, OverflowError):
         return 0
     return number if number > 0 else 0
 
@@ -118,13 +119,15 @@ def as_float(value: object) -> float:
         value: The reported value, of unknown type.
 
     Returns:
-        The value as a non-negative float; ``0.0`` when absent or unusable.
+        The value as a non-negative finite float; ``0.0`` when absent or unusable.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return 0.0
     try:
         number = float(value)
-    except ValueError:
+    except (ValueError, OverflowError):
+        return 0.0
+    if not math.isfinite(number):
         return 0.0
     return number if number > 0 else 0.0
 
@@ -241,6 +244,11 @@ def calls_from_export(payload: object) -> Usage:
     return Usage(tuple(calls))
 
 
+def _finite(value: float) -> float:
+    """Return a JSON-safe float, replacing non-finite values with zero."""
+    return value if math.isfinite(value) else 0.0
+
+
 def usage_line(usage: Usage) -> str:
     """Render one usage record as a single JSON line.
 
@@ -253,13 +261,22 @@ def usage_line(usage: Usage) -> str:
     Returns:
         A JSON object with the total and the per-call list.
     """
+    total = asdict(usage.total)
+    total["cost"] = _finite(float(total.get("cost", 0.0)))
+    calls: list[dict[str, object]] = []
+    for call in usage.calls:
+        row = asdict(call)
+        row["cost"] = _finite(float(row.get("cost", 0.0)))
+        calls.append(row)
+    hit_rate = usage.cache_hit_rate
     return json.dumps(
         {
-            "total": asdict(usage.total),
-            "cache_hit_rate": usage.cache_hit_rate,
-            "calls": [asdict(call) for call in usage.calls],
+            "total": total,
+            "cache_hit_rate": None if hit_rate is None else _finite(hit_rate),
+            "calls": calls,
         },
         sort_keys=True,
+        allow_nan=False,
     )
 
 

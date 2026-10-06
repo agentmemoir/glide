@@ -90,7 +90,7 @@ leakscan: ## Run the leak tests: host paths, phase numbers, credential assignmen
 	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py
 	@printf 'clean\n'
 
-check: lint typecheck typecheck-strict lines test ## The full local gate
+check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
 	@printf '\ncheck: lint, types, boundary types, line limit, and tests all passed\n'
 
 verify: check leakscan ## The full gate plus the leak scan, as before a commit

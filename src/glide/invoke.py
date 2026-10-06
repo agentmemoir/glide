@@ -16,6 +16,8 @@ the step ran at all.
 
 from __future__ import annotations
 
+import contextlib
+import re
 import sys
 import time
 from pathlib import Path
@@ -100,14 +102,42 @@ def usage_path(run_dir: Path, step_id: str, attempt: int, cli: str) -> Path | No
     return run_dir / f"{step_id}-usage-r{attempt}.json"
 
 
+def _cmd_session_name(
+    step_id: str, attempt: int, nonce: str | None, started: float
+) -> str:
+    """Return a unique display name for one cmd step attempt.
+
+    Args:
+        step_id: The step being invoked.
+        attempt: The attempt number.
+        nonce: The per-invocation token, when one was issued.
+        started: Epoch seconds from before the harness was launched.
+
+    Returns:
+        A ``-n`` value unique to this invocation.
+    """
+    base = re.sub(r"[^A-Za-z0-9_-]+", "-", f"glide-{step_id}-r{attempt}")
+    suffix = nonce[:8] if nonce else str(int(started))
+    suffix = re.sub(r"[^A-Za-z0-9_-]+", "-", suffix).strip("-") or "x"
+    return f"{base}-{suffix}"[:64]
+
+
 def record_usage(
-    run_dir: Path, step_id: str, attempt: int, cli: str, repo: Path, started: float
+    run_dir: Path,
+    step_id: str,
+    attempt: int,
+    cli: str,
+    repo: Path,
+    started: float,
+    session_name: str | None = None,
 ) -> dict[str, Any]:
     """Read what the step just cost and append it to the run's usage log.
 
     Telemetry must never fail a step, so every failure here is absorbed: a CLI
     with no reader, an unreadable record, or a moved storage layout all produce
     an empty record that says so. The step's own verdict is decided elsewhere.
+    A result without ``usage_file`` carries no such key at all, so merging it
+    never clobbers a path the caller already recorded.
 
     Args:
         run_dir: The run directory.
@@ -116,6 +146,7 @@ def record_usage(
         cli: The CLI word.
         repo: The working directory the harness ran in.
         started: Epoch seconds from before the harness was launched.
+        session_name: The display name passed to ``cmd -n``, for exact lookup.
 
     Returns:
         A summary mapping for the step's event, with ``recorded`` telling whether
@@ -125,19 +156,19 @@ def record_usage(
     from glide.harness.usage_read import READABLE_CLIS, read_usage
 
     if cli not in READABLE_CLIS:
-        return {"usage": "unsupported", "usage_file": None}
+        return {"usage": "unsupported"}
     try:
-        usage = read_usage(cli, repo, started)
+        usage = read_usage(cli, repo, started, session_name)
     except Exception:  # noqa: BLE001 - telemetry cannot fail a step
-        return {"usage": "unreadable", "usage_file": None}
+        return {"usage": "unreadable"}
     if not usage.calls:
-        return {"usage": "no-record", "usage_file": None}
+        return {"usage": "no-record"}
     path = run_dir / f"{step_id}-usage-r{attempt}.jsonl"
     try:
         with path.open("a", encoding="utf-8") as handle:
             handle.write(usage_line(usage) + "\n")
     except OSError:
-        return {"usage": "unwritable", "usage_file": None}
+        return {"usage": "unwritable"}
     return {
         "usage": "recorded",
         "usage_file": str(path),
@@ -208,37 +239,62 @@ def invoke(
     )
     # Taken before the launch so the usage reader can bound its search to
     # sessions this invocation could have started. A neighbouring session in the
-    # same directory, or an earlier attempt of this same step, both fall outside.
+    # same project, even one started in the same second from another directory,
+    # falls outside the directory filter.
     started = time.time()
+    attempt = _attempt_of(task_path)
+    session_name: str | None = None
+    if ref.cli == CMD_BINARY and sid:
+        session_name = _cmd_session_name(sid, attempt, nonce, started)
     launch = build_launch(
         ref,
         TASK_POINTER.format(path=task_path),
         stage_name=stage_name or "glide_stage",
         task_path=str(task_path),
         usage_path=str(usage) if usage else None,
+        session_name=session_name,
     )
     banner(ref.cli, harness, task_path, log_path, skipped)
     reminder = {"enabled": ref.cli in PERMISSIONS_AUTO_APPROVED}
     from glide.reminder import default_plan
 
     reminder = {**default_plan(), **reminder}
-    text, code, info = run_attached(
-        launch.cmd,
-        log_path,
-        when,
-        nonce,
-        cwd=str(repo) if repo else None,
-        env=launch.env,
-        autosubmit=launch.autosubmit,
-        reminder=reminder,
-    )
+    try:
+        text, code, info = run_attached(
+            launch.cmd,
+            log_path,
+            when,
+            nonce,
+            cwd=str(repo) if repo else None,
+            env=launch.env,
+            autosubmit=launch.autosubmit,
+            reminder=reminder,
+        )
+    except Exception:
+        if run_dir is not None and sid and repo is not None:
+            with contextlib.suppress(Exception):
+                record_usage(
+                    run_dir, sid, attempt, ref.cli, repo, started, session_name
+                )
+        raise
     if code != 0 and not log_done(text, when, nonce) and not info.get("mirror_signal"):
+        if run_dir is not None and sid and repo is not None:
+            with contextlib.suppress(Exception):
+                record_usage(
+                    run_dir, sid, attempt, ref.cli, repo, started, session_name
+                )
         raise Fail(f"{launch.cmd[0]} exited {code} (step failed; rerun to resume)")
     meta: dict[str, Any] = {"usage_file": str(usage)} if usage else {}
     meta.update({key: value for key, value in info.items() if value is not None})
     if run_dir is not None and sid and repo is not None:
         meta.update(
-            record_usage(run_dir, sid, _attempt_of(task_path), ref.cli, repo, started)
+            {
+                key: value
+                for key, value in record_usage(
+                    run_dir, sid, attempt, ref.cli, repo, started, session_name
+                ).items()
+                if value is not None
+            }
         )
     return text, meta
 

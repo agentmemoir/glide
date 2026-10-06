@@ -91,19 +91,25 @@ assembled.
 The engine records what each step cost for `opencode` and `cmd`, the two CLIs
 that keep their own usage records. `agy`, `cursor`, and `hermes` are recorded as
 unsupported rather than as zero, so a missing number is never mistaken for a
-free call.
+free call. A hermes step keeps the CLI-produced usage-file path in its event;
+an unsupported usage record never clears it.
 
-Usage is read after a step finishes and appended to
-`<step-id>-usage-r<attempt>.jsonl` in the run directory, one JSON object per
-attempt holding the per-call list and its total. Nothing about a step's verdict
-depends on it: an unreadable record, a CLI with no reader, and a moved storage
-layout all leave the step's own result untouched.
+Usage is read after a step finishes, including a failed or interrupted attempt,
+and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one
+JSON object per attempt holding the per-call list and its total. A failed step
+still writes its usage file even though it has no event. Nothing about a step's
+verdict depends on it: an unreadable record, a CLI with no reader, and a moved
+storage layout all leave the step's own result untouched.
 
-Neither CLI's interactive launcher accepts a name for a new session, so a step's
-transcript cannot be labelled at launch and looked up by that label afterwards.
-The engine instead finds it by working directory plus the moment the step began.
-That window is the only thing separating a step's calls from a neighbouring
-session's, so it is deliberately narrow.
+`opencode` has no name flag for a new session, so its record is found by working
+directory plus the moment the step began. The listing scopes by repository
+rather than by directory, so the directory filter is the engine's own: only
+entries whose `directory` names this step's directory are considered. `cmd`
+sessions are launched with a unique `-n glide-<step>-r<attempt>` display name
+and looked up by that name first; the transcript header's `cwd` and `timestamp`
+plus the step's start moment are the fallback. In both paths only the newest
+matching candidate is read, the whole read shares a wall-clock deadline, and an
+empty newest match stays empty rather than becoming a neighbour's numbers.
 
 ### `cmd` (Command Code)
 

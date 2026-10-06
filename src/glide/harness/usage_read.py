@@ -2,14 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reading what a step's harness actually spent, per CLI.
 
-Each CLI records its own usage somewhere the engine does not own, so this module
-knows where to look for ``opencode`` and for ``cmd``. Both readers answer the
-same question — the calls made by one step — and both return
+Each CLI records its own usage somewhere the engine does not own. Both readers
+answer the same question — the calls made by one step — and both return
 :class:`~glide.harness.usage.Usage`, so a caller never branches on the CLI.
 
 **A missing record is never a failure.** These readers run after a step has
-already succeeded, and a CLI that moved its storage, renamed a field, or locked
-its database must not fail a finished step over telemetry. Every unreadable
+finished, and a CLI that moved its storage, renamed a field, or locked its
+database must not fail a finished step over telemetry. Every unreadable
 condition returns an empty :class:`Usage`, and the caller records that it found
 nothing.
 
@@ -18,37 +17,40 @@ JSON files to SQLite, so nothing here hardcodes a table or column name. Both
 readers go through a documented command instead: ``opencode session export`` for
 OpenCode, and the CLI's own JSONL transcript for Command Code.
 
-**Locating the right record is a time-window question, not an identity one.**
-Neither CLI's root launcher accepts a name for a new session, so a step's
-transcript cannot be labelled at launch and looked up by that label later. Both
-readers instead bound the search by working directory and by a timestamp taken
-before the step ran, which is what makes a neighbouring session in the same
-project collectable by mistake. The window is the whole defence, so it is
-narrow: only sessions that *started after* the step began are considered.
+**Locating the right record is directory plus time, with a name for cmd.**
+``opencode session list`` scopes by repository, not by directory, so the
+directory filter here is ours: only entries whose ``directory`` names this
+step's directory are considered. ``cmd`` sessions are launched with a unique
+``-n`` display name and looked up by that name first; the header's ``cwd`` and
+``timestamp`` plus the moment the step began are the documented fallback. Only
+sessions that *started after* the step began are considered, and only the
+newest matching candidate is read: an empty newest match is an empty record,
+never a neighbour's numbers.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
-from glide.harness.usage import (
-    CallUsage,
-    Usage,
-    as_float,
-    as_items,
-    as_mapping,
-    call_from_mapping,
-    calls_from_export,
+from glide.harness.usage import Usage, as_float, as_items, as_mapping, calls_from_export
+from glide.harness.usage_cmd import (
+    CMD_TRANSCRIPTS,
+    _cmd_transcript_by_name,
+    _cmd_transcripts,
+    cmd_project_slug,
+    read_cmd,
 )
 
-# Every read is bounded. A hung or wedged CLI must not hold a finished run open.
+# Every subprocess call is bounded, and the whole read is bounded too. A hung or
+# wedged CLI must not hold a finished run open: the per-call timeout caps one
+# call, the deadline caps their sum.
 READ_TIMEOUT_S = 60
+READ_DEADLINE_S = 15
 
 # `opencode session export` prints a document this large for a long session.
 # Anything bigger is a sign the session is not the one we are looking for.
@@ -58,56 +60,29 @@ MAX_EXPORT_BYTES = 64 * 1024 * 1024
 # callers report as unsupported rather than as a failure.
 READABLE_CLIS = frozenset({"opencode", "cmd"})
 
-# Where each CLI keeps its transcripts, relative to the user's home directory.
-# Command Code nests one directory per project, named after the working
-# directory with every path separator and dot replaced by a dash. That
-# derivation is reproduced by ``cmd_project_slug`` below rather than trusted as
-# a documented contract, because it is inferred from the directory names
-# themselves.
-CMD_TRANSCRIPTS = Path(".commandcode") / "projects"
 
-
-def cmd_project_slug(cwd: Path) -> str:
-    """Return the transcript directory name for one working directory.
-
-    Command Code groups transcripts under a project slug and does not publish
-    the derivation, so it was recovered by reading the slug against the ``cwd``
-    header every transcript carries. Across every transcript on the machine that
-    was read from, one rule matched all of them: lowercase the path, replace each
-    run of characters that is not a letter or digit with a single dash, and trim
-    the dashes. Case folding matters as much as the separator, because a
-    capital letter in the path becomes a dash rather than surviving.
-
-    The rule is inferred, not contracted. A slug that does not resolve yields no
-    usage record rather than an error, so a future change to the derivation
-    degrades to "no record" instead of a wrong number.
-
-    Args:
-        cwd: The directory the session ran in.
-
-    Returns:
-        The slug directory name.
-    """
-    return re.sub(r"[^a-z0-9]+", "-", str(cwd).lower()).strip("-")
-
-
-def _run(argv: list[str], cwd: Path | None = None) -> bytes | None:
+def _run(
+    argv: list[str], cwd: Path | None = None, timeout: float = READ_TIMEOUT_S
+) -> bytes | None:
     """Run one read-only CLI command and return its stdout.
 
     Args:
         argv: The command, as an argument list.
         cwd: The working directory for the child.
+        timeout: Seconds to wait for this one call.
 
     Returns:
         The captured stdout, or ``None`` when the command failed, timed out, or
         is not installed. Callers treat ``None`` as "no record", never as an
         error to raise.
     """
+    if timeout <= 0:
+        return None
     try:
         result = subprocess.run(
             argv,
             capture_output=True,
-            timeout=READ_TIMEOUT_S,
+            timeout=timeout,
             cwd=str(cwd) if cwd else None,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -117,7 +92,9 @@ def _run(argv: list[str], cwd: Path | None = None) -> bytes | None:
     return result.stdout
 
 
-def _run_to_file(argv: list[str], cwd: Path | None = None) -> bytes | None:
+def _run_to_file(
+    argv: list[str], cwd: Path | None = None, timeout: float = READ_TIMEOUT_S
+) -> bytes | None:
     """Run one read-only CLI command whose output may exceed what a pipe holds.
 
     ``capture_output`` is not safe for the session export. On this platform a
@@ -129,11 +106,14 @@ def _run_to_file(argv: list[str], cwd: Path | None = None) -> bytes | None:
     Args:
         argv: The command, as an argument list.
         cwd: The working directory for the child.
+        timeout: Seconds to wait for this one call.
 
     Returns:
         The file's bytes, or ``None`` when the command failed, timed out, is not
         installed, or wrote more than :data:`MAX_EXPORT_BYTES`.
     """
+    if timeout <= 0:
+        return None
     with tempfile.TemporaryDirectory(prefix="glide-usage-") as scratch:
         target = Path(scratch) / "out.json"
         try:
@@ -142,12 +122,17 @@ def _run_to_file(argv: list[str], cwd: Path | None = None) -> bytes | None:
                     argv,
                     stdout=handle,
                     stderr=subprocess.DEVNULL,
-                    timeout=READ_TIMEOUT_S,
+                    timeout=timeout,
                     cwd=str(cwd) if cwd else None,
                 )
         except (OSError, subprocess.TimeoutExpired):
             return None
-        if result.returncode != 0 or target.stat().st_size > MAX_EXPORT_BYTES:
+        try:
+            if result.returncode != 0:
+                return None
+            if target.stat().st_size > MAX_EXPORT_BYTES:
+                return None
+        except OSError:
             return None
         try:
             return target.read_bytes()
@@ -155,12 +140,19 @@ def _run_to_file(argv: list[str], cwd: Path | None = None) -> bytes | None:
             return None
 
 
+def _remaining(deadline: float) -> float:
+    """Return seconds left until a monotonic deadline, floored at zero."""
+    return max(0.0, deadline - time.monotonic())
+
+
 def opencode_sessions(cwd: Path, since: float) -> list[str]:
     """List OpenCode session ids started in one directory after a moment.
 
-    ``opencode session list`` is already scoped to the current project, so the
-    directory filter is the CLI's own. The time filter is ours: it is what keeps
-    a neighbouring session in the same project out of a step's record.
+    ``opencode session list`` scopes by repository, not by directory: sessions
+    from any clone or worktree of the same repository appear together. The
+    directory filter here is therefore ours, read from the listing's own
+    ``directory`` field. Entries without a matching directory are not this
+    step's, even when their timestamps fall inside the window.
 
     Args:
         cwd: The directory the step ran in.
@@ -171,9 +163,11 @@ def opencode_sessions(cwd: Path, since: float) -> list[str]:
         Session ids, newest first. Empty when the CLI is unavailable or the
         output cannot be read.
     """
+    deadline = time.monotonic() + READ_DEADLINE_S
     raw = _run(
         ["opencode", "session", "list", "--format", "json", "--max-count", "50"],
         cwd=cwd,
+        timeout=min(READ_TIMEOUT_S, _remaining(deadline)),
     )
     if raw is None:
         return []
@@ -185,6 +179,19 @@ def opencode_sessions(cwd: Path, since: float) -> list[str]:
     for entry in as_items(payload):
         record = as_mapping(entry)
         session_id = str(record.get("id") or "")
+        if not session_id:
+            continue
+        listed_dir = record.get("directory")
+        if not isinstance(listed_dir, str):
+            continue
+        try:
+            matches_dir = Path(listed_dir) == cwd or (
+                Path(listed_dir).resolve() == cwd.resolve()
+            )
+        except OSError:
+            continue
+        if not matches_dir:
+            continue
         # The listing prints `created` as a flat millisecond field. Read the
         # nested spelling too, because the export document nests the same two
         # values under `time` and the two shapes are easy to confuse.
@@ -192,7 +199,7 @@ def opencode_sessions(cwd: Path, since: float) -> list[str]:
         if not created:
             created = as_mapping(record.get("time")).get("created")
         created_at = as_float(created) / 1000.0
-        if session_id and created_at >= since:
+        if created_at >= since:
             ids.append(session_id)
     return ids
 
@@ -200,10 +207,11 @@ def opencode_sessions(cwd: Path, since: float) -> list[str]:
 def read_opencode(cwd: Path, since: float) -> Usage:
     """Read every call ``opencode`` made for one step.
 
-    The newest session started after ``since`` is taken. A step resumes the same
-    session across attempts, so an older matching session is not a neighbour but
-    an earlier attempt of this same step, and its calls are already counted by
-    the newest one.
+    Every attempt creates a new session: the launchers never pass ``--continue``
+    or ``--session``, so an older in-window session is a neighbour, not an
+    earlier attempt of this step. Only the newest matching session is read; when
+    its export is missing or holds no calls, the record is empty rather than a
+    neighbour's numbers. The whole read shares one wall-clock deadline.
 
     Args:
         cwd: The directory the step ran in.
@@ -212,98 +220,49 @@ def read_opencode(cwd: Path, since: float) -> Usage:
     Returns:
         The calls, or an empty :class:`Usage` when none can be read.
     """
-    for session_id in opencode_sessions(cwd, since):
-        raw = _run_to_file(["opencode", "session", "export", session_id], cwd=cwd)
-        if raw is None:
-            continue
-        try:
-            payload: Any = json.loads(raw)
-        except ValueError:
-            continue
-        usage = calls_from_export(payload)
-        if usage.calls:
-            return usage
-    return Usage()
+    deadline = time.monotonic() + READ_DEADLINE_S
+    candidates = opencode_sessions(cwd, since)
+    if not candidates:
+        return Usage()
+    raw = _run_to_file(
+        ["opencode", "session", "export", candidates[0]],
+        cwd=cwd,
+        timeout=min(READ_TIMEOUT_S, _remaining(deadline)),
+    )
+    if raw is None:
+        return Usage()
+    try:
+        payload: Any = json.loads(raw)
+    except ValueError:
+        return Usage()
+    return calls_from_export(payload)
 
 
-def _cmd_transcripts(cwd: Path, since: float) -> list[Path]:
-    """List Command Code transcripts for one directory started after a moment.
-
-    Args:
-        cwd: The directory the step ran in.
-        since: Epoch seconds taken before the step started.
-
-    Returns:
-        Transcript paths, newest first. Empty when the CLI has never run here.
-    """
-    root = Path.home() / CMD_TRANSCRIPTS / cmd_project_slug(cwd)
-    if not root.is_dir():
-        return []
-    found = [path for path in root.glob("*.jsonl") if path.stat().st_mtime >= since]
-    return sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)
-
-
-def read_cmd(cwd: Path, since: float) -> Usage:
-    """Read every call Command Code made for one step.
-
-    Command Code has no usage subcommand, so its JSONL transcript is the only
-    source. Each assistant line carries a usage object; user lines and lines
-    without one are skipped.
-
-    Args:
-        cwd: The directory the step ran in.
-        since: Epoch seconds taken before the step started.
-
-    Returns:
-        The calls, or an empty :class:`Usage` when none can be read.
-    """
-    for path in _cmd_transcripts(cwd, since):
-        calls: list[CallUsage] = []
-        try:
-            with path.open(encoding="utf-8", errors="ignore") as handle:
-                for line in handle:
-                    try:
-                        decoded = json.loads(line)
-                    except ValueError:
-                        continue
-                    row = as_mapping(decoded)
-                    message = as_mapping(row.get("message"))
-                    record = row.get("usage") or message.get("usage")
-                    # The model sits beside the usage object on this line, not
-                    # inside it, so it is read separately rather than trusting
-                    # the usage object to carry a name it never had.
-                    usage_row = as_mapping(record)
-                    if not usage_row:
-                        continue
-                    model = row.get("model") or message.get("model")
-                    if model and not usage_row.get("model"):
-                        usage_row["model"] = model
-                    calls.append(call_from_mapping(usage_row))
-        except OSError:
-            continue
-        if calls:
-            return Usage(tuple(calls))
-    return Usage()
-
-
-def read_usage(cli: str, cwd: Path, since: float | None = None) -> Usage:
+def read_usage(
+    cli: str, cwd: Path, since: float, session_name: str | None = None
+) -> Usage:
     """Read what one step's harness spent, for whichever CLIs can report it.
 
     Args:
         cli: The CLI word.
         cwd: The directory the step ran in.
-        since: Epoch seconds taken before the step started. Defaults to now,
-            which is only correct when the step has already finished.
+        since: Epoch seconds taken before the step started. Callers must capture
+            this before launching the harness; there is no safe default, because
+            a timestamp taken afterwards can never match the session it seeks.
+        session_name: The display name passed to ``cmd -n`` at launch, for an
+            exact transcript lookup. Ignored by other CLIs.
 
     Returns:
         The calls, or an empty :class:`Usage` when the CLI has no reader or the
         record cannot be read. Never raises: telemetry must not fail a step.
     """
-    moment = time.time() if since is None else since
-    if cli == "opencode":
-        return read_opencode(cwd, moment)
-    if cli == "cmd":
-        return read_cmd(cwd, moment)
+    try:
+        if cli == "opencode":
+            return read_opencode(cwd, since)
+        if cli == "cmd":
+            return read_cmd(cwd, since, session_name)
+    except Exception:  # noqa: BLE001 - telemetry cannot fail a step
+        return Usage()
     return Usage()
 
 
@@ -317,10 +276,15 @@ def home_transcripts_dir() -> Path:
 
 
 __all__ = [
+    "CMD_TRANSCRIPTS",
     "MAX_EXPORT_BYTES",
+    "READ_DEADLINE_S",
     "READ_TIMEOUT_S",
     "READABLE_CLIS",
+    "_cmd_transcript_by_name",
+    "_cmd_transcripts",
     "cmd_project_slug",
+    "home_transcripts_dir",
     "opencode_sessions",
     "read_cmd",
     "read_opencode",

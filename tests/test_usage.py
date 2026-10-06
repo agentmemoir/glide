@@ -204,16 +204,24 @@ class TestReadUsageDispatch:
 
     def test_a_cli_without_a_reader_returns_an_empty_record(self) -> None:
         """Not every CLI reports usage, and that is not an error."""
-        assert read_usage("agy", Path("/tmp")).calls == ()
-        assert read_usage("cursor", Path("/tmp")).calls == ()
+        assert read_usage("agy", Path("/tmp"), since=0).calls == ()
+        assert read_usage("cursor", Path("/tmp"), since=0).calls == ()
 
-    def test_cmd_reads_a_real_transcript(self, tmp_path: Path) -> None:
+    def test_cmd_reads_a_real_transcript(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The reader finds the transcript by directory and reads its usage."""
         slug = cmd_project_slug(tmp_path)
         root = tmp_path / "home" / ".commandcode" / "projects" / slug
         root.mkdir(parents=True)
         (root / "session.jsonl").write_text(
-            json.dumps({"type": "session", "cwd": str(tmp_path)})
+            json.dumps(
+                {
+                    "type": "session",
+                    "cwd": str(tmp_path),
+                    "timestamp": "2026-10-06T00:00:01.000Z",
+                }
+            )
             + "\n"
             + json.dumps({"message": {"role": "user"}})
             + "\n"
@@ -221,17 +229,15 @@ class TestReadUsageDispatch:
             + "\n",
             encoding="utf-8",
         )
-        monkey_home = pytest.MonkeyPatch()
-        monkey_home.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
-        try:
-            usage = read_usage("cmd", tmp_path, since=0)
-        finally:
-            monkey_home.undo()
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        usage = read_usage("cmd", tmp_path, since=0)
         assert len(usage.calls) == 1
         assert usage.calls[0].cached_read == 7296
         assert usage.calls[0].model == "deepseek/deepseek-v4-flash"
 
-    def test_an_old_transcript_is_not_this_steps_record(self, tmp_path: Path) -> None:
+    def test_an_old_transcript_is_not_this_steps_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The time window is the whole defence against a neighbouring session."""
         slug = cmd_project_slug(tmp_path)
         root = tmp_path / "home" / ".commandcode" / "projects" / slug
@@ -241,10 +247,6 @@ class TestReadUsageDispatch:
         import os
 
         os.utime(transcript, (0, 0))
-        monkey_home = pytest.MonkeyPatch()
-        monkey_home.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
-        try:
-            usage = read_usage("cmd", tmp_path, since=1_000_000.0)
-        finally:
-            monkey_home.undo()
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        usage = read_usage("cmd", tmp_path, since=1_000_000.0)
         assert usage.calls == ()
