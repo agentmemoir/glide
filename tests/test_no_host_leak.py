@@ -17,16 +17,18 @@ The rules this file enforces come from the repository's own ``AGENTS.md``:
   reservation boards.
 
 The scan runs as a test rather than only as a pre-commit step, because a gate
-nobody runs is not a gate. ``make leakscan`` runs the same patterns over the files
-git knows about; this runs them over the working tree.
+nobody runs is not a gate. ``make leakscan`` runs the same suite. The file set
+is what git would publish — tracked files plus untracked-but-not-ignored ones
+— so machine-local files that git ignores can never fail the gate.
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
+import subprocess
 from pathlib import Path
-
-import pytest
 
 # The repository root, from this file: tests/ -> the root.
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +59,7 @@ ALLOWLIST = {
     Path("AGENTS.md"),
     Path("Makefile"),
     Path("tests/test_no_host_leak.py"),
+    Path("tests/test_leak_patterns.py"),
 }
 
 # A nested private-checkout path. This is deliberately structural: spelling the
@@ -121,7 +124,49 @@ LAYOUT = re.compile(r"(pipelines|stages|workers)/[A-Za-z0-9_.-]+\.md")
 
 
 def tracked_files() -> list[Path]:
-    """Return every scannable file in the working tree.
+    """Return every file the scan may read.
+
+    The set is what git would publish: tracked files plus untracked files that
+    git does not ignore. A machine-local file git ignores — agent skills, tool
+    caches — is invisible to the scan even when present, so the gate means the
+    same thing on every machine. An uncommitted source file still scans, so a
+    leak fails before it is ever committed.
+
+    Returns:
+        Absolute paths, with the skip directories and the allowlist removed.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return _walk_tree()
+    found: list[Path] = []
+    for raw in completed.stdout.split(b"\0"):
+        if not raw:
+            continue
+        path = ROOT / os.fsdecode(raw)
+        if not path.is_file():
+            continue
+        relative = path.relative_to(ROOT)
+        if set(relative.parts) & SKIP_DIRS:
+            continue
+        if relative in ALLOWLIST:
+            continue
+        found.append(path)
+    return found
+
+
+def _walk_tree() -> list[Path]:
+    """Fall back to the working tree when git is unavailable.
+
+    This keeps the scan running outside a checkout, with the known weakness
+    that git-ignored files are read too. Inside a checkout the git-backed set
+    above always wins.
 
     Returns:
         Absolute paths, with the skip directories and the allowlist removed.
@@ -174,6 +219,31 @@ class TestNoHostContent:
             if HOST_PATH.search(line)
         ]
         assert not hits, "host path found:\n" + "\n".join(hits[:10])
+
+    def test_gitignored_skill_files_are_not_scanned(self) -> None:
+        """Machine-local skills are git-ignored, so the scan must not read them.
+
+        Source: issue #9. A SKILL.md under .agents/skills/ carries a private/
+        path in its front matter. The scan answers what git would publish, so
+        the file is invisible to it even when present. Only removes what this
+        test created; a pre-existing skills tree is left alone.
+        """
+        probe = ROOT / ".agents" / "skills" / "probe" / "SKILL.md"
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            probe.write_text("---\nfull-citations: private/research/probe.md\n---\n")
+            assert probe not in tracked_files()
+            hits = [
+                line.strip()
+                for path in tracked_files()
+                for line in _lines(path)
+                if "private/research/probe" in line
+            ]
+            assert not hits, "ignored probe file scanned:\n" + "\n".join(hits[:5])
+        finally:
+            with contextlib.suppress(OSError):
+                probe.unlink()
+                probe.parent.rmdir()
 
     def test_no_phase_number(self) -> None:
         """A phase number identifies a unit of a host's private work."""
@@ -248,51 +318,3 @@ def _lines(path: Path) -> list[str]:
         return path.read_text(errors="strict").splitlines()
     except (UnicodeDecodeError, OSError):
         return []
-
-
-@pytest.mark.parametrize(
-    ("pattern", "sample"),
-    [
-        (HOST_PATH, "see private/example-host/pipelines/run.py"),
-        (PHASE, "the file phase-000000-example.md"),
-        (SECRET, 'API_KEY = "abcdef123456"'),
-        (SECRET, "password: hunter2hunter2"),
-        (HOST_POLICY, "reservation_id = 'rsv-1'"),
-        (RUN_STATE, "wrote .harness-rotation-default-ab12cd34.json"),
-    ],
-)
-def test_each_pattern_actually_matches(pattern: re.Pattern[str], sample: str) -> None:
-    """A pattern that stopped matching would make its own test vacuous.
-
-    This is the mirror of the "scanner reads files" test: it proves the patterns
-    are live, so a green scan means "no leaks" rather than "no rules".
-    """
-    assert pattern.search(sample), f"{pattern.pattern} no longer matches {sample!r}"
-
-
-@pytest.mark.parametrize(
-    "sample",
-    [
-        "an ordinary sentence about phases and tokens",
-        "phase-12345 is too short to be a phase number",
-        "a private host project",
-        "the private tree",
-        "only `tests/` is the suite",
-        "see docs/pipeline-format.md for the format",
-        "rotation is stored beside the run",
-        "api_key_here_is_a_name_not_a_value",
-        "token = match.group(1)",
-        "self.token_secret_cache = compute()",
-    ],
-)
-def test_the_patterns_do_not_overreach(sample: str) -> None:
-    """A leak scan that cries wolf is a leak scan people learn to skip.
-
-    Each sample is something an honest sentence about this engine could say. None
-    may match.
-    """
-    assert not HOST_PATH.search(sample)
-    assert not PHASE.search(sample)
-    assert not SECRET.search(sample)
-    assert not HOST_POLICY.search(sample)
-    assert not RUN_STATE.search(sample)

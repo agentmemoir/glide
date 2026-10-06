@@ -91,7 +91,7 @@ lines: ## Enforce the per-file line limit (AGENTS.md)
 # the rulebook; this target just runs them before a commit.
 leakscan: ## Run the leak tests: host paths, phase numbers, credential assignments
 	@printf 'running the leak tests (the single source of truth for the rules)\n'
-	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py
+	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py tests/test_leak_patterns.py
 	@printf 'clean\n'
 
 check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
