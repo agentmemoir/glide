@@ -34,6 +34,7 @@ from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
 from glide.headpin import git_head
 from glide.jsonio import (
+    as_record,
     maybe_record,
     require_inside,
     require_mapping,
@@ -118,7 +119,9 @@ def note_completion(
     run_dir = Path(run.run_dir)
     step = run.steps[step_id]
     artifacts: dict[str, Any] = {}
-    snapshot = maybe_record(step.get("snapshot")) or _NO_FIELDS
+    # Fail closed on a corrupt snapshot: the step comes from a validated
+    # pipeline, so a present-but-wrong-shape block is corruption, not absence.
+    snapshot = as_record(step.get("snapshot"), "step snapshot") or _NO_FIELDS
     for rel in (step.get("require_file"), snapshot.get("to")):
         if not rel:
             continue
@@ -206,7 +209,11 @@ def verify_ledger(
         return
     mutable: set[str] = set()
     for sid in run.steps:
-        source = maybe_record(run.steps[sid].get("snapshot")) or _NO_FIELDS
+        # Fail closed here too: a corrupt in-memory snapshot must raise rather
+        # than silently drop its `from` exemption.
+        source = (
+            as_record(run.steps[sid].get("snapshot"), "step snapshot") or _NO_FIELDS
+        )
         origin = source.get("from")
         if origin is not None:
             mutable.add(str(origin))

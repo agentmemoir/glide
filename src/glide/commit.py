@@ -145,6 +145,9 @@ def apply_pending(
 
     Raises:
         Fail: The record carries no resume snapshot, or its counts are unusable.
+            A present-but-wrong-shape ``outputs``, ``visits``, or
+            ``harness_use`` map raises ``pending commit has bad counts``: the
+            outputs path previously escaped as an uncaught ``TypeError``.
     """
     step = record["step"]
     resume_after = require_mapping(
@@ -152,17 +155,23 @@ def apply_pending(
         "pending commit resume snapshot",
         "pending commit has no resume snapshot",
     )
+    try:
+        base_outputs = nested_record(resume_after, "outputs", "resume outputs")
+    except Fail as err:
+        raise Fail(f"pending commit has bad counts ({err})") from err
     if "output" in record:
-        outputs = dict(nested_record(resume_after, "outputs", "resume outputs"))
+        outputs = dict(base_outputs)
         outputs[step] = record["output"]
         resume_after = dict(resume_after, outputs=outputs)
-    run.outputs = dict(nested_record(resume_after, "outputs", "resume outputs"))
+        run.outputs = dict(outputs)
+    else:
+        run.outputs = dict(base_outputs)
     try:
         visits = nested_record(resume_after, "visits", "resume visits")
         harness_use = nested_record(resume_after, "harness_use", "resume harness_use")
         run.visits = {str(k): int(v) for k, v in visits.items()}
         run.harness_use = {str(k): int(v) for k, v in harness_use.items()}
-    except (TypeError, ValueError) as err:
+    except (Fail, TypeError, ValueError) as err:
         raise Fail(f"pending commit has bad counts ({err})") from err
     run.prev_step = resume_after.get("prev_step")
     task_file = record.get("task_file")

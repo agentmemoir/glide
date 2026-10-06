@@ -56,6 +56,11 @@ typecheck: ## Type-check the package (mypy, strict)
 # The whole tree is now clean under this gate, so it runs over `src` and
 # `tests` together. Do not relax the strictness to make it pass: narrow the
 # boundary value instead, with the helpers in `glide.jsonio`.
+#
+# This supersedes the harness-only gate from PR #7 (merged); no separate
+# boundary config remains. `field(default_factory=lambda: {})` and the narrow
+# `cast("list[object]", ...)` forms are the pyright-strict-preferred way to
+# hand a typed empty default to the helpers: runtime-identical, type-precise.
 typecheck-strict: ## Type-check the package and the suite (pyright, strict)
 	$(RUN) pyright --project pyright.json
 

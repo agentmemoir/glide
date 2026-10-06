@@ -20,11 +20,17 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from glide.authority import LEDGER_FILENAME, task_files
 from glide.errors import Fail
-from glide.jsonio import maybe_record, nested_record, sha_file, write_json_atomic
+from glide.jsonio import (
+    maybe_record,
+    nested_record,
+    require_names,
+    sha_file,
+    write_json_atomic,
+)
 
 # The report an audit or a migration writes beside the ledger.
 REPORT_FILENAME = "migration-report.json"
@@ -138,8 +144,22 @@ def audit(run_dir: Path) -> dict[str, Any]:
         report["errors"].append(f"no {LEDGER_FILENAME} in run directory")
         return report
 
-    for sid in cast("list[str]", ledger.get("order", [])):
-        entry = maybe_record(nested_record(ledger, "steps", "ledger steps").get(sid))
+    try:
+        order = require_names(
+            ledger.get("order", []),
+            "ledger order",
+            "ledger order is not a list of step ids",
+        )
+    except Fail as err:
+        report["errors"].append(str(err))
+        return report
+    try:
+        steps_map = nested_record(ledger, "steps", "ledger steps")
+    except Fail as err:
+        report["errors"].append(str(err))
+        return report
+    for sid in order:
+        entry = maybe_record(steps_map.get(sid))
         if entry is None:
             report["errors"].append(f"{sid}: entry is not an object")
             continue
@@ -188,9 +208,11 @@ def migrate(run_dir: Path) -> dict[str, Any]:
             if fresh is None:
                 continue
             steps = nested_record(fresh, "steps", "ledger steps")
-            migrate_legacy_entry(
-                run_dir, sid, fresh, cast("dict[str, Any]", steps[sid]), persist=True
-            )
+            raw_entry = steps.get(sid)
+            entry = maybe_record(raw_entry)
+            if entry is None:
+                raise Fail(f"{sid}: entry is not an object")
+            migrate_legacy_entry(run_dir, sid, fresh, entry, persist=True)
             written.append(sid)
         except Fail as err:
             report["errors"].append(f"{sid}: {err}")

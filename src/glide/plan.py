@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from glide.errors import Fail
-from glide.jsonio import maybe_record, read_json, write_json_atomic
+from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
 from glide.planentry import planned_entry
 
 # The plan file, inside the run directory.
@@ -126,8 +126,13 @@ def decide_plan(
 
     Returns:
         The plan.
+
+    Raises:
+        Fail: The saved plan's ``steps`` block is present but not a mapping.
     """
-    recorded = maybe_record((saved or {}).get("steps")) or {}
+    # Fail closed on corrupt saved state: absent steps mean a fresh plan, but a
+    # present wrong-shape block must raise rather than silently replan.
+    recorded = as_record((saved or {}).get("steps"), "saved plan steps") or {}
     offsets = offsets or {}
     return {
         "version": PLAN_VERSION,
