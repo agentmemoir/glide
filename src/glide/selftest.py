@@ -24,7 +24,7 @@ from typing import Any
 
 from glide import cliparse
 from glide.harness.catalog import cmd_catalog_check
-from glide.harness.launch import CMD_BINARY, opencode_launch
+from glide.harness.providers.cmd import CMD_BINARY
 from glide.harness.registry import binary_for
 from glide.pipeline import Pipeline
 from glide.run import Run
@@ -161,7 +161,14 @@ def check_launch_shapes() -> list[dict[str, Any]]:
         One result per adapter.
     """
     results: list[dict[str, Any]] = []
-    launch = opencode_launch("provider/some-model", "high", "PTR", "stage_agent")
+    from glide.harness.provider import LaunchRequest
+    from glide.harness.providers import provider_for
+    from glide.harness.registry import HarnessRef
+
+    launch = provider_for("opencode").launch(
+        HarnessRef("opencode", "provider", "some-model", "high"),
+        LaunchRequest(pointer="PTR", stage_name="stage_agent"),
+    )
     env = launch.env or {}
     config = json.loads(str(env["OPENCODE_CONFIG_CONTENT"]))
     results.append(
@@ -175,7 +182,10 @@ def check_launch_shapes() -> list[dict[str, Any]]:
             "no --model flag exists on the root TUI, so config is the only channel",
         )
     )
-    bare = opencode_launch("auto", "high", "PTR")
+    bare = provider_for("opencode").launch(
+        HarnessRef("opencode", None, "auto", "high"),
+        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
+    )
     bare_env = bare.env or {}
     results.append(
         _check(
@@ -185,9 +195,10 @@ def check_launch_shapes() -> list[dict[str, Any]]:
             "the CLI's own default applies",
         )
     )
-    from glide.harness.launch import agy_launch, cmd_launch
-
-    agy = agy_launch("m", "high", "PTR")
+    agy = provider_for("agy").launch(
+        HarnessRef("agy", None, "m", "high"),
+        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
+    )
     results.append(
         _check(
             "agy prompt flag is last so it cannot swallow --effort",
@@ -205,7 +216,10 @@ def check_launch_shapes() -> list[dict[str, Any]]:
             "-i takes a value; anything after it becomes prompt text",
         )
     )
-    cmdv = cmd_launch("m", None, "PTR")
+    cmdv = provider_for("cmd").launch(
+        HarnessRef("cmd", None, "m", None),
+        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
+    )
     results.append(
         _check(
             "Command Code launches interactive with permissions auto-approved",

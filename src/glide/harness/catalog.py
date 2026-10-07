@@ -21,7 +21,7 @@ import os
 import re
 import subprocess
 
-from glide.harness.launch import CMD_BINARY
+from glide.harness.providers.cmd import CMD_BINARY
 
 # Model rows in `cmd --list-models`: an id column padded to the description.
 # Section headings ("Open Source") use a single space, so they do not match.

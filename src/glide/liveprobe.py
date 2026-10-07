@@ -17,7 +17,8 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
-from glide.harness.launch import CMD_BINARY, resolve_harness
+from glide.harness.launch import resolve_harness
+from glide.harness.providers import provider_for
 from glide.selftest import LIVE_PROBE_TIMEOUT_S, _check
 
 # The word the probe asks for. Deliberately unlikely to appear by accident, so a
@@ -40,10 +41,14 @@ def probe(harness: str) -> dict[str, Any]:
         the operator asked to spend, and silently skipping would look like a pass.
     """
     ref = resolve_harness(harness)
-    model = ref.qualified
+    command = provider_for(ref.cli).probe_command(ref)
+    if command is None:
+        return _check(
+            f"{harness} live probe", None, "no non-interactive probe for this CLI"
+        )
     try:
         result = subprocess.run(
-            probe_command(ref.cli, model, ref.provider, ref.effort) + [PROBE_PROMPT],
+            command + [PROBE_PROMPT],
             capture_output=True,
             text=True,
             timeout=LIVE_PROBE_TIMEOUT_S,
@@ -53,42 +58,6 @@ def probe(harness: str) -> dict[str, Any]:
         return _check(f"{harness} live probe", False, f"{type(err).__name__}: {err}")
     ok = PROBE_WORD in result.stdout
     return _check(f"{harness} live probe", ok, result.stdout.strip()[:120])
-
-
-def probe_command(
-    cli: str, model: str, provider: str | None, effort: str | None
-) -> list[str]:
-    """Build the non-interactive probe command for one CLI.
-
-    Args:
-        cli: The CLI word.
-        model: The qualified model.
-        provider: The provider, when the CLI takes one separately.
-        effort: The reasoning-effort level, when the CLI takes one.
-
-    Returns:
-        The argument list, without the prompt.
-    """
-    if cli == "opencode":
-        return ["opencode", "run"] + (["-m", model] if model != "auto" else [])
-    if cli == "agy":
-        cmd = ["agy", "--model", model, "-p"]
-        if effort:
-            cmd += ["--effort", effort]
-        return cmd
-    if cli == "cmd":
-        cmd = [CMD_BINARY, "-p", "--yolo", "--skip-onboarding", "--no-session"]
-        if model != "auto":
-            cmd += ["-m", model]
-        if effort:
-            cmd += ["--effort", effort]
-        return cmd
-    if cli == "cursor":
-        return ["agent", "-p"] + (["--model", model] if model != "auto" else [])
-    cmd = ["hermes", "-z"]
-    if provider:
-        cmd += ["--provider", provider, "-m", model]
-    return cmd
 
 
 def probe_all(harnesses: list[str]) -> list[dict[str, Any]]:
@@ -110,4 +79,4 @@ def probe_all(harnesses: list[str]) -> list[dict[str, Any]]:
     return results
 
 
-__all__ = ["PROBE_PROMPT", "PROBE_WORD", "probe", "probe_all", "probe_command"]
+__all__ = ["PROBE_PROMPT", "PROBE_WORD", "probe", "probe_all"]

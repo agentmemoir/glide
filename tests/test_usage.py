@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from glide.harness.providers import provider_for
 from glide.harness.usage import (
     CallUsage,
     Usage,
@@ -22,7 +23,7 @@ from glide.harness.usage import (
     calls_from_export,
     usage_line,
 )
-from glide.harness.usage_read import cmd_project_slug, read_usage
+from glide.harness.usage_read import cmd_project_slug
 
 # A real exported OpenCode message. `role` is absent in the export, and the
 # tokens are nested under a `cache` object with the model split out separately.
@@ -204,8 +205,8 @@ class TestReadUsageDispatch:
 
     def test_a_cli_without_a_reader_returns_an_empty_record(self) -> None:
         """Not every CLI reports usage, and that is not an error."""
-        assert read_usage("agy", Path("/tmp"), since=0).calls == ()
-        assert read_usage("cursor", Path("/tmp"), since=0).calls == ()
+        assert provider_for("agy").read_usage(Path("/tmp"), 0).calls == ()
+        assert provider_for("cursor").read_usage(Path("/tmp"), 0).calls == ()
 
     def test_cmd_reads_a_real_transcript(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -230,7 +231,7 @@ class TestReadUsageDispatch:
             encoding="utf-8",
         )
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
-        usage = read_usage("cmd", tmp_path, since=0)
+        usage = provider_for("cmd").read_usage(tmp_path, 0)
         assert len(usage.calls) == 1
         assert usage.calls[0].cached_read == 7296
         assert usage.calls[0].model == "deepseek/deepseek-v4-flash"
@@ -248,5 +249,5 @@ class TestReadUsageDispatch:
 
         os.utime(transcript, (0, 0))
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
-        usage = read_usage("cmd", tmp_path, since=1_000_000.0)
+        usage = provider_for("cmd").read_usage(tmp_path, 1_000_000.0)
         assert usage.calls == ()

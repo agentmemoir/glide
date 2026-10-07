@@ -80,7 +80,7 @@ wheels = [
 ]
 
 [[package]]
-name = "glide"
+name = "glide-code"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

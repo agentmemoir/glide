@@ -15,10 +15,8 @@ from collections.abc import Callable
 import pytest
 
 from glide.errors import Fail
-from glide.harness.aliases import resolve_model, resolve_provider
-from glide.harness.launch import (
-    resolve_harness,
-)
+from glide.harness.launch import resolve_harness
+from glide.harness.providers import provider_for
 from glide.harness.registry import (
     EFFORTS,
     HARNESS_BINARIES,
@@ -117,6 +115,8 @@ class TestBinaryMapping:
             ("hermes:model", "hermes"),
             ("opencode:go/m@high", "opencode"),
             ("cmd:model", "cmd"),
+            ("claude:model", "claude"),
+            ("cline:model", "cline"),
         ],
     )
     def test_mapping(self, harness: str, expected: str) -> None:
@@ -185,33 +185,39 @@ class TestAliasScoping:
 
     def test_provider_alias_expands_for_its_own_cli(self) -> None:
         """The short provider forms the stage files use."""
-        assert resolve_provider("opencode", "go") == "opencode-go"
-        assert resolve_provider("opencode", "together") == "togetherai"
+        assert provider_for("opencode").resolve_provider("go") == "opencode-go"
+        assert provider_for("opencode").resolve_provider("together") == "togetherai"
 
     def test_provider_alias_does_not_leak_to_another_cli(self) -> None:
         """Applying opencode's table elsewhere would rewrite an id that CLI
         already understands."""
-        assert resolve_provider("cmd", "go") == "go"
-        assert resolve_provider("cmd", "together") == "together"
+        assert provider_for("cmd").resolve_provider("go") == "go"
+        assert provider_for("cmd").resolve_provider("together") == "together"
 
     def test_model_alias_is_keyed_by_resolved_provider(self) -> None:
         """The same short word means a different full slug at each registry."""
         assert (
-            resolve_model("opencode", "togetherai", "glm-5.3-flash")
+            provider_for("opencode").resolve_model("togetherai", "glm-5.3-flash")
             == "zai-org/GLM-5.3-Flash"
         )
         assert (
-            resolve_model("opencode", "openrouter", "deepseek-v4.1-flash")
+            provider_for("opencode").resolve_model("openrouter", "deepseek-v4.1-flash")
             == "deepseek/deepseek-v4.1-flash"
         )
 
     def test_unmapped_model_is_identity(self) -> None:
         """The model part is already the full slug the CLI wants."""
-        assert resolve_model("opencode", "togetherai", "other-model") == "other-model"
+        assert (
+            provider_for("opencode").resolve_model("togetherai", "other-model")
+            == "other-model"
+        )
 
     def test_model_alias_does_not_leak_to_another_cli(self) -> None:
         """Same scoping rule, same reason."""
-        assert resolve_model("cmd", "togetherai", "glm-5.3-flash") == "glm-5.3-flash"
+        assert (
+            provider_for("cmd").resolve_model("togetherai", "glm-5.3-flash")
+            == "glm-5.3-flash"
+        )
 
     def test_resolve_harness_applies_both_tables(self) -> None:
         """The end-to-end path a stage's harness id takes before launch."""
@@ -222,6 +228,6 @@ class TestAliasScoping:
     def test_go_provider_models_are_bare_slugs(self) -> None:
         """That registry already spells them fully, so nothing expands."""
         assert (
-            resolve_model("opencode", "opencode-go", "deepseek-v4.1-flash")
+            provider_for("opencode").resolve_model("opencode-go", "deepseek-v4.1-flash")
             == "deepseek-v4.1-flash"
         )

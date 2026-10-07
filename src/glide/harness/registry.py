@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from glide.errors import Fail
+from glide.harness.providers import PROVIDERS
 
 # Reasoning-effort levels every adapter accepts. A present but unknown level is
 # a config error rather than a silent pass-through, because an unrecognised
@@ -27,19 +28,14 @@ EFFORTS = frozenset(
     {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 )
 
-# The CLIs the engine can drive. A stage naming anything else is a config error
-# at validation time, not a launch failure after the run has started.
-KNOWN_CLIS = frozenset({"opencode", "agy", "cursor", "hermes", "cmd"})
+# The CLIs the engine can drive, derived from the provider registry so the two
+# cannot drift. A stage naming anything else is a config error at validation
+# time, not a launch failure after the run has started.
+KNOWN_CLIS = frozenset(provider.cli for provider in PROVIDERS)
 
-# The executable a cli word actually invokes. `cursor` is driven through the
-# `agent` binary, and `cmd` through Command Code's own name.
-HARNESS_BINARIES: dict[str, str] = {
-    "cursor": "agent",
-    "agy": "agy",
-    "hermes": "hermes",
-    "opencode": "opencode",
-    "cmd": "cmd",
-}
+# The executable each cli word actually invokes. `cursor` is driven through the
+# `agent` binary; the rest use their own name.
+HARNESS_BINARIES: dict[str, str] = {p.cli: p.binary for p in PROVIDERS}
 
 # The shape a harness id must have, before the ':' split.
 HARNESS_RE = re.compile(r"[a-z0-9_-]+:[^\s:]+")

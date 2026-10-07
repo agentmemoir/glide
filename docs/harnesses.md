@@ -25,6 +25,8 @@ cmd:deepseek/deepseek-v4-flash@max
 | `cursor` | `agent` | Interactive; the CLI word is `cursor`, the binary is `agent`. |
 | `hermes` | `hermes` | Takes `--usage-file`; hermes writes the report itself. |
 | `cmd` | `cmd` | Command Code; native catalog only. |
+| `claude` | `claude` | Interactive by default; `-p/--print` is headless and never used. |
+| `cline` | `cline` | Interactive TUI via `-i`; headless act-mode is never used. |
 
 A present but unknown `@effort` is a config error. Known efforts are `none`,
 `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised
@@ -89,9 +91,9 @@ assembled.
 ### Token usage
 
 The engine records what each step cost for `opencode` and `cmd`, the two CLIs
-that keep their own usage records. `agy`, `cursor`, and `hermes` are recorded as
-unsupported rather than as zero, so a missing number is never mistaken for a
-free call. A hermes step keeps the CLI-produced usage-file path in its event;
+that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, and
+`cline` are recorded as unsupported rather than as zero, so a missing number is
+never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event;
 an unsupported usage record never clears it.
 
 Usage is read after a step finishes, including a failed or interrupted attempt,
@@ -136,6 +138,22 @@ validates is not a validation layer.
 A catalog id containing a colon cannot be written as a harness id at all, so the
 catalog parser drops those rather than offering an option that could never be
 used.
+
+### `claude`
+
+Starts interactive by default; headless is `-p/--print` and is deliberately never
+used, because it would exit before the stage writes its signal.
+`--dangerously-skip-permissions` auto-approves every permission, `--model` names
+the session's model and `--effort` its reasoning effort, and `-n` labels the
+session. The pointer is the positional prompt, so it comes last.
+
+### `cline`
+
+The default is a one-shot act-mode run that exits when the turn goes idle, so
+`-i/--tui` is required to keep the session open until the stage signals.
+`--auto-approve true` auto-approves every tool; `-P` selects the provider, `-m`
+the model, and `--thinking` the reasoning effort. The pointer is the positional
+prompt, so it comes last.
 
 ## Aliases
 

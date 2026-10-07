@@ -17,11 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from glide.harness.launch import build_launch, cmd_launch
+from glide.harness.launch import build_launch
+from glide.harness.provider import LaunchRequest
+from glide.harness.providers import provider_for
 from glide.harness.registry import HarnessRef
 from glide.harness.usage import Usage, calls_from_export
 from glide.harness.usage_cmd import cmd_project_slug
-from glide.harness.usage_read import opencode_sessions, read_opencode, read_usage
+from glide.harness.usage_read import opencode_sessions, read_opencode
 from glide.invoke import record_usage
 
 OPENCODE_EXPORT = {
@@ -180,7 +182,7 @@ class TestCmdTranscriptGuards:
         )
         _write_cmd_transcript(root, "mine", tmp_path, "2026-10-06T00:00:01.000Z")
         _use_temp_home(tmp_path, monkeypatch)
-        usage = read_usage("cmd", tmp_path, since=0)
+        usage = provider_for("cmd").read_usage(tmp_path, 0)
         assert len(usage.calls) == 1
 
     def test_checkpoints_are_never_records(
@@ -194,7 +196,7 @@ class TestCmdTranscriptGuards:
             json.dumps(CMD_USAGE_LINE) + "\n", encoding="utf-8"
         )
         _use_temp_home(tmp_path, monkeypatch)
-        assert read_usage("cmd", tmp_path, since=0).calls == ()
+        assert provider_for("cmd").read_usage(tmp_path, 0).calls == ()
 
     def test_resumed_old_session_is_excluded(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -205,7 +207,7 @@ class TestCmdTranscriptGuards:
         root.mkdir(parents=True)
         _write_cmd_transcript(root, "resumed", tmp_path, "2020-01-01T00:00:00.000Z")
         _use_temp_home(tmp_path, monkeypatch)
-        assert read_usage("cmd", tmp_path, since=1_700_000_000.0).calls == ()
+        assert provider_for("cmd").read_usage(tmp_path, 1_700_000_000.0).calls == ()
 
     def test_exact_name_beats_newer_neighbour(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -226,7 +228,7 @@ class TestCmdTranscriptGuards:
         )
         assert neighbour.stat().st_mtime >= mine.stat().st_mtime
         _use_temp_home(tmp_path, monkeypatch)
-        usage = read_usage("cmd", tmp_path, since=0, session_name="glide-s-r1-abc")
+        usage = provider_for("cmd").read_usage(tmp_path, 0, "glide-s-r1-abc")
         assert len(usage.calls) == 1
         assert usage.calls[0].cached_read == 40
 
@@ -246,16 +248,16 @@ class TestRecordUsageContract:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The file is appendable and the summary counts the calls."""
-        from glide.harness import usage_read as reader
+        from glide.harness.providers import provider_for
 
         usage = Usage(tuple(calls_from_export(OPENCODE_EXPORT).calls))
 
         def fake_read(
-            cli: str, cwd: Path, since: float, session_name: str | None = None
+            cwd: Path, since: float, session_name: str | None = None
         ) -> Usage:
             return usage
 
-        monkeypatch.setattr(reader, "read_usage", fake_read)
+        monkeypatch.setattr(provider_for("opencode"), "read_usage", fake_read)
         result = record_usage(tmp_path, "s", 1, "opencode", tmp_path, 0)
         assert result["usage"] == "recorded"
         assert result["usage_calls"] == 1
@@ -269,14 +271,29 @@ class TestCmdLaunchName:
 
     def test_name_flag_is_present_when_named(self) -> None:
         """``-n`` carries the step's label; the pointer stays last."""
-        cmd = cmd_launch("m", None, "PTR", session_name="glide-s-r1-abc").cmd
+        cmd = (
+            provider_for("cmd")
+            .launch(
+                HarnessRef("cmd", None, "m", None),
+                LaunchRequest(
+                    pointer="PTR",
+                    stage_name="glide_stage",
+                    session_name="glide-s-r1-abc",
+                ),
+            )
+            .cmd
+        )
         assert "-n" in cmd
         assert cmd[cmd.index("-n") + 1] == "glide-s-r1-abc"
         assert cmd[-1] == "PTR"
 
     def test_unnamed_launch_has_no_name_flag(self) -> None:
         """Existing callers without a name keep the old shape."""
-        assert "-n" not in cmd_launch("m", None, "PTR").cmd
+        launch = provider_for("cmd").launch(
+            HarnessRef("cmd", None, "m", None),
+            LaunchRequest(pointer="PTR", stage_name="glide_stage"),
+        )
+        assert "-n" not in launch.cmd
 
     def test_build_launch_threads_the_name(self) -> None:
         """The dispatcher passes the label through to the cmd adapter."""

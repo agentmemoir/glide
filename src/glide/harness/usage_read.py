@@ -56,10 +56,6 @@ READ_DEADLINE_S = 15
 # Anything bigger is a sign the session is not the one we are looking for.
 MAX_EXPORT_BYTES = 64 * 1024 * 1024
 
-# The CLIs whose usage this module can read. Anything else has no reader, which
-# callers report as unsupported rather than as a failure.
-READABLE_CLIS = frozenset({"opencode", "cmd"})
-
 
 def _run(
     argv: list[str], cwd: Path | None = None, timeout: float = READ_TIMEOUT_S
@@ -238,34 +234,6 @@ def read_opencode(cwd: Path, since: float) -> Usage:
     return calls_from_export(payload)
 
 
-def read_usage(
-    cli: str, cwd: Path, since: float, session_name: str | None = None
-) -> Usage:
-    """Read what one step's harness spent, for whichever CLIs can report it.
-
-    Args:
-        cli: The CLI word.
-        cwd: The directory the step ran in.
-        since: Epoch seconds taken before the step started. Callers must capture
-            this before launching the harness; there is no safe default, because
-            a timestamp taken afterwards can never match the session it seeks.
-        session_name: The display name passed to ``cmd -n`` at launch, for an
-            exact transcript lookup. Ignored by other CLIs.
-
-    Returns:
-        The calls, or an empty :class:`Usage` when the CLI has no reader or the
-        record cannot be read. Never raises: telemetry must not fail a step.
-    """
-    try:
-        if cli == "opencode":
-            return read_opencode(cwd, since)
-        if cli == "cmd":
-            return read_cmd(cwd, since, session_name)
-    except Exception:  # noqa: BLE001 - telemetry cannot fail a step
-        return Usage()
-    return Usage()
-
-
 def home_transcripts_dir() -> Path:
     """Return where Command Code keeps transcripts, for an operator to inspect.
 
@@ -280,7 +248,6 @@ __all__ = [
     "MAX_EXPORT_BYTES",
     "READ_DEADLINE_S",
     "READ_TIMEOUT_S",
-    "READABLE_CLIS",
     "_cmd_transcript_by_name",
     "_cmd_transcripts",
     "cmd_project_slug",
@@ -288,5 +255,4 @@ __all__ = [
     "opencode_sessions",
     "read_cmd",
     "read_opencode",
-    "read_usage",
 ]

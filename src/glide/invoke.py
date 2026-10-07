@@ -17,21 +17,14 @@ the step ran at all.
 from __future__ import annotations
 
 import contextlib
-import re
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
-from glide.harness.catalog import cmd_probe_problem
-from glide.harness.launch import (
-    CMD_BINARY,
-    PERMISSIONS_AUTO_APPROVED,
-    TASK_POINTER,
-    build_launch,
-    resolve_harness,
-)
+from glide.harness.launch import TASK_POINTER, build_launch, resolve_harness
+from glide.harness.providers import provider_for
 from glide.ptyrun import run_attached
 from glide.signals import log_done
 
@@ -97,29 +90,7 @@ def usage_path(run_dir: Path, step_id: str, attempt: int, cli: str) -> Path | No
     Returns:
         The usage-report path, or ``None`` for a CLI with no such feature.
     """
-    if cli != "hermes":
-        return None
-    return run_dir / f"{step_id}-usage-r{attempt}.json"
-
-
-def _cmd_session_name(
-    step_id: str, attempt: int, nonce: str | None, started: float
-) -> str:
-    """Return a unique display name for one cmd step attempt.
-
-    Args:
-        step_id: The step being invoked.
-        attempt: The attempt number.
-        nonce: The per-invocation token, when one was issued.
-        started: Epoch seconds from before the harness was launched.
-
-    Returns:
-        A ``-n`` value unique to this invocation.
-    """
-    base = re.sub(r"[^A-Za-z0-9_-]+", "-", f"glide-{step_id}-r{attempt}")
-    suffix = nonce[:8] if nonce else str(int(started))
-    suffix = re.sub(r"[^A-Za-z0-9_-]+", "-", suffix).strip("-") or "x"
-    return f"{base}-{suffix}"[:64]
+    return provider_for(cli).usage_file(run_dir, step_id, attempt)
 
 
 def record_usage(
@@ -153,12 +124,12 @@ def record_usage(
         any call was actually found.
     """
     from glide.harness.usage import usage_line
-    from glide.harness.usage_read import READABLE_CLIS, read_usage
 
-    if cli not in READABLE_CLIS:
+    provider = provider_for(cli)
+    if not provider.reads_usage:
         return {"usage": "unsupported"}
     try:
-        usage = read_usage(cli, repo, started, session_name)
+        usage = provider.read_usage(repo, started, session_name)
     except Exception:  # noqa: BLE001 - telemetry cannot fail a step
         return {"usage": "unreadable"}
     if not usage.calls:
@@ -218,20 +189,19 @@ def invoke(
     ensure_harness_path()
     ref = resolve_harness(harness)
     model = ref.qualified
-    if ref.cli == CMD_BINARY:
-        # Reject a bad model or effort here, before the session starts. The CLI
-        # reports both for free, so the run stops as a config error with the
-        # CLI's own reason instead of hanging on a session that never writes a
-        # run log. This probe fails open by design: an unrecognisable answer lets
-        # the step proceed, and the CLI's own pre-inference rejection is the
-        # backstop.
-        problem = cmd_probe_problem(model, ref.effort)
-        if problem:
-            raise Fail(
-                f"{CMD_BINARY} rejected model {model!r}"
-                + (f" with effort {ref.effort!r}" if ref.effort else "")
-                + f": {problem}"
-            )
+    provider = provider_for(ref.cli)
+    # Reject a bad model or effort here, before the session starts. A provider
+    # that can report one does so for free, so the run stops as a config error
+    # with the CLI's own reason instead of hanging on a session that never writes
+    # a run log. This fails open by design: an inconclusive answer lets the step
+    # proceed, and the CLI's own pre-inference rejection is the backstop.
+    problem = provider.model_problem(model, ref.effort)
+    if problem:
+        raise Fail(
+            f"{ref.cli} rejected model {model!r}"
+            + (f" with effort {ref.effort!r}" if ref.effort else "")
+            + f": {problem}"
+        )
     usage = (
         usage_path(run_dir, sid or "step", _attempt_of(task_path), ref.cli)
         if run_dir is not None and sid
@@ -244,8 +214,8 @@ def invoke(
     started = time.time()
     attempt = _attempt_of(task_path)
     session_name: str | None = None
-    if ref.cli == CMD_BINARY and sid:
-        session_name = _cmd_session_name(sid, attempt, nonce, started)
+    if sid:
+        session_name = provider.session_name(sid, attempt, nonce, started)
     launch = build_launch(
         ref,
         TASK_POINTER.format(path=task_path),
@@ -255,7 +225,7 @@ def invoke(
         session_name=session_name,
     )
     banner(ref.cli, harness, task_path, log_path, skipped)
-    reminder = {"enabled": ref.cli in PERMISSIONS_AUTO_APPROVED}
+    reminder = {"enabled": provider.auto_approves_permissions}
     from glide.reminder import default_plan
 
     reminder = {**default_plan(), **reminder}

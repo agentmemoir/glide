@@ -22,17 +22,37 @@ from glide.harness.catalog import (
     CMD_PROBE_REJECTIONS,
     cmd_catalog_ids,
 )
-from glide.harness.launch import (
-    PERMISSIONS_AUTO_APPROVED,
-    TASK_POINTER,
-    agy_launch,
-    build_launch,
-    cmd_launch,
-    cursor_launch,
-    hermes_launch,
-    opencode_launch,
-)
+from glide.harness.launch import TASK_POINTER, build_launch
+from glide.harness.provider import Launch, LaunchRequest
+from glide.harness.providers import provider_for
 from glide.harness.registry import HarnessRef
+
+
+def launch_of(
+    cli: str,
+    model: str,
+    effort: str | None = None,
+    *,
+    pointer: str = "PTR",
+    stage_name: str = "glide_stage",
+) -> Launch:
+    """Build a launch through the provider, for shape assertions.
+
+    Args:
+        cli: The CLI word.
+        model: ``provider/model``, a bare model, or ``auto``.
+        effort: The reasoning effort, or ``None``.
+        pointer: The task-file pointer.
+        stage_name: The agent name for CLIs that name one.
+
+    Returns:
+        The launch.
+    """
+    provider, _, name = model.partition("/") if "/" in model else ("", "", model)
+    ref = HarnessRef(cli, provider or None, name, effort)
+    return provider_for(cli).launch(
+        ref, LaunchRequest(pointer=pointer, stage_name=stage_name)
+    )
 
 
 class TestLaunchShapes:
@@ -44,19 +64,19 @@ class TestLaunchShapes:
 
     def test_opencode_uses_the_full_tui(self) -> None:
         """Not ``opencode run``, which exits when the session goes idle."""
-        launch = opencode_launch("p/m", None, "PTR")
-        assert launch.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
-        assert "run" not in launch.cmd
+        cmd = launch_of("opencode", "p/m").cmd
+        assert cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
+        assert "run" not in cmd
 
     def test_opencode_injects_the_model_as_config(self) -> None:
         """The v2 root TUI has no ``--model``, so config is the only channel."""
-        env = opencode_launch("p/m", None, "PTR").env
+        env = launch_of("opencode", "p/m").env
         assert env is not None
         assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == {"model": "p/m"}
 
     def test_opencode_effort_becomes_a_primary_agent(self) -> None:
         """An effort adds a default agent whose selector carries the variant."""
-        env = opencode_launch("p/m", "high", "PTR", "my_agent").env
+        env = launch_of("opencode", "p/m", "high", stage_name="my_agent").env
         assert env is not None
         config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
         assert config["default_agent"] == "my_agent"
@@ -67,12 +87,12 @@ class TestLaunchShapes:
 
     def test_opencode_standalone_is_always_present(self) -> None:
         """Without it the TUI attaches to a shared service and ignores the config."""
-        assert "--standalone" in opencode_launch("p/m", None, "PTR").cmd
+        assert "--standalone" in launch_of("opencode", "p/m").cmd
 
     def test_opencode_model_auto_injects_nothing(self) -> None:
         """``auto`` means the CLI's own default applies."""
         assert "OPENCODE_CONFIG_CONTENT" not in (
-            opencode_launch("auto", "high", "PTR").env or {}
+            launch_of("opencode", "auto").env or {}
         )
 
     def test_agy_prompt_flag_is_last(self) -> None:
@@ -81,34 +101,53 @@ class TestLaunchShapes:
         Source: launch.py, "``-i`` takes the prompt as its *value*, so it must come
         last. Placed earlier it swallows the following token as prompt text."
         """
-        cmd = agy_launch("m", "high", "PTR").cmd
+        cmd = launch_of("agy", "m", "high").cmd
         assert cmd[-1] == "PTR" and cmd[-2] == "-i"
         assert cmd.index("--effort") < cmd.index("-i")
 
     def test_agy_auto_approves_permissions(self) -> None:
         """An unattended stage cannot answer an approval dialog."""
-        assert "--dangerously-skip-permissions" in agy_launch("m", None, "PTR").cmd
+        assert "--dangerously-skip-permissions" in launch_of("agy", "m").cmd
 
     def test_cursor_prompt_is_last_and_model_is_optional(self) -> None:
         """``auto`` means no ``--model`` at all."""
-        assert cursor_launch("auto", "PTR").cmd == ["agent", "PTR"]
-        assert cursor_launch("m", "PTR").cmd == ["agent", "--model", "m", "PTR"]
+        assert launch_of("cursor", "auto").cmd == ["agent", "PTR"]
+        assert launch_of("cursor", "m").cmd == ["agent", "--model", "m", "PTR"]
 
     def test_hermes_usage_file_precedes_the_subcommand(self) -> None:
         """It is a top-level flag; after ``chat`` hermes rejects the invocation."""
-        cmd = hermes_launch(
-            HarnessRef("hermes", None, "m", None), "/t.md", "/u.json"
-        ).cmd
+        cmd = (
+            provider_for("hermes")
+            .launch(
+                HarnessRef("hermes", None, "m", None),
+                LaunchRequest(
+                    pointer="PTR",
+                    stage_name="glide_stage",
+                    task_path="/t.md",
+                    usage_path="/u.json",
+                ),
+            )
+            .cmd
+        )
         assert cmd.index("--usage-file") < cmd.index("chat")
 
     def test_hermes_without_a_provider_omits_the_split(self) -> None:
         """A single-segment model goes to ``-m`` alone."""
-        cmd = hermes_launch(HarnessRef("hermes", None, "m", None), "/t.md", None).cmd
+        cmd = (
+            provider_for("hermes")
+            .launch(
+                HarnessRef("hermes", None, "m", None),
+                LaunchRequest(
+                    pointer="PTR", stage_name="glide_stage", task_path="/t.md"
+                ),
+            )
+            .cmd
+        )
         assert "--provider" not in cmd and "-m" in cmd
 
     def test_command_code_launches_interactive(self) -> None:
         """Never ``-p``: a headless run would exit before writing its signal."""
-        cmd = cmd_launch("m", "high", "PTR").cmd
+        cmd = launch_of("cmd", "m", "high").cmd
         assert cmd == [
             "cmd",
             "--trust",
@@ -124,11 +163,55 @@ class TestLaunchShapes:
 
     def test_command_code_auto_approves_permissions(self) -> None:
         """Which is also what makes the idle reminder safe here."""
-        assert "--yolo" in cmd_launch("m", None, "PTR").cmd
+        assert "--yolo" in launch_of("cmd", "m").cmd
+
+    def test_claude_launches_interactive(self) -> None:
+        """Interactive by default; ``-p/--print`` would exit before the signal."""
+        cmd = launch_of("claude", "m", "high").cmd
+        assert cmd == [
+            "claude",
+            "--dangerously-skip-permissions",
+            "--model",
+            "m",
+            "--effort",
+            "high",
+            "PTR",
+        ]
+        assert "-p" not in cmd and "--print" not in cmd
+
+    def test_claude_model_auto_omits_the_flag(self) -> None:
+        """``auto`` means the CLI's own default applies."""
+        assert launch_of("claude", "auto").cmd == [
+            "claude",
+            "--dangerously-skip-permissions",
+            "PTR",
+        ]
+
+    def test_cline_launches_the_tui(self) -> None:
+        """``-i`` keeps the session open; act-mode would exit on idle."""
+        cmd = launch_of("cline", "provider/some-model", "high").cmd
+        assert cmd == [
+            "cline",
+            "-i",
+            "--auto-approve",
+            "true",
+            "-P",
+            "provider",
+            "-m",
+            "some-model",
+            "--thinking",
+            "high",
+            "PTR",
+        ]
+
+    def test_cline_without_a_provider_omits_the_split(self) -> None:
+        """A bare model goes to ``-m`` alone."""
+        cmd = launch_of("cline", "m").cmd
+        assert "-P" not in cmd and "-m" in cmd
 
     def test_dispatch_rejects_an_unknown_cli(self) -> None:
         """Validation catches this first; the check keeps a direct caller honest."""
-        with pytest.raises(Fail, match="no command mapping"):
+        with pytest.raises(Fail, match="unknown harness cli"):
             build_launch(HarnessRef("nope", None, "m", None), "PTR")
 
     @pytest.mark.parametrize("cli", ["cursor", "hermes"])
@@ -138,12 +221,12 @@ class TestLaunchShapes:
         Source: launch.py, "A CLI that might be waiting at a confirmation dialog
         is never typed into, because the nudge could answer the dialog."
         """
-        assert cli not in PERMISSIONS_AUTO_APPROVED
+        assert not provider_for(cli).auto_approves_permissions
 
-    @pytest.mark.parametrize("cli", ["opencode", "agy", "cmd"])
+    @pytest.mark.parametrize("cli", ["opencode", "agy", "cmd", "claude", "cline"])
     def test_auto_approved_clis_are_reminder_eligible(self, cli: str) -> None:
         """The reminder is only safe where permissions are already approved."""
-        assert cli in PERMISSIONS_AUTO_APPROVED
+        assert provider_for(cli).auto_approves_permissions
 
     def test_task_pointer_states_the_log_contract(self) -> None:
         """The pointer restates the signal rule, because chat is not the log.

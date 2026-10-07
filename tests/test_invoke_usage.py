@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from glide.errors import Fail
-from glide.harness.launch import Launch
+from glide.harness.provider import Launch
 from glide.harness.registry import HarnessRef
 from glide.harness.usage import CallUsage, Usage
 
@@ -20,10 +20,12 @@ def _patch_invoke(
     monkeypatch: pytest.MonkeyPatch, cli: str, usage: Usage
 ) -> dict[str, object]:
     """Stub the invoke boundary so no CLI ever spawns."""
+    import glide.harness.providers as providers
     import glide.harness.registry as registry
     import glide.invoke as invoke_mod
 
     seen: dict[str, object] = {}
+    provider = providers.provider_for(cli)
 
     def fake_ensure_path() -> None:
         return None
@@ -31,16 +33,7 @@ def _patch_invoke(
     def fake_resolve(harness: str) -> HarnessRef:
         return HarnessRef(cli, None, "m", None)
 
-    def fake_probe(model: str, effort: str | None) -> str | None:
-        return None
-
-    def fake_banner(
-        cli_name: str,
-        harness: str,
-        task_path: Path,
-        log_path: Path,
-        skipped: list[tuple[str, str]] | None = None,
-    ) -> None:
+    def fake_banner(*args: object, **kwargs: object) -> None:
         return None
 
     def fake_build(ref: HarnessRef, pointer: str, **kwargs: object) -> Launch:
@@ -48,19 +41,18 @@ def _patch_invoke(
         seen["cmd"] = ["fake", pointer]
         return Launch(cmd=["fake", pointer])
 
-    def fake_read(
-        cli_name: str, cwd: Path, since: float, session_name: str | None = None
-    ) -> Usage:
+    def fake_problem(model: str, effort: str | None) -> str | None:
+        return None
+
+    def fake_read(cwd: Path, since: float, session_name: str | None = None) -> Usage:
         return usage
 
     monkeypatch.setattr(registry, "ensure_harness_path", fake_ensure_path)
     monkeypatch.setattr(invoke_mod, "resolve_harness", fake_resolve)
-    monkeypatch.setattr(invoke_mod, "cmd_probe_problem", fake_probe)
     monkeypatch.setattr(invoke_mod, "banner", fake_banner)
     monkeypatch.setattr(invoke_mod, "build_launch", fake_build)
-    import glide.harness.usage_read as reader
-
-    monkeypatch.setattr(reader, "read_usage", fake_read)
+    monkeypatch.setattr(provider, "model_problem", fake_problem)
+    monkeypatch.setattr(provider, "read_usage", fake_read)
     return seen
 
 
