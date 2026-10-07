@@ -27,7 +27,8 @@ help: ## Show this help
 
 # ---------------------------------------------------------------- setup ----
 
-install: sync ## Install the package and the dev dependency group
+install: ## Install the glide CLI on this machine (uv tool install)
+	$(UV) tool install --force .
 
 sync: ## Sync the environment from uv.lock
 	$(UV) sync
