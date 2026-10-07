@@ -10,12 +10,7 @@ silently sends ``--model`` to the agent instead of the CLI.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
 class AgyProvider(HarnessProvider):
@@ -27,6 +22,11 @@ class AgyProvider(HarnessProvider):
     @property
     def auto_approves_permissions(self) -> bool:
         """agy launches with ``--dangerously-skip-permissions``."""
+        return True
+
+    @property
+    def lists_models(self) -> bool:
+        """agy prints its catalog for ``agy models``."""
         return True
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:

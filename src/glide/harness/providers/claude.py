@@ -12,12 +12,7 @@ stages mandate. The pointer is the positional prompt, so it comes last.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
 class ClaudeProvider(HarnessProvider):
@@ -29,6 +24,11 @@ class ClaudeProvider(HarnessProvider):
     @property
     def auto_approves_permissions(self) -> bool:
         """claude launches with ``--dangerously-skip-permissions``."""
+        return True
+
+    @property
+    def lists_models(self) -> bool:
+        """claude prints its catalog for ``claude models``."""
         return True
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:

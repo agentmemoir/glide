@@ -16,9 +16,9 @@ first.
 
 from __future__ import annotations
 
-from glide.harness.provider import Launch, LaunchRequest
+from glide.harness.provider import HarnessRef, Launch, LaunchRequest
 from glide.harness.providers import provider_for
-from glide.harness.registry import HarnessRef, parse_harness
+from glide.harness.registry import parse_harness
 
 # The default agent name an effort installs, when a stage supplies none.
 OPENCODE_AGENT = "glide_stage"

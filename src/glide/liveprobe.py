@@ -17,9 +17,12 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
+from glide.checkresult import check
 from glide.harness.launch import resolve_harness
 from glide.harness.providers import provider_for
-from glide.selftest import LIVE_PROBE_TIMEOUT_S, _check
+
+# The live probe waits for one word, so it gets a generous budget. It spends.
+LIVE_PROBE_TIMEOUT_S = 300
 
 # The word the probe asks for. Deliberately unlikely to appear by accident, so a
 # pass means the model really answered rather than echoing the instruction.
@@ -43,7 +46,7 @@ def probe(harness: str) -> dict[str, Any]:
     ref = resolve_harness(harness)
     command = provider_for(ref.cli).probe_command(ref)
     if command is None:
-        return _check(
+        return check(
             f"{harness} live probe", None, "no non-interactive probe for this CLI"
         )
     try:
@@ -55,9 +58,9 @@ def probe(harness: str) -> dict[str, Any]:
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as err:
-        return _check(f"{harness} live probe", False, f"{type(err).__name__}: {err}")
+        return check(f"{harness} live probe", False, f"{type(err).__name__}: {err}")
     ok = PROBE_WORD in result.stdout
-    return _check(f"{harness} live probe", ok, result.stdout.strip()[:120])
+    return check(f"{harness} live probe", ok, result.stdout.strip()[:120])
 
 
 def probe_all(harnesses: list[str]) -> list[dict[str, Any]]:

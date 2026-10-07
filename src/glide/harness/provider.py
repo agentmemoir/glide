@@ -16,6 +16,8 @@ exactly what its CLI supports and never has to fake the rest:
   reminder is safe to type.
 * ``read_usage`` — the CLI keeps a spend record the engine can read.
 * ``model_problem`` — the CLI can itself reject a bad ``(model, effort)`` pair.
+* ``model_check`` / ``lists_models`` — the CLI lists its models, so a declared
+  one can be validated for free.
 * ``resolve_provider`` / ``resolve_model`` — the CLI has its own alias table.
 * ``usage_file`` — the CLI writes its own usage report to a path.
 * ``session_name`` — the CLI labels a session the engine can look up by name.
@@ -24,14 +26,37 @@ exactly what its CLI supports and never has to fake the rest:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
+from glide.harness.catalog import listing_check
 from glide.harness.usage import Usage
 
-if TYPE_CHECKING:  # TODO(refactors): the ref type belongs in this contract layer.
-    from glide.harness.registry import HarnessRef
+
+@dataclass(frozen=True, slots=True)
+class HarnessRef:
+    """One parsed harness identifier.
+
+    This is the shape every provider speaks, so it lives with the provider
+    contract rather than above it in the registry.
+
+    Attributes:
+        cli: The CLI word, one the engine can drive.
+        provider: The provider segment, or ``None`` when absent.
+        model: The model slug as the CLI takes it.
+        effort: The reasoning-effort level, or ``None`` when absent.
+    """
+
+    cli: str
+    provider: str | None
+    model: str
+    effort: str | None
+
+    @property
+    def qualified(self) -> str:
+        """The model as the CLI names it: ``provider/model`` or bare ``model``."""
+        return f"{self.provider}/{self.model}" if self.provider else self.model
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,14 +88,11 @@ class Launch:
         env: Extra environment for this child, or ``None`` to inherit.
         autosubmit: Press Enter repeatedly until the stage starts, for TUIs that
             pre-fill their input box but do not send it.
-        usage_path: Where the CLI wrote (or will write) its usage report, for a
-            CLI that produces one. ``None`` for every other CLI.
     """
 
     cmd: list[str]
     env: dict[str, str] | None = None
     autosubmit: bool = False
-    usage_path: str | None = field(default=None, compare=False)
 
 
 class HarnessProvider(ABC):
@@ -103,6 +125,11 @@ class HarnessProvider(ABC):
         """Whether the CLI keeps a spend record the engine can read."""
         return False
 
+    @property
+    def lists_models(self) -> bool:
+        """Whether the CLI prints its catalog for a free ``model_check``."""
+        return False
+
     def read_usage(
         self, cwd: Path, since: float, session_name: str | None = None
     ) -> Usage:
@@ -112,6 +139,16 @@ class HarnessProvider(ABC):
     def model_problem(self, model: str, effort: str | None) -> str | None:
         """Return the CLI's own rejection of a model/effort pair, or ``None``."""
         return None
+
+    def model_check(self, ref: HarnessRef) -> tuple[bool | None, str]:
+        """Statically check one model, for free, or report it unanswerable.
+
+        Returns ``(ok, detail)``. ``(None, detail)`` means "cannot be answered
+        here", which the caller reports as skipped, never as a failure.
+        """
+        if not self.lists_models:
+            return None, "not statically verifiable; needs a live probe"
+        return listing_check(self.binary, ref.qualified)
 
     def resolve_provider(self, provider: str | None) -> str | None:
         """Expand a provider alias, or return it unchanged."""
@@ -142,6 +179,7 @@ class HarnessProvider(ABC):
 
 __all__ = [
     "HarnessProvider",
+    "HarnessRef",
     "Launch",
     "LaunchRequest",
 ]

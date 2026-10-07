@@ -12,12 +12,8 @@ auto-approved.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
 class HermesProvider(HarnessProvider):
@@ -42,7 +38,7 @@ class HermesProvider(HarnessProvider):
             cmd += ["-m", ref.model]
         if ref.effort:
             cmd += ["--reasoning", ref.effort]
-        return Launch(cmd=cmd, usage_path=request.usage_path)
+        return Launch(cmd=cmd)
 
     def probe_command(self, ref: HarnessRef) -> list[str] | None:
         """hermes's one-shot ``-z`` form, for a live probe."""

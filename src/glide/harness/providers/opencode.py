@@ -18,13 +18,9 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 from glide.harness.usage import Usage
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
 
 # The default agent name an effort installs when the stage supplies none.
 OPENCODE_AGENT = "glide_stage"
@@ -57,6 +53,11 @@ class OpenCodeProvider(HarnessProvider):
     @property
     def reads_usage(self) -> bool:
         """opencode keeps session records the engine can read."""
+        return True
+
+    @property
+    def lists_models(self) -> bool:
+        """opencode prints its catalog for ``opencode models``."""
         return True
 
     def resolve_provider(self, provider: str | None) -> str | None:

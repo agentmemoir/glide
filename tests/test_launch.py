@@ -17,15 +17,14 @@ import json
 import pytest
 
 from glide.errors import Fail
-from glide.harness.catalog import (
+from glide.harness.launch import TASK_POINTER, build_launch
+from glide.harness.provider import HarnessRef, Launch, LaunchRequest
+from glide.harness.providers import provider_for
+from glide.harness.providers.cmd import (
     CMD_LOCAL_ONLY_REFUSAL,
     CMD_PROBE_REJECTIONS,
     cmd_catalog_ids,
 )
-from glide.harness.launch import TASK_POINTER, build_launch
-from glide.harness.provider import Launch, LaunchRequest
-from glide.harness.providers import provider_for
-from glide.harness.registry import HarnessRef
 
 
 def launch_of(
@@ -254,7 +253,7 @@ class TestCommandCodeCatalog:
     def test_rows_are_read_and_lowercased(self) -> None:
         """The listing lowercases ids; the catalog spells some mixed-case.
 
-        Source: catalog.py, "the listing lowercases ids while the catalog itself
+        Source: providers/cmd.py, "the listing lowercases ids while the catalog itself
         spells some mixed-case; the CLI accepts either spelling, so matching is
         case-insensitive."
         """
@@ -278,7 +277,7 @@ class TestCommandCodeCatalog:
     def test_ids_containing_a_colon_are_dropped(self) -> None:
         """A colon-bearing id cannot be written as a harness id at all.
 
-        Source: catalog.py, "A catalog id containing a colon cannot be written as a
+        Source: providers/cmd.py, "A catalog id containing a colon cannot be written as a
         harness id and must not be used." Offering one would produce a step that
         can never validate, because the only colon a harness id may hold is the one
         separating the cli word from the model.

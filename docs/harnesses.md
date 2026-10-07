@@ -229,6 +229,5 @@ glide doctor --pipeline examples/pipeline.yaml
 
 Reports every harness id the pipeline needs, the executable it needs, and whether
 it is installed. `glide selftest` goes further: it checks the launch shape of every
-adapter, that every declared harness has a display name, and each model's catalog
-entry — all without spending inference. Add `--live` for one-word probes, which do
-spend.
+adapter and each model's catalog entry — all without spending inference. Add
+`--live` for one-word probes, which do spend.

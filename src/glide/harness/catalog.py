@@ -1,219 +1,54 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""Spend-free model validation for the ``cmd`` CLI.
+"""Static model checks against a CLI's own ``<binary> models`` listing.
 
-Command Code is the one adapter that can reject a bad ``(model, effort)`` pair
-on its own, before any inference. So the pair is checked twice, both times for
-free: statically against ``cmd --list-models``, and by a local-only probe that
-resolves the pair exactly as a real invocation would and is then refused at the
-transport. Nothing is sent, no session starts, and no tokens are spent.
+Some CLIs print the models they serve, so a declared model can be validated for
+free: no session, no inference. This is the *generic* form. A CLI whose catalog
+is a different command, or that can only be checked by a probe, overrides its
+provider's ``model_check`` instead — :mod:`glide.harness.providers.cmd` is the
+worked example.
 
-The probe **fails open on purpose.** If the CLI's output is unrecognisable — a
-reworded refusal, a timeout, a missing binary — the step proceeds, because the
-CLI's own pre-inference rejection is still the backstop. Failing closed here
-would mean a CLI wording change halts every run, and a validation layer that can
-out-veto the thing it validates is not a validation layer.
+The check fails open. A listing that is unavailable or unreadable is reported as
+*skipped*, never as a failure, because reporting an environment gap as red output
+is how a real failure gets missed.
 """
 
 from __future__ import annotations
 
-import os
-import re
 import subprocess
 
-from glide.harness.providers.cmd import CMD_BINARY
-
-# Model rows in `cmd --list-models`: an id column padded to the description.
-# Section headings ("Open Source") use a single space, so they do not match.
-CMD_ROW_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._:/+-]*)\s{2,}\S")
-
-# Ids containing a colon cannot be written as a harness id: the only colon a
-# harness id may contain is the one separating the cli word from the model. Such
-# an id is dropped rather than offered as an option that could never be used.
-# Checking for a *trailing* colon instead would miss `vendor/model:free`, which is
-# the shape the catalog actually prints.
-_UNUSABLE_ID_MARKER = ":"
-
-# The bullet the catalog prints in its header line.
-_HEADER_BULLET = "·"
-
-# A section heading that marks its rows as headless-only. A stage entry naming
-# one of these would be refused at launch, so it must not validate here.
-_HEADLESS_MARKER = "headless only"
-
-# Strings the CLI uses to refuse a pair it cannot honour. Matched
-# case-insensitively against combined stdout and stderr.
-CMD_PROBE_REJECTIONS = (
-    "unknown model",
-    "has no adjustable reasoning effort",
-    'unknown effort "',
-)
-
-# The phrase a *resolved* pair prints before the transport refuses it. Its
-# presence means the pair was accepted, which is the answer we wanted.
-CMD_LOCAL_ONLY_REFUSAL = "local-only mode"
-
-# Every probe is bounded. A hung CLI must not hold the run open.
-CMD_PROBE_TIMEOUT_S = 120
-
-# One probe result per pair: a remedy loop re-invokes the same step, and the
-# pair cannot change mid-run.
-_PROBE_CACHE: dict[tuple[str, str | None], str | None] = {}
+# Every listing is bounded so a hung CLI cannot hold the check open.
+LISTING_TIMEOUT_S = 120
 
 
-def _first_text_line(text: str, limit: int = 200) -> str:
-    """Return the first non-empty line of some CLI output, trimmed.
+def listing_check(
+    binary: str, model: str, timeout: float = LISTING_TIMEOUT_S
+) -> tuple[bool | None, str]:
+    """Check a model against a CLI's ``<binary> models`` catalog listing.
 
     Args:
-        text: Combined stdout and stderr.
-        limit: Maximum characters kept.
+        binary: The CLI executable whose ``models`` subcommand lists models.
+        model: The qualified model to look for.
+        timeout: Seconds to wait for the listing.
 
     Returns:
-        The line, or ``""`` when there is none.
-    """
-    for line in (text or "").splitlines():
-        if line.strip():
-            return line.strip()[:limit]
-    return ""
-
-
-def cmd_catalog_ids(text: str) -> set[str]:
-    """Parse model ids out of one ``cmd --list-models`` listing.
-
-    Rows are lowercased before comparison because the listing lowercases them
-    while the catalog itself spells some mixed-case; the CLI accepts either
-    spelling, so matching is case-insensitive.
-
-    Args:
-        text: The listing's stdout.
-
-    Returns:
-        The lowercased ids the catalog offers for interactive use.
-    """
-    ids: set[str] = set()
-    headless_only = False
-    for line in (text or "").splitlines():
-        if _HEADER_BULLET in line:
-            continue
-        match = CMD_ROW_RE.match(line)
-        if match:
-            model_id = match.group(1)
-            usable = _UNUSABLE_ID_MARKER not in model_id
-            if usable and not headless_only:
-                ids.add(model_id.lower())
-            continue
-        stripped = line.strip()
-        if stripped:
-            headless_only = _HEADLESS_MARKER in stripped.lower()
-    return ids
-
-
-def cmd_catalog_models() -> set[str] | None:
-    """Return the ids ``cmd --list-models`` advertises.
-
-    Returns:
-        The ids, or ``None`` when the catalog command is itself unavailable —
-        which callers report as *skipped*, never as a failure.
+        ``(ok, detail)``, with ``None`` when the catalog is unavailable.
     """
     try:
         result = subprocess.run(
-            [CMD_BINARY, "--list-models"],
+            [binary, "models"],
             capture_output=True,
             text=True,
-            timeout=CMD_PROBE_TIMEOUT_S,
+            timeout=timeout,
+            check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    except (OSError, subprocess.SubprocessError):
+        return None, f"{binary} model catalog unavailable"
     if result.returncode != 0:
-        return None
-    return cmd_catalog_ids(result.stdout)
+        return None, f"{binary} model catalog unavailable"
+    needle = model.rsplit("/", 1)[-1]
+    found = needle.lower() in result.stdout.lower()
+    return found, f"slug in {binary} models" if found else f"{needle} missing"
 
 
-def _cmd_probe(model: str, effort: str | None) -> str | None:
-    """Resolve one pair with a local-only probe and return any rejection.
-
-    Args:
-        model: The qualified model.
-        effort: The reasoning-effort level, or ``None``.
-
-    Returns:
-        The CLI's rejection line, or ``None`` when the pair resolved or the
-        probe was inconclusive.
-    """
-    probe = [CMD_BINARY, "-p", "--no-session", "-m", model]
-    if effort:
-        probe += ["--effort", effort]
-    probe.append("Reply with exactly: SELFTEST_OK")
-    env = dict(os.environ, CMD_LOCAL_ONLY="1")
-    try:
-        result = subprocess.run(
-            probe,
-            capture_output=True,
-            text=True,
-            timeout=CMD_PROBE_TIMEOUT_S,
-            env=env,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    out = f"{result.stdout}\n{result.stderr}"
-    low = out.lower()
-    if CMD_LOCAL_ONLY_REFUSAL in low:
-        return None
-    for marker in CMD_PROBE_REJECTIONS:
-        if marker in low:
-            return _first_text_line(out)
-    return None
-
-
-def cmd_probe_problem(model: str, effort: str | None) -> str | None:
-    """Return Command Code's own rejection of one ``(model, effort)`` pair.
-
-    Args:
-        model: The qualified model.
-        effort: The reasoning-effort level, or ``None``.
-
-    Returns:
-        The rejection line, or ``None`` when the pair resolves or the probe is
-        inconclusive. An inconclusive probe cannot let a bad pair through: the
-        CLI refuses an unknown model and an unsupported effort itself, before any
-        inference.
-    """
-    key = (model, effort)
-    if key not in _PROBE_CACHE:
-        _PROBE_CACHE[key] = _cmd_probe(model, effort)
-    return _PROBE_CACHE[key]
-
-
-def cmd_catalog_check(model: str, effort: str | None) -> tuple[bool | None, str]:
-    """Statically validate one Command Code model and effort, for free.
-
-    Args:
-        model: The qualified model.
-        effort: The reasoning-effort level, or ``None``.
-
-    Returns:
-        ``(ok, detail)``. ``True`` when the model is listed and the effort
-        resolves; ``False`` when the CLI rejects either; ``None`` when the
-        catalog command is unavailable, which is reported as skipped.
-    """
-    models = cmd_catalog_models()
-    if not models:
-        return None, "cmd model catalog unavailable"
-    problem = cmd_probe_problem(model, effort)
-    if problem:
-        return False, problem
-    if model.lower() not in models:
-        return False, f"{model} not in cmd --list-models"
-    return True, "slug in cmd --list-models" + (" + effort resolves" if effort else "")
-
-
-__all__ = [
-    "CMD_LOCAL_ONLY_REFUSAL",
-    "CMD_PROBE_REJECTIONS",
-    "CMD_PROBE_TIMEOUT_S",
-    "CMD_ROW_RE",
-    "cmd_catalog_check",
-    "cmd_catalog_ids",
-    "cmd_catalog_models",
-    "cmd_probe_problem",
-]
+__all__ = ["LISTING_TIMEOUT_S", "listing_check"]

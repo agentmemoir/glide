@@ -9,12 +9,7 @@ not treated as auto-approved and the idle reminder is never typed into it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
 class CursorProvider(HarnessProvider):

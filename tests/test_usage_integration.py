@@ -18,9 +18,8 @@ from pathlib import Path
 import pytest
 
 from glide.harness.launch import build_launch
-from glide.harness.provider import LaunchRequest
+from glide.harness.provider import HarnessRef, LaunchRequest
 from glide.harness.providers import provider_for
-from glide.harness.registry import HarnessRef
 from glide.harness.usage import Usage, calls_from_export
 from glide.harness.usage_cmd import cmd_project_slug
 from glide.harness.usage_read import opencode_sessions, read_opencode

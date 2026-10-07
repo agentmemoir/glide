@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the harness CLI adapters.
 
-Source: ``glide/harness/registry.py``, ``aliases.py``, ``launch.py``, and
-``catalog.py``. These are the tests that cannot live in a hermetic suite as
+Source: ``glide/harness/registry.py``, the ``providers/`` package, and
+``launch.py``. These are the tests that cannot live in a hermetic suite as
 *runtime* behaviour, because they are the seam to the real CLIs — so they are
 pinned here as pure functions, with no CLI installed and nothing spawned.
 """
@@ -16,12 +16,11 @@ import pytest
 
 from glide.errors import Fail
 from glide.harness.launch import resolve_harness
-from glide.harness.providers import provider_for
+from glide.harness.provider import HarnessRef
+from glide.harness.providers import PROVIDERS, provider_for
 from glide.harness.registry import (
     EFFORTS,
-    HARNESS_BINARIES,
     KNOWN_CLIS,
-    HarnessRef,
     binary_for,
     is_harness_available,
     parse_harness,
@@ -95,13 +94,15 @@ class TestParsing:
         for effort in EFFORTS:
             assert parse_harness(f"opencode:go/m@{effort}").effort == effort
 
-    def test_known_clis_match_the_adapter_table(self) -> None:
-        """Every CLI the registry accepts must have a binary mapping.
+    def test_every_known_cli_has_a_provider_binary(self) -> None:
+        """The binary mapping comes from each provider, so the two cannot drift.
 
-        A CLI with no binary mapping would fall through to its own name, which is
-        right for some and silently wrong for the rest.
+        A CLI with no provider would fall through to its own name, which is right
+        for some and silently wrong for the rest.
         """
-        assert set(HARNESS_BINARIES) == KNOWN_CLIS
+        assert {provider.cli for provider in PROVIDERS} == KNOWN_CLIS
+        for provider in PROVIDERS:
+            assert binary_for(provider.cli) == provider.binary
 
 
 class TestBinaryMapping:

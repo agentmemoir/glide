@@ -14,12 +14,12 @@ import os
 import re
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from glide.errors import Fail
-from glide.harness.providers import PROVIDERS
+from glide.harness.provider import HarnessRef
+from glide.harness.providers import PROVIDERS, provider_for
 
 # Reasoning-effort levels every adapter accepts. A present but unknown level is
 # a config error rather than a silent pass-through, because an unrecognised
@@ -33,10 +33,6 @@ EFFORTS = frozenset(
 # time, not a launch failure after the run has started.
 KNOWN_CLIS = frozenset(provider.cli for provider in PROVIDERS)
 
-# The executable each cli word actually invokes. `cursor` is driven through the
-# `agent` binary; the rest use their own name.
-HARNESS_BINARIES: dict[str, str] = {p.cli: p.binary for p in PROVIDERS}
-
 # The shape a harness id must have, before the ':' split.
 HARNESS_RE = re.compile(r"[a-z0-9_-]+:[^\s:]+")
 
@@ -49,28 +45,6 @@ class Lookup(Protocol):
     """The ``shutil.which`` shape, injectable so tests need no real PATH."""
 
     def __call__(self, name: str) -> str | None: ...
-
-
-@dataclass(frozen=True, slots=True)
-class HarnessRef:
-    """One parsed harness identifier.
-
-    Attributes:
-        cli: The CLI word, always a member of :data:`KNOWN_CLIS`.
-        provider: The provider segment, or ``None`` when absent.
-        model: The model slug as the CLI takes it.
-        effort: The reasoning-effort level, or ``None`` when absent.
-    """
-
-    cli: str
-    provider: str | None
-    model: str
-    effort: str | None
-
-    @property
-    def qualified(self) -> str:
-        """The model as the CLI names it: ``provider/model`` or bare ``model``."""
-        return f"{self.provider}/{self.model}" if self.provider else self.model
 
 
 def parse_harness(text: str) -> HarnessRef:
@@ -108,11 +82,17 @@ def parse_harness(text: str) -> HarnessRef:
         provider, model = None, rest
     if not cli or not model:
         raise Fail(f"bad harness ref {text!r}: want {want}")
+    if cli not in KNOWN_CLIS:
+        raise Fail(f"unknown harness cli {cli!r} in {text!r}")
     return HarnessRef(cli=cli, provider=provider, model=model, effort=effort)
 
 
 def binary_for(harness: str) -> str:
     """Return the executable a harness id invokes.
+
+    The mapping comes from the harness's provider, so it cannot drift from the
+    provider's own ``binary``. A cli word with no provider falls back to itself,
+    which keeps this total for every caller.
 
     Args:
         harness: A harness id, or just its cli word.
@@ -120,7 +100,11 @@ def binary_for(harness: str) -> str:
     Returns:
         The executable name to look for on PATH.
     """
-    return HARNESS_BINARIES.get(harness.partition(":")[0], harness.partition(":")[0])
+    cli = harness.partition(":")[0]
+    try:
+        return provider_for(cli).binary
+    except Fail:
+        return cli
 
 
 def is_harness_available(harness: str, lookup: Callable[[str], str | None]) -> bool:
@@ -201,10 +185,8 @@ def default_lookup(name: str) -> str | None:
 
 __all__ = [
     "EFFORTS",
-    "HARNESS_BINARIES",
     "HARNESS_RE",
     "KNOWN_CLIS",
-    "HarnessRef",
     "Lookup",
     "binary_for",
     "default_lookup",

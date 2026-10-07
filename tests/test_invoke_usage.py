@@ -11,8 +11,7 @@ from typing import Any
 import pytest
 
 from glide.errors import Fail
-from glide.harness.provider import Launch
-from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessRef, Launch
 from glide.harness.usage import CallUsage, Usage
 
 

@@ -1,11 +1,11 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""``glide selftest``: static harness checks against a pipeline's stages.
+"""``glide selftest``: check a pipeline's harnesses against the live machine.
 
-These are the checks that need the *live machine*, so they cannot be hermetic and
-do not belong in the test suite. Everything that can be tested without a real CLI
-is in ``tests/`` instead; this command is the part that has to ask the actual
-environment.
+The checks here need the *live machine* — PATH, an installed CLI, its catalog —
+so they cannot be hermetic and do not belong in the test suite. The hermetic
+launch-shape check lives in :mod:`glide.staticcheck`; ``run_selftest`` includes it
+so the operator sees a single report.
 
 A check that cannot be answered is reported as **skipped** (``ok: null``), never as
 a failure. A model-catalog command that is not installed, or a network provider
@@ -17,37 +17,16 @@ train the operator to ignore red output, which is how a real failure gets missed
 
 from __future__ import annotations
 
-import json
 import shutil
-import subprocess
 from typing import Any
 
 from glide import cliparse
-from glide.harness.catalog import cmd_catalog_check
-from glide.harness.providers.cmd import CMD_BINARY
+from glide.checkresult import check
+from glide.harness.providers import provider_for
 from glide.harness.registry import binary_for
 from glide.pipeline import Pipeline
 from glide.run import Run
-
-# A catalog probe is bounded so a hung CLI cannot hold the check open.
-CATALOG_TIMEOUT_S = 120
-
-# The live probe waits for one word, so it gets a generous budget. It spends.
-LIVE_PROBE_TIMEOUT_S = 300
-
-
-def _check(name: str, ok: bool | None, detail: str = "") -> dict[str, Any]:
-    """Build one check result.
-
-    Args:
-        name: What was checked.
-        ok: ``True``, ``False``, or ``None`` for "could not be answered here".
-        detail: Human-readable evidence.
-
-    Returns:
-        The result.
-    """
-    return {"check": name, "ok": None if ok is None else bool(ok), "detail": detail}
+from glide.staticcheck import check_launch_shapes
 
 
 def check_binaries(run: Run) -> list[dict[str, Any]]:
@@ -68,7 +47,7 @@ def check_binaries(run: Run) -> list[dict[str, Any]]:
             seen.add(harness)
             found = shutil.which(binary_for(harness))
             results.append(
-                _check(f"{harness} binary", found is not None, found or "not on PATH")
+                check(f"{harness} binary", found is not None, found or "not on PATH")
             )
     return results
 
@@ -109,155 +88,9 @@ def _model_check(harness: str) -> dict[str, Any]:
 
     ref = resolve_harness(harness)
     if not shutil.which(binary_for(harness)):
-        return _check(f"{harness} model listed", None, "binary not on PATH")
-    if ref.cli == "cmd":
-        ok, detail = cmd_catalog_check(ref.qualified, ref.effort)
-        return _check(f"{harness} model listed", ok, detail)
-    if ref.cli in ("cursor", "hermes"):
-        return _check(
-            f"{harness} model listed",
-            None,
-            "not statically verifiable; needs a live probe",
-        )
-    ok, detail = _catalog_listing(ref.cli, ref.qualified)
-    return _check(f"{harness} model listed", ok, detail)
-
-
-def _catalog_listing(cli: str, model: str) -> tuple[bool | None, str]:
-    """Check a model against a CLI's catalog listing.
-
-    Args:
-        cli: The CLI word.
-        model: The qualified model to look for.
-
-    Returns:
-        ``(ok, detail)``, with ``None`` when the catalog is unavailable.
-    """
-    listing = [CMD_BINARY, "--list-models"] if cli == "cmd" else [cli, "models"]
-    try:
-        result = subprocess.run(
-            listing,
-            capture_output=True,
-            text=True,
-            timeout=CATALOG_TIMEOUT_S,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None, f"{cli} model catalog unavailable"
-    if result.returncode != 0:
-        return None, f"{cli} model catalog unavailable"
-    needle = model.rsplit("/", 1)[-1]
-    found = needle.lower() in result.stdout.lower()
-    return found, f"slug in {cli} models" if found else f"{needle} missing"
-
-
-def check_launch_shapes() -> list[dict[str, Any]]:
-    """Check the launch command shape for every adapter.
-
-    A wrong shape is a silent failure: the CLI starts, does something else, and
-    never writes a run log, so the step hangs instead of erroring.
-
-    Returns:
-        One result per adapter.
-    """
-    results: list[dict[str, Any]] = []
-    from glide.harness.provider import LaunchRequest
-    from glide.harness.providers import provider_for
-    from glide.harness.registry import HarnessRef
-
-    launch = provider_for("opencode").launch(
-        HarnessRef("opencode", "provider", "some-model", "high"),
-        LaunchRequest(pointer="PTR", stage_name="stage_agent"),
-    )
-    env = launch.env or {}
-    config = json.loads(str(env["OPENCODE_CONFIG_CONTENT"]))
-    results.append(
-        _check(
-            "opencode launch carries model and effort as config",
-            launch.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
-            and config["model"] == "provider/some-model"
-            and config["default_agent"] == "stage_agent"
-            and config["agents"]["stage_agent"]
-            == {"mode": "primary", "model": "provider/some-model#high"},
-            "no --model flag exists on the root TUI, so config is the only channel",
-        )
-    )
-    bare = provider_for("opencode").launch(
-        HarnessRef("opencode", None, "auto", "high"),
-        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
-    )
-    bare_env = bare.env or {}
-    results.append(
-        _check(
-            "opencode launch with model=auto injects no config",
-            bare.cmd == ["opencode", "--standalone", "--auto", "--prompt", "PTR"]
-            and "OPENCODE_CONFIG_CONTENT" not in bare_env,
-            "the CLI's own default applies",
-        )
-    )
-    agy = provider_for("agy").launch(
-        HarnessRef("agy", None, "m", "high"),
-        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
-    )
-    results.append(
-        _check(
-            "agy prompt flag is last so it cannot swallow --effort",
-            agy.cmd
-            == [
-                "agy",
-                "--dangerously-skip-permissions",
-                "--model",
-                "m",
-                "--effort",
-                "high",
-                "-i",
-                "PTR",
-            ],
-            "-i takes a value; anything after it becomes prompt text",
-        )
-    )
-    cmdv = provider_for("cmd").launch(
-        HarnessRef("cmd", None, "m", None),
-        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
-    )
-    results.append(
-        _check(
-            "Command Code launches interactive with permissions auto-approved",
-            cmdv.cmd
-            == [CMD_BINARY, "--trust", "--yolo", "--skip-onboarding", "-m", "m", "PTR"],
-            "no -p: a headless run would exit before writing its signal",
-        )
-    )
-    return results
-
-
-def check_harness_tokens(run: Run) -> list[dict[str, Any]]:
-    """Check that every declared harness id has a display name.
-
-    An unmapped id would put a raw model slug in front of a human in every rendered
-    prompt, so this is a formatting contract worth failing on.
-
-    Args:
-        run: The run whose stages declare the harnesses.
-
-    Returns:
-        One result.
-    """
-    unmapped = sorted(
-        {
-            harness
-            for stage in run.stages.values()
-            for harness in stage.harnesses
-            if harness not in stage.harness_names
-        }
-    )
-    return [
-        _check(
-            "every declared harness has a display name",
-            not unmapped,
-            "all mapped" if not unmapped else f"unmapped: {unmapped}",
-        )
-    ]
+        return check(f"{harness} model listed", None, "binary not on PATH")
+    ok, detail = provider_for(ref.cli).model_check(ref)
+    return check(f"{harness} model listed", ok, detail)
 
 
 def doctor(pipe: Pipeline) -> dict[str, Any]:
@@ -303,7 +136,6 @@ def run_selftest(run: Run, live: bool = False) -> int:
     """
     checks: list[dict[str, Any]] = []
     checks += check_launch_shapes()
-    checks += check_harness_tokens(run)
     checks += check_binaries(run)
     checks += check_models(run)
     if live:
@@ -324,11 +156,7 @@ def run_selftest(run: Run, live: bool = False) -> int:
 
 
 __all__ = [
-    "CATALOG_TIMEOUT_S",
-    "LIVE_PROBE_TIMEOUT_S",
     "check_binaries",
-    "check_harness_tokens",
-    "check_launch_shapes",
     "check_models",
     "doctor",
     "run_selftest",

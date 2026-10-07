@@ -11,12 +11,7 @@ reasoning effort. The pointer is the positional prompt, so it comes last.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from glide.harness.provider import HarnessProvider, Launch, LaunchRequest
-
-if TYPE_CHECKING:
-    from glide.harness.registry import HarnessRef
+from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
 class ClineProvider(HarnessProvider):
@@ -28,6 +23,11 @@ class ClineProvider(HarnessProvider):
     @property
     def auto_approves_permissions(self) -> bool:
         """cline launches with ``--auto-approve true``."""
+        return True
+
+    @property
+    def lists_models(self) -> bool:
+        """cline prints its catalog for ``cline models``."""
         return True
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:
