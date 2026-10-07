@@ -165,6 +165,28 @@ def check_launch_shapes() -> list[dict[str, Any]]:
             "no -p: a headless run would exit before writing its signal",
         )
     )
+    codex = provider_for("codex").launch(
+        HarnessRef("codex", "openai", "gpt-5.6", "high"),
+        LaunchRequest(pointer="PTR", stage_name="glide_stage"),
+    )
+    results.append(
+        check(
+            "codex launches the TUI with the pointer last and config overrides",
+            codex.cmd
+            == [
+                "codex",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "-c",
+                "model_provider=openai",
+                "-m",
+                "gpt-5.6",
+                "-c",
+                "model_reasoning_effort=high",
+                "PTR",
+            ],
+            "no exec: a headless run would exit before writing its signal",
+        )
+    )
     return results
 
 

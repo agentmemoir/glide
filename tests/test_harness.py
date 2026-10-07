@@ -118,6 +118,7 @@ class TestBinaryMapping:
             ("cmd:model", "cmd"),
             ("claude:model", "claude"),
             ("cline:model", "cline"),
+            ("codex:model", "codex"),
         ],
     )
     def test_mapping(self, harness: str, expected: str) -> None:

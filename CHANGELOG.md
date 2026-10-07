@@ -12,7 +12,7 @@ been released yet.
 - Layout-agnostic pipeline and stage formats, with strict, fail-closed
   validation.
 - Harness CLI adapters — `opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`,
-  `cline` — with model/effort ids and cross-run rotation.
+  `cline`, `codex` — with model/effort ids and cross-run rotation.
 - Lifecycle hooks (`pre_run`, `pre_step`, `post_step`, `post_run`, `on_blocked`,
   `on_interrupt`) as the engine's only host seam.
 - A ledger with attempt authority, a crash journal, and resumable runs.

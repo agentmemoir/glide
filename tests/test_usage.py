@@ -207,6 +207,7 @@ class TestReadUsageDispatch:
         """Not every CLI reports usage, and that is not an error."""
         assert provider_for("agy").read_usage(Path("/tmp"), 0).calls == ()
         assert provider_for("cursor").read_usage(Path("/tmp"), 0).calls == ()
+        assert provider_for("codex").read_usage(Path("/tmp"), 0).calls == ()
 
     def test_cmd_reads_a_real_transcript(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

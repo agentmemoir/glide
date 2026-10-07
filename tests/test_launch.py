@@ -208,6 +208,50 @@ class TestLaunchShapes:
         cmd = launch_of("cline", "m").cmd
         assert "-P" not in cmd and "-m" in cmd
 
+    def test_codex_launches_interactive_with_config_overrides(self) -> None:
+        """Never ``exec``: a headless run would exit before writing its signal.
+
+        The TUI has no effort flag and no provider flag, so the provider and the
+        effort ride as ``-c`` overrides; the pointer is the positional prompt, so
+        it comes last.
+        """
+        cmd = launch_of("codex", "openai/gpt-5.6", "high").cmd
+        assert cmd == [
+            "codex",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-c",
+            "model_provider=openai",
+            "-m",
+            "gpt-5.6",
+            "-c",
+            "model_reasoning_effort=high",
+            "PTR",
+        ]
+        assert "exec" not in cmd
+
+    def test_codex_model_auto_bare_id_omits_model_and_provider(self) -> None:
+        """``auto`` means the CLI's own default applies; no provider, no effort."""
+        assert launch_of("codex", "auto").cmd == [
+            "codex",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "PTR",
+        ]
+
+    def test_codex_probe_is_headless_exec(self) -> None:
+        """The live probe uses ``exec``; the TUI would wait for a keystroke."""
+        ref = HarnessRef("codex", "openai", "gpt-5.6", "high")
+        assert provider_for("codex").probe_command(ref) == [
+            "codex",
+            "exec",
+            "--skip-git-repo-check",
+            "-c",
+            "model_provider=openai",
+            "-m",
+            "gpt-5.6",
+            "-c",
+            "model_reasoning_effort=high",
+        ]
+
     def test_dispatch_rejects_an_unknown_cli(self) -> None:
         """Validation catches this first; the check keeps a direct caller honest."""
         with pytest.raises(Fail, match="unknown harness cli"):
@@ -222,7 +266,9 @@ class TestLaunchShapes:
         """
         assert not provider_for(cli).auto_approves_permissions
 
-    @pytest.mark.parametrize("cli", ["opencode", "agy", "cmd", "claude", "cline"])
+    @pytest.mark.parametrize(
+        "cli", ["opencode", "agy", "cmd", "claude", "cline", "codex"]
+    )
     def test_auto_approved_clis_are_reminder_eligible(self, cli: str) -> None:
         """The reminder is only safe where permissions are already approved."""
         assert provider_for(cli).auto_approves_permissions

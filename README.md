@@ -66,6 +66,7 @@ effort: `<cli>:<provider>/<model>[@<effort>]`.
 | `cmd` | `cmd` | Command Code; native catalog only. |
 | `claude` | `claude` | Interactive by default. |
 | `cline` | `cline` | Interactive TUI via `-i`. |
+| `codex` | `codex` | Interactive TUI; model and effort injected as config. |
 
 ## Documentation
 

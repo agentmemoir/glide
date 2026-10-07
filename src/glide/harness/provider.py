@@ -3,7 +3,7 @@
 """The contract every coding-CLI provider implements.
 
 A *provider* is one coding-agent CLI the engine can drive: opencode, agy,
-cursor, hermes, cmd, claude, cline. Today the engine branches on the CLI word in
+cursor, hermes, cmd, claude, cline, codex. Today the engine branches on the CLI word in
 roughly eight modules, so a new CLI means an edit in each of them. This module
 replaces that with one contract: the core asks a provider for what it needs, and
 a new CLI is one new provider.

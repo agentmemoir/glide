@@ -15,6 +15,7 @@ from glide.harness.providers.agy import AgyProvider
 from glide.harness.providers.claude import ClaudeProvider
 from glide.harness.providers.cline import ClineProvider
 from glide.harness.providers.cmd import CmdProvider
+from glide.harness.providers.codex import CodexProvider
 from glide.harness.providers.cursor import CursorProvider
 from glide.harness.providers.hermes import HermesProvider
 from glide.harness.providers.opencode import OpenCodeProvider
@@ -25,6 +26,7 @@ PROVIDERS: tuple[HarnessProvider, ...] = (
     ClaudeProvider(),
     ClineProvider(),
     CmdProvider(),
+    CodexProvider(),
     CursorProvider(),
     HermesProvider(),
     OpenCodeProvider(),

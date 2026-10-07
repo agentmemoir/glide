@@ -27,6 +27,7 @@ cmd:deepseek/deepseek-v4-flash@max
 | `cmd` | `cmd` | Command Code; native catalog only. |
 | `claude` | `claude` | Interactive by default; `-p/--print` is headless and never used. |
 | `cline` | `cline` | Interactive TUI via `-i`; headless act-mode is never used. |
+| `codex` | `codex` | Interactive TUI; model and effort injected as config; `exec` is never used. |
 
 A present but unknown `@effort` is a config error. Known efforts are `none`,
 `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised
@@ -91,9 +92,9 @@ assembled.
 ### Token usage
 
 The engine records what each step cost for `opencode` and `cmd`, the two CLIs
-that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, and
-`cline` are recorded as unsupported rather than as zero, so a missing number is
-never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event;
+that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, `cline`,
+and `codex` are recorded as unsupported rather than as zero, so a missing number
+is never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event;
 an unsupported usage record never clears it.
 
 Usage is read after a step finishes, including a failed or interrupted attempt,
@@ -154,6 +155,21 @@ The default is a one-shot act-mode run that exits when the turn goes idle, so
 `--auto-approve true` auto-approves every tool; `-P` selects the provider, `-m`
 the model, and `--thinking` the reasoning effort. The pointer is the positional
 prompt, so it comes last.
+
+### `codex`
+
+Running `codex` with no subcommand launches the interactive TUI; its headless
+form is `codex exec` and is deliberately never used, because it would exit as
+soon as the turn goes idle and drop the stage's signal.
+`--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`) auto-approves every
+permission and disables the sandbox.
+
+The TUI has no reasoning-effort flag and no separate provider flag, so the
+provider and the effort ride as `-c` config overrides: `provider/model` becomes
+`-c model_provider=<provider> -m <model>`, and an effort adds
+`-c model_reasoning_effort=<effort>`. A `-c` value that does not parse as TOML is
+taken as a bare string, so neither override needs quoting. The pointer is the
+positional prompt, so it comes last.
 
 ## Aliases
 
