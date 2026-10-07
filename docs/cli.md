@@ -1,9 +1,9 @@
-# The `glide` command line
+# The `glide` Command Line
 
 One codebase, two ways in: the installed `glide` console script and
 `python -m glide` call the same entry point. There is no second code path.
 
-## The output contract
+## The Output Contract
 
 Only stdout is machine-readable.
 
@@ -37,7 +37,7 @@ A check that cannot be answered in the current environment is reported as
 **skipped**, never as a failure: a missing model catalog is an environment gap,
 and reporting it as a failure would train you to ignore red output.
 
-## Pipeline flags
+## Pipeline Flags
 
 Shared by `run`, `selftest`, and `doctor`.
 
@@ -61,10 +61,10 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--repin-reason TEXT` | Why the commit moved. Required with `--repin-head`. |
 | `--hooks-override PATH` | Host-local hook override file to read instead of the default. |
 
-The ledger flags — `--audit-ledger`, `--migrate-ledger`, `--repin-head` — are
+The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are
 covered in `ledger.md`. Hooks are covered in `hooks.md`.
 
-### `--customize-harness` applies only to a run that starts harnesses
+### `--customize-harness` Applies Only to a Run That Starts Harnesses
 
 Combining it with a flag that never starts one is a usage error, not a silent
 no-op: silently ignoring the flag would leave the operator believing they had
@@ -72,8 +72,8 @@ chosen a model. That covers `--fuzz`, `--autoexit`, `--nudgecheck`, `--selftest`
 `--doctor`, `--audit-ledger`, `--migrate-ledger`, `--repin-head`, `--mark-done`,
 `--reset-rotation`, and `--check-workers`.
 
-## See also
+## See Also
 
-- `running.md` — invocations, exit codes in context, resuming, and checks.
-- `ledger.md` — the completion record, attempt authority, and recovery.
-- `hooks.md` — lifecycle hooks and `--hooks-override`.
+- `running.md`: invocations, exit codes in context, resuming, and checks.
+- `ledger.md`: the completion record, attempt authority, and recovery.
+- `hooks.md`: lifecycle hooks and `--hooks-override`.

@@ -1,4 +1,4 @@
-# The pipeline format
+# The Pipeline Format
 
 A pipeline file is the whole workflow: where the run's state lives, what the run
 needs to know, where it starts, how it can end, and what each step does.
@@ -21,7 +21,7 @@ steps:
     when: {DRAFT_DONE: review}
 ```
 
-## The one rule that makes the engine layout-agnostic
+## The One Rule That Makes the Engine Layout-Agnostic
 
 **A step's `stage` path resolves relative to the pipeline file's own directory.**
 
@@ -35,7 +35,7 @@ A pipeline and its stages may live anywhere relative to each other, and no engin
 code, check, or test may hardcode a directory name. A check takes the path it
 needs as input and derives the rest from the pipeline.
 
-## Top-level keys
+## Top-Level Keys
 
 | key | required | meaning |
 |---|---|---|
@@ -51,7 +51,7 @@ needs as input and derives the rest from the pipeline.
 | `ends` | yes | Terminal state names. Must not collide with a step id. |
 | `steps` | yes | Step id to step definition. |
 
-`state_dir` and `run_dir` both resolve against the repository root — the working
+`state_dir` and `run_dir` both resolve against the repository root—the working
 directory the run executes against. A bare relative path in either is not relative
 to the process's current directory, because that would make two runs from
 different places silently share one rotation file.
@@ -93,7 +93,7 @@ one of `when` (routing) or `end` (termination).
 | `max_rounds` | Positive int. Caps a loop before it exhausts. |
 | `on_exhausted` | Where to end when `max_rounds` is reached. |
 
-### The artifact gate
+### The Artifact Gate
 
 `require_file` is verified after the step's signal and before any routing
 decision, *including for an end step*. A declared artifact that is missing fails
@@ -101,19 +101,19 @@ the step: the step claimed it would produce a file and did not.
 
 A findings-style report counts as empty only when both `findings` and
 `addressed_issues` are empty. Any other artifact uses the plain non-empty rule.
-With `skip_when_empty`, an empty artifact routes to the skip target instead —
-"nothing to do" is a real answer, and refusing it would turn a clean review into a
+With `skip_when_empty`, an empty artifact routes to the skip target instead—
+“nothing to do” is a real answer, and refusing it would turn a clean review into a
 failed step.
 
 ### Loops
 
 `max_rounds` caps the step's own visits. Routing into an already-visited step
 counts the *current* step's visits, not the target's, because counting the
-target's would let a loop alternating between two steps run forever — neither
+target's would let a loop alternating between two steps run forever—neither
 ever accumulates visits on its own. A cap reached with no `on_exhausted` is a
 config error: routing onward anyway would silently ignore the cap.
 
-## Binding sources
+## Binding Sources
 
 A binding's value is one of five things:
 
@@ -129,7 +129,7 @@ Format strings are evaluated against every declared input plus these builtins:
 `run_id`, `run_dir`, `agent`, `round`, `rounds`.
 
 `{task: step}` is the interesting one. A completed step is read from the snapshot
-the ledger names — the exact prompt the successful agent saw — and never by
+the ledger names—the exact prompt the successful agent saw—and never by
 re-rendering the current stage template. Re-rendering would inject a stage file
 edited since, and a model name from the current rotation slot rather than the one
 that did the work. Every such read is fail-closed: a missing, malformed, tampered,
@@ -163,7 +163,7 @@ agent as literal text and costs a whole step before anyone notices:
 Every message names the step and the key, so the fix is obvious from the error
 alone.
 
-## The run directory
+## The Run Directory
 
 `run_dir` holds everything one execution produced:
 
@@ -183,5 +183,5 @@ decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure,
 or a blocked ending, because those are the cases where the operator needs to come
 back.
 
-The run log is the record. The console capture beside it — `<step>-task-r<N>.tui.log`
-— is a second signal channel and is excluded from every search for "the" run log.
+The run log is the record. The console capture beside it—`<step>-task-r<N>.tui.log`
+—is a second signal channel and is excluded from every search for “the” run log.

@@ -15,7 +15,7 @@ uv run pytest    # the test suite
 Everything runs through `uv run`; there is no virtualenv to activate. Never
 hand-edit `uv.lock`.
 
-## The local gate
+## The Local Gate
 
 Run the full gate before opening a pull request:
 
@@ -35,7 +35,7 @@ make verify      # check, plus the leak scan
 | `make lines` | the 350-line per-file limit |
 | `uv run pytest` | the tests |
 
-## Rules that matter here
+## Rules That Matter Here
 
 - **One formatter: `ruff format`, 88 columns.** Never hand-format.
 - **No Python file may exceed 350 lines**, comments and blank lines included.
@@ -54,8 +54,8 @@ The suite is `tests/`, hermetic by default: `--dry-run`, `--check-workers`, and
 the tests create nothing outside a temporary directory. Add a test with any
 behavior change.
 
-## Commits and leaks
+## Commits and Leaks
 
 This is a public repository. Before you push, confirm your change carries nothing
-private — no host paths, no host-specific identifiers, no secrets. Pushing is a
+private—no host paths, no host-specific identifiers, no secrets. Pushing is a
 separate, explicit step.

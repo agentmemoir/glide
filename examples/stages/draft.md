@@ -36,14 +36,14 @@ The task description is the authority on scope. These rules govern how you work.
 - Never invent requirements the task does not state. A gap you noticed is
   reported as a gap, not silently implemented.
 
-## Ephemeral workers
+## Ephemeral Workers
 
 You may spawn short-lived workers to keep your own context small. To do so,
 read `workers/reviewer.md` and fill its slots. Every rule in this file binds any
 worker you spawn, and you enforce each one yourself before integrating its
 result. Never spawn a worker that spawns another worker.
 
-## Run log
+## Run Log
 
 Append timestamped entries to `{{LOG_PATH}}` as you work: start and finish, each
 worker you spawn with its scope and outcome, each command with a one-line

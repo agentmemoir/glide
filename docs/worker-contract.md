@@ -1,10 +1,10 @@
-# The worker contract
+# The Worker Contract
 
 A stage file is an orchestrator. The execution detail for a spawned worker lives
 in a worker file that **the engine never loads**. Nothing validates that contract
 at run time, which is why a static check exists.
 
-## Declared, not discovered
+## Declared, Not Discovered
 
 A stage declares its workers in its frontmatter:
 
@@ -13,14 +13,14 @@ workers:
   - ../workers/reviewer.md
 ```
 
-Each path resolves **relative to the stage file's own directory** — the same rule
+Each path resolves **relative to the stage file's own directory**—the same rule
 the engine uses for stage paths. Nothing in the engine or the check knows or
 assumes a directory name, and no worker is found by grepping a tree for a filename
 pattern. A pattern-based search would silently stop finding workers the moment
 someone renamed a directory, and the failure would be a missing worker that nobody
 notices until a stage tries to spawn it.
 
-## The two required headings
+## The Two Required Headings
 
 Every worker file must declare both, in this order:
 
@@ -41,7 +41,7 @@ the file, so a worker that reports back before saying what it owns is malformed.
 
 Both headings were added because a missing one had already cost a run.
 
-## What a worker must not do
+## What a Worker Must Not Do
 
 - **Never signal.** Only the stage writes a completion signal. A worker that
   signals ends the whole run.
@@ -52,13 +52,13 @@ Both headings were added because a missing one had already cost a run.
 - **Never run a command without a finite timeout.**
 
 These are real rules, and they are not mechanically checkable. A substring search
-for them fires on the very sentence that forbids them — the check cannot tell a
+for them fires on the very sentence that forbids them—the check cannot tell a
 prohibition from an instruction, so it would fail every correctly written worker.
 A negative textual assertion is only sound when the forbidden wording and the
 prohibiting wording cannot collide, and here they are the same words. So the check
 verifies the headings and their order, and leaves the rest to review.
 
-## Running the check
+## Running the Check
 
 ```sh
 glide check-workers --pipeline examples/pipeline.yaml

@@ -1,4 +1,4 @@
-# Running a pipeline
+# Running a Pipeline
 
 Two ways in, one code path:
 
@@ -10,7 +10,7 @@ python -m glide run --pipeline path/to/pipeline.yaml --input key=value
 The installed `glide` console script and `python -m glide` are the same entry
 point. There is no second implementation.
 
-## Output and exit codes
+## Output and Exit Codes
 
 **stdout is always machine-readable JSON. Operator-facing prose goes to stderr.**
 
@@ -30,7 +30,7 @@ Every code writes a JSON payload on stdout. A config error reports
 reports `{"state": "aborted", "reason": ...}` instead, because nothing ran and
 nothing was claimed. A hook failure adds `hook_point` and `hook_exit`.
 
-## Common invocations
+## Common Invocations
 
 ```sh
 # Validate the pipeline and print every prompt. Invokes nothing, saves nothing.
@@ -59,14 +59,14 @@ without being told to resume continues automatically, because that state existin
 means a previous attempt was interrupted.
 
 `--from-step STEP` resumes at a named step, and only after proving that every
-*dominator* of that step — a step every path to it must pass through — has a
+*dominator* of that step—a step every path to it must pass through—has a
 completion record. Jumping to a step whose inputs were never produced would run it
 with no evidence that the work it depends on happened.
 
 A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it
 is resumable, so its stale terminal marker is dropped and the run continues.
 
-## The three states a step can end in
+## The Three States a Step Can End In
 
 **Completed.** The signal matched and the run routed onward.
 
@@ -79,11 +79,11 @@ kept.
 state. A cap with no `on_exhausted` is a config error rather than a silent
 continue.
 
-## When a step does not signal
+## When a Step Does Not Signal
 
 A step runs until it signals. There is no timeout, because only the operator stops
-a step. But silence is ambiguous — "still working" and "finished and never wrote
-the signal" look the same from outside — so:
+a step. But silence is ambiguous—“still working” and “finished and never wrote
+the signal” look the same from outside—so:
 
 - After a quiet interval the engine prints the **exact** command to write the
   signal, not a description of it. An operator who has to reconstruct the quoting
@@ -98,9 +98,9 @@ the signal" look the same from outside — so:
   auto-approved, it is skipped when the console tail looks like a confirmation
   prompt or still shows turn markers, and a recent operator keystroke holds it off
   for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the
-  engine presses Enter again — see the caveat below.
+  engine presses Enter again—see the caveat below.
 
-### The reminder is best-effort, and the audit says why
+### The Reminder Is Best-Effort, and the Audit Says Why
 
 `reminders.log` in the run directory records **every** decision, not only the
 deliveries. A line naming a gate means the message was suppressed, and by what:
@@ -122,13 +122,13 @@ An empty `reminders.log` means no gate fired and nothing was sent either.
 **A gate line goes to that file, not to your terminal.** It records something the
 engine did *not* do, and there is nothing for you to do about it: no action, and
 no answer you can give that changes what the engine does next. It is kept there so
-that a later question — "why did no reminder arrive?" — has a file to answer it.
+that a later question—“why did no reminder arrive?”—has a file to answer it.
 
 The rule, rather than a list, because lines are added over time: **a line you can
 act on goes to stderr; a line that only records something the engine did not do
 stays in the sidecar.** A delivered reminder and the quiet-interval recovery line
 are on your terminal because they ask for a decision. Stderr is not reserved for
-those two — an attach mode that costs you a mechanism is announced too — but a
+those two—an attach mode that costs you a mechanism is announced too—but a
 line that is the same on every step of every run is recorded rather than printed.
 
 **A keystroke only counts if it looks like typing.** A recent printable keystroke
@@ -137,8 +137,8 @@ owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence d
 not, so on an unattended host they cannot delay the reminder to a finished agent.
 
 **Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into
-their TUI while the agent is idle and never submit it — opencode issue 20529, closed
-as "not planned". The re-sent Enter exists because of that, and it is the only
+their TUI while the agent is idle and never submit it—opencode issue 20529, closed
+as “not planned”. The re-sent Enter exists because of that, and it is the only
 recovery available from outside the process, but it is not a guarantee. To find out
 what your CLI does, run `glide nudgecheck` (hermetic, no spend), then type a short
 line and Enter into a real idle TUI and watch whether the turn starts.
@@ -160,7 +160,7 @@ finished, and the engine takes it at your word. Do not run it while the live run
 still attached: two processes writing one run directory produce two ledger entries
 and consume the rotation slot twice.
 
-### Why the reminder is shaped this way
+### Why the Reminder Is Shaped This Way
 
 The alternatives, and what each one does not fix, so the next change is chosen
 against something rather than by taste:
@@ -178,9 +178,9 @@ The chosen set is the one needing no TUI-specific knowledge. That is also its
 limit: everything here is best-effort, which is why the recovery line and
 `--mark-done` remain the operator's real tools.
 
-## Host behaviour
+## Host Behaviour
 
-Anything specific to your project — claiming work, syncing, notifying, publishing —
+Anything specific to your project—claiming work, syncing, notifying, publishing—
 belongs in hooks, not in the engine. See `hooks.md`.
 
 The engine decides the harness plan *before* the `pre_run` hook, so a plan this run
@@ -201,13 +201,13 @@ glide nudgecheck                         # scripted idle-reminder checks over a 
 A check that cannot be answered in the current environment is reported as
 **skipped**, never as a failure. A model catalog that is not configured is an
 environment gap, and reporting it as a failure would train you to ignore red
-output — which is how a real failure gets missed.
+output—which is how a real failure gets missed.
 
 `--dry-run`, `--check-workers`, and the test suite create nothing outside a temp
 directory. `glide fuzz` generates random pipelines in temp directories and asserts
 the router's invariants on each.
 
-## From a source tree
+## From a Source Tree
 
 The supported path is an editable install:
 

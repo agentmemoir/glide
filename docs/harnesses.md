@@ -33,10 +33,10 @@ A present but unknown `@effort` is a config error. Known efforts are `none`,
 `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised
 effort would otherwise reach the CLI as a typo and fail much later, mid-step.
 
-## Every adapter launches interactively
+## Every Adapter Launches Interactively
 
 That is not a style choice. The engine ends a step by watching for the agent's
-final-line signal, and a CLI's headless mode exits as soon as the turn goes idle —
+final-line signal, and a CLI's headless mode exits as soon as the turn goes idle—
 which silently drops the signal whenever an agent pauses, for example while a
 background task finishes. The session must stay open until the stage signals, so
 the engine can then close it on purpose.
@@ -45,7 +45,7 @@ A nonzero harness exit therefore does **not** fail a step when the run log carri
 a valid signal: a TUI closed on purpose exits nonzero by design. A missing or empty
 log always fails, because there is no evidence the step ran.
 
-## The harness receives a pointer, not the prompt
+## The Harness Receives a Pointer, Not the Prompt
 
 Every adapter passes a short pointer to the task file, which the harness reads
 first. That keeps the invocation argument list small, keeps the prompt in one
@@ -55,7 +55,7 @@ CLI was called.
 The pointer restates the run-log contract, because an agent that summarised in chat
 may believe it is finished. Chat text alone never counts.
 
-## Per-CLI shapes worth knowing
+## Per-CLI Shapes Worth Knowing
 
 ### `opencode`
 
@@ -89,7 +89,7 @@ hermes rejects the invocation. hermes is the one CLI that writes its own usage
 report, so its usage file is the one the CLI produced rather than one the engine
 assembled.
 
-### Token usage
+### Token Usage
 
 The engine records what each step cost for `opencode` and `cmd`, the two CLIs
 that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, `cline`,
@@ -124,15 +124,15 @@ the positional initial message so it comes last.
 lists them and matched case-insensitively. opencode's provider and model aliases
 never apply here, and a custom provider id must not appear in a stage file.
 
-A model the CLI refuses — an unknown model, or an effort that model does not
-support — is rejected by a local-only probe that resolves the pair exactly as a
+A model the CLI refuses—an unknown model, or an effort that model does not
+support—is rejected by a local-only probe that resolves the pair exactly as a
 real invocation would and is then refused at the transport. Nothing is sent, no
 session starts, and no inference is spent. The same probe runs before every `cmd`
 invocation, so a bad pair fails as a config error with the CLI's own reason instead
 of hanging on a session that never writes a run log.
 
-**The probe fails open on purpose.** If the output is unrecognisable — a reworded
-refusal, a timeout — the step proceeds, because the CLI's own pre-inference
+**The probe fails open on purpose.** If the output is unrecognisable—a reworded
+refusal, a timeout—the step proceeds, because the CLI's own pre-inference
 rejection is still the backstop. A validation layer that can out-veto the thing it
 validates is not a validation layer.
 
@@ -202,19 +202,19 @@ Availability is **binary presence only**: the CLI word maps to an executable, an
 
 It deliberately ignores the model and the effort. The CLI reports a bad pair
 itself, before any inference, and that must stay a hard config error rather than
-becoming a silent skip — a step that quietly used a different model is worse than
+becoming a silent skip—a step that quietly used a different model is worse than
 one that stopped.
 
 A harness id maps to a binary through one table, and `cursor` is the case worth
 remembering: its CLI word is `cursor` and its binary is `agent`.
 
-## Choosing a harness
+## Choosing a Harness
 
 A stage declaring several ids rotates across them, but **within one run the choice
 is fixed**. Every round of a loop step, every retry, and every rendered prompt
 names the same model. A run is a conversation between steps, and step two reading a
-context written by one model while being run by another invites exactly the "the
-model changed mid-review" finding that rotation exists to prevent.
+context written by one model while being run by another invites exactly the “the
+model changed mid-review” finding that rotation exists to prevent.
 
 So the whole map is decided once, before the first harness starts, and written to
 `<run_dir>/harnesses.json`. Two producers, one outcome: the engine decides from the
@@ -237,7 +237,7 @@ A rotation slot is consumed only by an **accepted** completion. A missing signal
 a blocked result, a missing required artifact, or an interrupted attempt advances
 nothing, so a flaky step retries the same model.
 
-## Checking your setup
+## Checking Your Setup
 
 ```sh
 glide doctor --pipeline examples/pipeline.yaml
@@ -245,5 +245,5 @@ glide doctor --pipeline examples/pipeline.yaml
 
 Reports every harness id the pipeline needs, the executable it needs, and whether
 it is installed. `glide selftest` goes further: it checks the launch shape of every
-adapter and each model's catalog entry — all without spending inference. Add
+adapter and each model's catalog entry—all without spending inference. Add
 `--live` for one-word probes, which do spend.

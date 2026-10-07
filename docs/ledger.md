@@ -1,4 +1,4 @@
-# The ledger
+# The Ledger
 
 `ledger.json` is the run's authoritative record of what completed. The router
 writes it; resume re-proves it; nothing else may claim a step is done.
@@ -8,7 +8,7 @@ snapshot (`resume.json`), the committed harness plan (`harnesses.json`), and the
 terminal marker (`run.json`). This page is about the first two, and the tools that
 inspect and repair them. The full run-directory listing is in `pipeline-format.md`.
 
-## What a completion records
+## What a Completion Records
 
 Each entry names the attempt that finished, proves it, and pins what it produced:
 
@@ -27,12 +27,12 @@ Each entry names the attempt that finished, proves it, and pins what it produced
 Older attempts are **superseded**, never deleted: they are the forensic record of
 a step that was retried.
 
-## Attempt authority
+## Attempt Authority
 
 A retried step leaves several task files on disk, and only one of them is the
 attempt that succeeded. Each names the model that ran it, so a later step reading
-"the developer did X" from the wrong file is told a stale fact as if it were
-current — and a *model name* is exactly the kind of difference that reads as a
+“the developer did X” from the wrong file is told a stale fact as if it were
+current—and a *model name* is exactly the kind of difference that reads as a
 finding.
 
 `ledger.json` is the single authority on which file that is. Downstream context
@@ -41,10 +41,10 @@ an **attempt authority** notice telling the reader to ignore every other attempt
 
 Every read is **fail-closed**: a missing, malformed, tampered, or out-of-tree
 entry stops the run rather than falling back to the stage template. A fallback
-would re-render history with today's model and today's stage text — inventing
+would re-render history with today's model and today's stage text—inventing
 exactly the confusion the ledger exists to prevent.
 
-## Re-proving on resume
+## Re-Proving on Resume
 
 On resume every entry is re-proven against the current state. Outputs, task
 snapshots, and artifact hashes must still match, and a commit that moved
@@ -53,13 +53,13 @@ directory.
 
 Two exemptions are deliberate, each for a stated reason:
 
-- A file a later step *intentionally* rewrites — a snapshot's `from`, which the
-  reviser edits in place — is exempt from the artifact pin, because its history
+- A file a later step *intentionally* rewrites—a snapshot's `from`, which the
+  reviser edits in place—is exempt from the artifact pin, because its history
   is versioned by the snapshot's `to` backup instead.
 - The step being resumed is exempt from the output pin, because its saved output
   is the interrupted attempt and it is about to re-run.
 
-## The crash journal
+## The Crash Journal
 
 Accepting a signal touches three durable files: the ledger, the rotation counter,
 and the resume state. A crash between them leaves a run that is *partly* recorded,
@@ -71,10 +71,10 @@ record. A crash at any boundary leaves the record on disk, and the next resume
 replays it instead of invoking the harness again.
 
 The record carries the **full output**, not a reference, because it must survive
-the crash that cleared memory — a reference would be useless exactly when it is
+the crash that cleared memory—a reference would be useless exactly when it is
 needed. Applying is idempotent, so replaying twice is the same as replaying once.
 
-## Recovery order
+## Recovery Order
 
 A resume tries three paths, most trustworthy first:
 
@@ -90,7 +90,7 @@ A stale pending commit with no resume state is also replayed, for the same reaso
 a previous fresh start crashed mid-commit, and starting over would run the harness
 twice.
 
-## Inspecting and repairing the ledger
+## Inspecting and Repairing the Ledger
 
 ```sh
 glide run --pipeline pipeline.yaml --input ... --audit-ledger
@@ -105,7 +105,7 @@ ambiguous or errored.
 
 **`--migrate-ledger`** backfills entries that predate attempt authority, and
 writes `migration-report.json` beside the ledger when it changes something. It
-fills in only what history determines — the recorded visit count names a task
+fills in only what history determines—the recorded visit count names a task
 file that exists, or exactly one candidate exists. Anything else fails closed
 with the exact recovery command, because guessing which attempt completed is the
 one error the ledger exists to prevent: a wrong guess is worse than no answer,
@@ -113,13 +113,13 @@ because it looks authoritative.
 
 **`--repin-head`** re-points every entry's `git_head` at the current commit, and
 records the move in a `head_repin` key together with the required reason. A commit
-that moved otherwise makes a resumable run unresumable — a legitimate operator
+that moved otherwise makes a resumable run unresumable—a legitimate operator
 action like merging a baseline would otherwise strand it. Re-pinning asserts
-exactly one thing — the recorded commit moved — and never touches an output or
+exactly one thing—the recorded commit moved—and never touches an output or
 artifact hash.
 
-## See also
+## See Also
 
-- `pipeline-format.md` — the run directory, with the ledger file among it.
-- `running.md` — resuming, `--mark-done`, and the three states a step can end in.
-- `cli.md` — the ledger flags in the full command line.
+- `pipeline-format.md`: the run directory, with the ledger file among it.
+- `running.md`: resuming, `--mark-done`, and the three states a step can end in.
+- `cli.md`: the ledger flags in the full command line.

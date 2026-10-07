@@ -32,7 +32,7 @@ run produced any, are at `{{FINDINGS_PATH}}`.
 - Every command you run carries a finite timeout (`timeout <seconds>`, or
   `gtimeout` on macOS). Never run unbounded.
 
-## Stage your work for review
+## Stage Your Work for Review
 
 Stage the files this run changed so a human can review the diff, and do not
 commit. Stage only what belongs to this run.
@@ -44,7 +44,7 @@ git add -- <the paths this run changed>
 Leave the working tree otherwise as you found it. Do not revert, stash, or
 discard anything you did not create.
 
-## Run log
+## Run Log
 
 Append timestamped entries to `{{LOG_PATH}}`: what you verified, what you
 staged, and anything a reviewer must know.

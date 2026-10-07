@@ -1,4 +1,4 @@
-# The stage format
+# The Stage Format
 
 A stage file is one markdown document with YAML frontmatter. The frontmatter
 declares everything the engine needs to know about a step; the body is the prompt.
@@ -27,7 +27,7 @@ You are the Drafter, running as **{{harness}}**.
 Implement the task at `{{TASK}}`. Artifacts go in `{{REPORT_DIR}}`.
 ```
 
-## Frontmatter keys
+## Frontmatter Keys
 
 | key | required | meaning |
 |---|---|---|
@@ -43,7 +43,7 @@ An unknown key is refused rather than ignored. A typo means a setting the author
 believed was in force was not, which is the worst kind of mistake in a file that
 decides what a coding agent is told.
 
-## The stage owns its models
+## The Stage Owns Its Models
 
 `harness` and `harness_names` live in the same file, so adding or changing a model
 is a one-file change and cannot drift from the name the prompt renders. Every
@@ -56,7 +56,7 @@ An id this stage does not declare falls back to the raw id at *display* time
 rather than failing. A ledger written by an older pipeline may name a harness no
 current stage lists, and that record still has to be readable for forensics.
 
-## Rotation is across runs, not within one
+## Rotation Is Across Runs, Not Within One
 
 A list of harness ids means round-robin **across executions**. Within a single run
 the choice is fixed: every round of a loop step, every retry, and every rendered
@@ -78,13 +78,13 @@ from this stage's own `harness` list, and may be neither declared nor bound.
 ## Workers
 
 `workers` lists the worker files this stage may spawn, each path resolving
-**relative to the stage file's own directory** — the same rule the engine uses for
+**relative to the stage file's own directory**—the same rule the engine uses for
 stage paths. A declared worker that does not exist fails the worker-contract
 check, not the run, so the mistake surfaces before a step is spent.
 
 See `worker-contract.md`.
 
-## What the body should contain
+## What the Body Should Contain
 
 The body is a prompt, so what belongs in it is the stage's business. Four things
 are worth stating in every stage, because each has caused a run to hang or waste a

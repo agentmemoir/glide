@@ -40,12 +40,12 @@ Work through the findings.
 - Verify each fix with real output. "It should work now" is not evidence.
 - If a finding cannot be acted on, signal blocked rather than skipping it.
 
-## When there is nothing left to do
+## When There Is Nothing Left to Do
 
 If every finding in `{{FINDINGS_PATH}}` is already fixed, do not manufacture
 work. Signal `NOTHING_TO_FIX`; the run finishes instead of looping again.
 
-## Run log
+## Run Log
 
 Append timestamped entries to `{{LOG_PATH}}` as you work: each finding you acted
 on and how you verified it, each finding you rejected and why, each command with

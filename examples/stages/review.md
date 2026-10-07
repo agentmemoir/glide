@@ -39,13 +39,13 @@ violations, missing evidence, and test gaps. You do not fix anything.
   `gtimeout` on macOS). Never run unbounded.
 - If you find nothing wrong, that is a real and acceptable answer. Say so.
 
-## Ephemeral workers
+## Ephemeral Workers
 
 For a large body of work, read `workers/reviewer.md` and fill its slots to
 review one slice each. Two workers never share a file. You merge their findings
 and you own the final artifact. Never spawn a worker that spawns another.
 
-## Findings artifact
+## Findings Artifact
 
 Write your findings to `{{FINDINGS_PATH}}` as a JSON object:
 
@@ -64,7 +64,7 @@ An empty `findings` list is a valid artifact. The engine treats an artifact with
 no findings as "nothing to do" and routes to the next step that wants it, so do
 not pad the list to look thorough.
 
-## Run log
+## Run Log
 
 Append timestamped entries to `{{LOG_PATH}}` as you work: what you audited, each
 command with a one-line result, each finding with its evidence, and any blocker

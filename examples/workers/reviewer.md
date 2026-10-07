@@ -17,7 +17,7 @@ never fix anything, and you never outlive your report.
 You are given nothing else. If a slot is empty, ask the parent; do not guess at
 scope you were not given.
 
-## What to hunt
+## What to Hunt
 
 Requirement violations, missing acceptance evidence, test gaps, claims in the
 code's own comments or headers that are not true, and requirements the work

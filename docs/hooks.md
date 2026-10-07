@@ -1,14 +1,14 @@
-# Lifecycle hooks
+# Lifecycle Hooks
 
 glide knows nothing about any host's phases, roadmaps, reservations, issue
 tracker, or publication. Everything a host needs to do enters through **hooks**: an
 external command at a named lifecycle point.
 
-A host's own concerns — claiming a unit of work before a run starts, syncing a
-checkout, notifying a chat, publishing a result, checking a policy file — are
+A host's own concerns—claiming a unit of work before a run starts, syncing a
+checkout, notifying a chat, publishing a result, checking a policy file—are
 hook commands. None of them is engine behaviour.
 
-## The closed set of points
+## The Closed Set of Points
 
 | point | when | failure effect |
 |---|---|---|
@@ -28,11 +28,11 @@ Which points *gate* and which are only *recorded* is fixed by the engine, not
 chosen by the host. A gate is a promise: a run that continued past `pre_run` would
 be doing something the host did not permit, and a step recorded complete before
 its own `post_step` ran has been recorded on incomplete evidence. A recorded point
-cannot change the outcome — a notification that failed did not un-complete the run
-— but it is still recorded, so a broken notification is visible rather than
+cannot change the outcome—a notification that failed did not un-complete the run
+—but it is still recorded, so a broken notification is visible rather than
 silent.
 
-## Declaring hooks
+## Declaring Hooks
 
 In the versioned pipeline, so they are reviewed, diffed, and move with the pin:
 
@@ -45,10 +45,10 @@ hooks:
 ```
 
 Each hook is an argument list. A bare string is accepted as a one-element command.
-An empty list is a real declaration — "no hook here" — and is recorded as a
+An empty list is a real declaration—“no hook here”—and is recorded as a
 difference from the versioned declaration.
 
-## A host-local override
+## A Host-Local Override
 
 A host may need different hooks on a server than on a laptop, without editing
 git. That is supported as an **override, not a source of truth**:
@@ -67,13 +67,13 @@ The reason it is not the *only* declaration is drift: a host-local registry as
 the sole source of truth would make the same pinned commit behave differently on
 two machines with no diff and no record. So the effective set is recorded.
 
-## The contract
+## The Contract
 
 - **The exit code is the contract.** Zero proceeds; nonzero fails at that point,
   per the table above. A hook that fails is never retried and never ignored,
   because a gate that can be talked past is not a gate.
 - **A declared hook that cannot be executed at all is an error**, distinct from one
-  that ran and refused. "Not installed" and "ran and said no" need different fixes.
+  that ran and refused. “Not installed” and “ran and said no” need different fixes.
 - **Context travels in the environment**, under a `GLIDE_` prefix:
   `GLIDE_RUN_DIR`, `GLIDE_RUN_ID`, `GLIDE_PIPELINE`, `GLIDE_STEP`, `GLIDE_ATTEMPT`,
   `GLIDE_HARNESS`, `GLIDE_SIGNAL`, `GLIDE_ROUTED_TO`, `GLIDE_STATE`,
@@ -90,8 +90,8 @@ two machines with no diff and no record. So the effective set is recorded.
 
 ## Recording
 
-Every hook that ran is written into the run's own state — `run.json` and the
-result payload — with its point, its command, a hash of that command, whether the
+Every hook that ran is written into the run's own state—`run.json` and the
+result payload—with its point, its command, a hash of that command, whether the
 declaration came from the pipeline or from an override, and its exit status. A
 point that was reached with no runnable hook is recorded as skipped, so the record
 shows the point was reached.
@@ -110,10 +110,10 @@ having to store the full command.
  "skipped": false}
 ```
 
-## The engine keeps no state of its own
+## The Engine Keeps No State of Its Own
 
 There is no glide home-directory registry. Any state a hook needs lives with its
-owner — for a host with a shared coordination board, that is the host's own
+owner—for a host with a shared coordination board, that is the host's own
 versioned state, not something glide maintains on its behalf.
 
 The only cross-run state the engine keeps is the harness rotation counter, and it
