@@ -7,6 +7,15 @@ operator's own terminal while the engine can also see what it prints. That means
 a pty, the operator's terminal size and modes mirrored into it, and a clean
 teardown.
 
+**The harness must own the terminal it is given.** The pty is not merely the
+child's stdin and stdout: the child takes it as its *controlling* terminal. A pty
+no session owns has no foreground process group, and a window-size change is
+delivered only to that group — so a harness put on an unowned pty starts at the
+right size and then never reflows when the operator resizes, which is the whole
+"my TUI will not resize" failure. ``setsid()`` on its own does not do this; it
+leaves the child a session leader that owns nothing, which is exactly the state
+``TIOCSCTTY`` is waiting for.
+
 The pty is a **fallback, never a retry**. Setup failures raise
 :class:`PtyUnavailable` so the caller may spawn plainly instead, because nothing
 has run yet. Any failure *after* the child started must fail the step instead: a
@@ -72,6 +81,24 @@ def set_winsize(master: int, stdin_fd: int) -> None:
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)
 
 
+def _take_controlling_terminal() -> None:
+    """Make the child's own pty its controlling terminal, from inside the child.
+
+    Runs between ``fork()`` and ``exec``, after ``setsid()``: the child is then a
+    session leader with no controlling terminal, which is precisely what
+    ``TIOCSCTTY`` requires. Without it the harness holds a terminal it does not
+    own, and ``TIOCSWINSZ`` has nobody to notify — the size changes and the TUI
+    it is attached to never hears about it.
+
+    A failure here raises in the child before the harness has run anything, and
+    reaches the parent as an ``OSError`` from ``Popen``, which is the
+    :class:`PtyUnavailable` path that lets the caller spawn plainly instead.
+    """
+    if not HAVE_PTY:
+        return
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 def spawn(
     cmd: list[str],
     cwd: str | None,
@@ -111,8 +138,13 @@ def spawn(
             cwd=cwd,
             env=env,
             # Its own session, so a Ctrl-C aimed at the operator's process group
-            # is handled by the engine rather than racing the child.
+            # is handled by the engine rather than racing the child, and then the
+            # pty it was handed becomes that session's controlling terminal. The
+            # second half is load-bearing: a resize is reported to the terminal's
+            # foreground process group, so a harness that does not own its pty
+            # never learns the window changed.
             start_new_session=True,
+            preexec_fn=_take_controlling_terminal,
         )
     except FileNotFoundError as err:
         os.close(master)
