@@ -132,10 +132,7 @@ def pump(
         grew = key != state.last_key
         log_grew = log_size != state.last_log_size
         if grew:
-            state.last_key, state.last_change = key, time.time()
-            state.next_nudge = state.last_change + QUIET_S
-            state.remind_sent = 0
-            nudge_mod.touch_activity(state.log_path)
+            state.last_key = key
         if log_grew:
             # Only the run log counts as the agent making progress. The console
             # capture repaints on a TUI that is merely alive, so cancelling the
@@ -144,6 +141,22 @@ def pump(
             # Enter (opencode issue 20529).
             state.last_log_size = log_size
             state.resubmit_left = 0
+            # Every other idle clock is the same channel, for the same reason.
+            # A live TUI repaints its console forever — a spinner, an elapsed
+            # timer, a blinking cursor — so treating console growth as activity
+            # reset `last_change` on every poll. The 300-second quiet interval
+            # was then never reached, the reminder never fired, and the audit
+            # recorded only `too-early (0s quiet)` while a finished-but-silent
+            # step sat there for hours. The measure of idleness is the absence
+            # of run-log progress, not a still screen: only a run-log write
+            # pushes the operator's recovery line out, refills the reminder
+            # allowance, and refreshes the liveness marker a host watchdog
+            # reads. `grew` above still tracks both channels, so auto-exit and
+            # the console-mirror signal scan are unaffected.
+            state.last_change = time.time()
+            state.next_nudge = state.last_change + QUIET_S
+            state.remind_sent = 0
+            nudge_mod.touch_activity(state.log_path)
         mirror = clean_mirror(state.mirror)
         # The same predicate serves the run log and the console capture, so a
         # session the engine would close is a session it can route.
