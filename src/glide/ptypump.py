@@ -147,10 +147,16 @@ def pump(
         mirror = clean_mirror(state.mirror)
         # The same predicate serves the run log and the console capture, so a
         # session the engine would close is a session it can route.
-        done = log_done(log_text, state.when, state.nonce) or log_done(
-            mirror, state.when, state.nonce
-        )
-        state.stable = poll_stable(done, grew, state.stable)
+        log_signal = log_done(log_text, state.when, state.nonce)
+        console_signal = log_done(mirror, state.when, state.nonce)
+        done = log_signal or console_signal
+        # The run log is the only progress channel. A live TUI repaints its
+        # console forever (a spinner, an elapsed timer), so console growth must
+        # not hold the auto-exit open once the run log carries the signal: that
+        # held a finished step for hours. A signal seen only on the console is
+        # echo-prone, so it still waits for both channels to settle.
+        gate_grew = log_grew if log_signal else grew
+        state.stable = poll_stable(done, gate_grew, state.stable)
         returncode = proc.poll()
         if returncode is None and state.stable >= STABLE_POLLS:
             time.sleep(GRACE_S)
