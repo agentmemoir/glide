@@ -105,6 +105,24 @@ class TestConsoleSignal:
             == "DEVELOPER_BLOCKED:"
         )
 
+    def test_blocked_word_in_prose_is_not_a_signal(self) -> None:
+        """The agent may name the blocked word while saying it did not fire."""
+        capture = "(not open), so no DEVELOPER_BLOCKED trigger there. Let me"
+        assert (
+            find_console_signal(capture, ["DEVELOPER_DONE", "DEVELOPER_BLOCKED"], NONCE)
+            is None
+        )
+
+    def test_blocked_beside_the_nonce_is_found(self) -> None:
+        assert (
+            find_console_signal(
+                f"stopping DEVELOPER_BLOCKED {NONCE}",
+                ["DEVELOPER_DONE", "DEVELOPER_BLOCKED"],
+                NONCE,
+            )
+            == "DEVELOPER_BLOCKED"
+        )
+
     def test_mirror_signal_finds_a_console_only_signal(self, tmp_path: Path) -> None:
         """The capture is the fallback when the run log never got the signal."""
         log = tmp_path / "s-task-r1.log"
