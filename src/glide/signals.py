@@ -238,6 +238,57 @@ def clean_mirror(data: bytes | bytearray | str) -> str:
     return ANSI_RE.sub("", text)
 
 
+def find_console_signal(
+    capture: bytes | bytearray | str,
+    when: Sequence[str] | None,
+    nonce: str | None = None,
+) -> str | None:
+    """Find a completion signal in a TUI console capture.
+
+    The run-log scanner reads whole lines and anchors at the start of one. A
+    console is not line-structured text: a TUI positions each token with cursor
+    escapes and rarely emits a newline, so a signal that reaches only the
+    console sits in the middle of one enormous line. Cleaning the capture then
+    *deletes* those escapes, which can also join the signal word and its nonce
+    with no separator left between them (``DEVELOPER_DONE<nonce>``).
+
+    This scans the whole capture as whitespace-separated tokens instead, and
+    accepts the nonce as the next token or as the tail of the signal token. The
+    per-invocation nonce is still required, so a stale mention of the signal
+    word elsewhere in the console cannot close the session.
+
+    Args:
+        capture: The raw console bytes, or already-decoded text.
+        when: The step's routing map keys, or ``None`` for an end step.
+        nonce: The per-invocation token, or ``None`` to skip that check.
+
+    Returns:
+        The signal line, or ``None``.
+    """
+    tokens = clean_mirror(capture).split()
+    for index, raw in enumerate(tokens):
+        token = raw.strip("'\"`")
+        head = token.rstrip(":")
+        if is_blocked(head):
+            return raw
+        joined = False
+        if nonce is not None and token.endswith(nonce):
+            joined = True
+            head = head[: -len(nonce)].rstrip(":")
+        if when:
+            matched = next(
+                (sig for sig in when if head == sig or head.startswith(sig + ":")),
+                None,
+            )
+        else:
+            matched = head if head.endswith(END_TOKENS) else None
+        if matched is None:
+            continue
+        if nonce is None or nonce in tokens[index + 1 : index + 3] or joined:
+            return f"{matched} {nonce}".strip() if nonce else matched
+    return None
+
+
 def tail_text(path: str, limit: int) -> str:
     """Return the last ``limit`` bytes of a file, decoded lossily.
 
@@ -267,6 +318,7 @@ __all__ = [
     "TS_PREFIX_RE",
     "clean_line",
     "clean_mirror",
+    "find_console_signal",
     "find_signal",
     "is_blocked",
     "last_line",

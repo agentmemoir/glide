@@ -12,7 +12,10 @@ its own failure modes.
 
 from __future__ import annotations
 
-from glide.signals import clean_mirror, find_signal
+from pathlib import Path
+
+from glide.runlog import mirror_signal
+from glide.signals import clean_mirror, find_console_signal, find_signal
 
 NONCE = "9f3a2b1c"
 
@@ -57,3 +60,57 @@ class TestMirror:
     def test_bytes_input_is_decoded_lossily(self) -> None:
         """Raw capture bytes decode without raising on invalid UTF-8."""
         assert clean_mirror(b"DONE \xff\n") == "DONE \ufffd\n"
+
+
+class TestConsoleSignal:
+    """A signal rendered by a TUI, where cleaning deletes the separators.
+
+    The run-log scanner anchors at the start of a line. A TUI positions each
+    token with cursor escapes and rarely emits a newline, so the signal sits
+    mid-stream and the deleted escape can also join the word and the nonce.
+    """
+
+    def test_joined_word_and_nonce_are_found(self) -> None:
+        capture = f"\x1b[6;6HDEVELOPER_DONE\x1b[21;6H{NONCE} "
+        assert find_console_signal(capture, ["DEVELOPER_DONE"], NONCE) == (
+            f"DEVELOPER_DONE {NONCE}"
+        )
+
+    def test_separated_tokens_are_found(self) -> None:
+        capture = f"working DEVELOPER_DONE {NONCE}"
+        assert find_console_signal(capture, ["DEVELOPER_DONE"], NONCE) == (
+            f"DEVELOPER_DONE {NONCE}"
+        )
+
+    def test_nonce_far_from_the_word_is_not_a_signal(self) -> None:
+        """The task text names the word and, elsewhere, the nonce."""
+        capture = f"DEVELOPER_DONE write it at the very end {NONCE}"
+        assert find_console_signal(capture, ["DEVELOPER_DONE"], NONCE) is None
+
+    def test_wrong_nonce_is_ignored(self) -> None:
+        assert (
+            find_console_signal("DEVELOPER_DONE 00000000", ["DEVELOPER_DONE"], NONCE)
+            is None
+        )
+
+    def test_end_step_token_is_found(self) -> None:
+        capture = f"\x1b[6;6HFINALIZE_DONE\x1b[21;6H{NONCE} "
+        assert find_console_signal(capture, None, NONCE) == f"FINALIZE_DONE {NONCE}"
+
+    def test_blocked_needs_no_nonce(self) -> None:
+        assert (
+            find_console_signal(
+                "DEVELOPER_BLOCKED: no database", ["DEVELOPER_DONE"], NONCE
+            )
+            == "DEVELOPER_BLOCKED:"
+        )
+
+    def test_mirror_signal_finds_a_console_only_signal(self, tmp_path: Path) -> None:
+        """The capture is the fallback when the run log never got the signal."""
+        log = tmp_path / "s-task-r1.log"
+        log.write_text("working\n")
+        tui = tmp_path / "s-task-r1.tui.log"
+        tui.write_text(f"\x1b[6;6HSTEP_DONE\x1b[21;6H{NONCE} ")
+        assert mirror_signal(log.read_text(), tui, ["STEP_DONE"], NONCE) == (
+            f"STEP_DONE {NONCE}"
+        )

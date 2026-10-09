@@ -36,7 +36,7 @@ from glide.attach import (
 from glide.ptysession import set_winsize
 from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
 from glide.runlog import log_text
-from glide.signals import clean_mirror, log_done
+from glide.signals import clean_mirror, find_console_signal, log_done
 
 # The in-memory console mirror is trimmed to the same window the signal scan
 # reads, so a long session's memory use is bounded.
@@ -158,18 +158,23 @@ def pump(
             state.remind_sent = 0
             nudge_mod.touch_activity(state.log_path)
         mirror = clean_mirror(state.mirror)
-        # The same predicate serves the run log and the console capture, so a
-        # session the engine would close is a session it can route.
+        # The run log and the console use different scanners, but each is the
+        # same predicate the router applies to that channel, so a session the
+        # engine would close is a session it can route.
         log_signal = log_done(log_text, state.when, state.nonce)
-        console_signal = log_done(mirror, state.when, state.nonce)
+        # The run log is line-structured; the console is not. A TUI positions
+        # each token with cursor escapes and rarely emits a newline, so the
+        # run-log scanner cannot see a signal that reaches only the console.
+        console_signal = (
+            find_console_signal(state.mirror, state.when, state.nonce) is not None
+        )
         done = log_signal or console_signal
-        # The run log is the only progress channel. A live TUI repaints its
-        # console forever (a spinner, an elapsed timer), so console growth must
-        # not hold the auto-exit open once the run log carries the signal: that
-        # held a finished step for hours. A signal seen only on the console is
-        # echo-prone, so it still waits for both channels to settle.
-        gate_grew = log_grew if log_signal else grew
-        state.stable = poll_stable(done, gate_grew, state.stable)
+        # The run log is the only progress channel, for a console-only signal
+        # too. Waiting for the console to settle held a finished step open for
+        # hours: a live TUI repaints forever, so "both channels settle" never
+        # happened and the session never closed. Routing on the console is made
+        # safe by the nonce the scan requires, not by a still screen.
+        state.stable = poll_stable(done, log_grew, state.stable)
         returncode = proc.poll()
         if returncode is None and state.stable >= STABLE_POLLS:
             time.sleep(GRACE_S)

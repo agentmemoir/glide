@@ -86,3 +86,66 @@ def test_console_repaints_do_not_hold_the_session_open(
         os.close(master)
         os.close(devnull)
         os.close(operator)
+
+
+# Renders the signal on the console the way a real TUI does: the word and the
+# nonce positioned by cursor escapes, with no newline, then repaints forever.
+# Cleaning the capture deletes the escapes and joins the two tokens, which the
+# run-log scanner cannot see. No signal ever reaches the run log.
+CONSOLE_SIGNAL_HARNESS = f"""
+import sys, time
+sys.stdout.write('\\x1b[6;6HSTEP_DONE\\x1b[21;6H{NONCE} ')
+sys.stdout.flush()
+for i in range(100000):
+    sys.stdout.write('\\rspinner %d ' % i)
+    sys.stdout.flush()
+    time.sleep(0.05)
+"""
+
+
+def test_console_only_signal_closes_while_tui_repaints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signal seen only on the console closes the session, repaints or not.
+
+    The console is a signal channel; the run log is the progress channel. A
+    console-only signal used to wait for the console to settle, which a live
+    TUI never does, so the session was held open forever.
+    """
+    monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
+    log = tmp_path / "step-task-r1.log"
+    log.write_text("agent is working\n")
+    tui = tmp_path / "step-task-r1.tui.log"
+    script = tmp_path / "harness.py"
+    script.write_text(CONSOLE_SIGNAL_HARNESS)
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
+        [sys.executable, str(script)],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    os.close(slave)
+    state = State(log, tui, ["STEP_DONE"], NONCE, False, None)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    operator = os.open(os.devnull, os.O_RDONLY)
+
+    def drive() -> None:
+        with tui.open("wb") as capture:
+            state.capture = capture
+            pump(proc, master, operator, devnull, state)
+
+    thread = threading.Thread(target=drive, daemon=True)
+    thread.start()
+    try:
+        thread.join(CLOSE_WITHIN_S)
+        assert not thread.is_alive(), "a console-only signal never closed the session"
+        assert proc.poll() is not None
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(master)
+        os.close(devnull)
+        os.close(operator)

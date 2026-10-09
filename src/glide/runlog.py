@@ -21,7 +21,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from glide.errors import Fail
-from glide.signals import SIGNAL_SCAN_LINES, clean_mirror, find_signal, tail_text
+from glide.signals import (
+    SIGNAL_SCAN_LINES,
+    find_console_signal,
+    find_signal,
+    tail_text,
+)
 
 # Only the tail of the console capture is scanned: the capture is unbounded and
 # the signal can only be near its end.
@@ -144,8 +149,7 @@ def mirror_signal(
     """
     if find_signal(log_text, when, nonce) is not None:
         return None
-    captured = clean_mirror(tail_text(str(tui_path), TAIL_BYTES))
-    return find_signal(captured, when, nonce)
+    return find_console_signal(tail_text(str(tui_path), TAIL_BYTES), when, nonce)
 
 
 __all__ = [
