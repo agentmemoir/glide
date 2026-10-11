@@ -21,5 +21,5 @@ been released yet.
 - A blocked completion is read from the run log alone: the console-capture
   scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or
   task-prompt text ending in `BLOCKED:` cannot stop a step that is still
-  working.
+  working. ([#18](https://github.com/agentmemoir/glide/pull/18))
 
