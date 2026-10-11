@@ -1,0 +1,28 @@
+name: Dependency submission
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/uv.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  submit:
+    name: submit uv.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Submit dependencies
+        uses: rmuir/uv-dependency-submission@v1.1.1
