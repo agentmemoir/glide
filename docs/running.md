@@ -73,7 +73,8 @@ is resumable, so its stale terminal marker is dropped and the run continues.
 **Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's
 output and visits are saved, nothing is consumed, and the operator can fix the
 blocker and continue. Blocked is the *resumable* non-success: the resume state is
-kept.
+kept. The signal is read from the run log; a `*_BLOCKED` word on the console
+capture, or in echoed tool output, does not end the run.
 
 **Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted`
 state. A cap with no `on_exhausted` is a config error rather than a silent

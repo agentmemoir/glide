@@ -19,7 +19,8 @@ It can never complete a step, and the safety rules here are what make that true
 in the cases that would otherwise be dangerous:
 
 * **The text is signal-safe.** It carries no nonce and no token ending in
-  ``BLOCKED``, so the console-mirror scan can never read it as a completion.
+  ``BLOCKED``. The console scan ignores a blocked token, so this rule is defence
+  in depth: it still holds if a future sender or scan reads the text another way.
 * **It only reaches harnesses whose permissions are already auto-approved.** A
   CLI that might be waiting at a confirmation dialog is never typed into, because
   the nudge could answer the dialog.
@@ -78,8 +79,8 @@ OPERATOR_GRACE_S = 60.0
 REMINDER_LOG_NAME = "reminders.log"
 
 # The nudge itself. It must stay signal-safe: no nonce, and no whitespace-
-# separated token ending in BLOCKED, or the console-mirror scan could read it as
-# a completion. `assert`-style tests below pin that.
+# separated token ending in BLOCKED. The console scan ignores a blocked token,
+# so this is defence in depth; `assert`-style tests below pin that.
 IDLE_REMIND_TEXT = (
     "Pipeline reminder: if your task is finished, write the final signal line "
     "described in your task file as the last line of your run log now. If you "
@@ -242,7 +243,8 @@ def is_signal_safe(text: str) -> bool:
     """Whether some text can never be read as a completion signal.
 
     Used to prove the production nudge text is safe, and to check any text a
-    future sender might substitute.
+    future sender might substitute. The console scan ignores a blocked token, so
+    this is defence in depth rather than the only guard.
 
     Args:
         text: The candidate reminder text.

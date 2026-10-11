@@ -185,3 +185,6 @@ back.
 
 The run log is the record. The console capture beside it—`<step>-task-r<N>.tui.log`
 —is a second signal channel and is excluded from every search for “the” run log.
+It carries a done signal only when the invocation nonce sits beside it; a blocked
+completion is read from the run log alone, because the capture also holds the
+agent’s tool output and the echoed task text.

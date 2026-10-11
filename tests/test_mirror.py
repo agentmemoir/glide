@@ -97,12 +97,13 @@ class TestConsoleSignal:
         capture = f"\x1b[6;6HFINALIZE_DONE\x1b[21;6H{NONCE} "
         assert find_console_signal(capture, None, NONCE) == f"FINALIZE_DONE {NONCE}"
 
-    def test_blocked_is_read_from_the_run_log_alone(self) -> None:
+    def test_blocked_is_not_a_console_signal(self) -> None:
         """A blocked word on the console never closes the step.
 
         Source: issue #17. The run log is the only source of a blocked
         completion; ``*_BLOCKED`` needs no nonce, so accepting one from the
-        console would let text the agent did not write end the step.
+        console would let text the agent did not write end the step. The
+        run-log side is pinned by ``test_signals.py``.
         """
         assert (
             find_console_signal(
@@ -120,11 +121,12 @@ class TestConsoleSignal:
         )
 
     def test_echoed_tool_output_blocked_is_not_a_signal(self) -> None:
-        """A tool result echoed in the console is not the agent's signal."""
-        capture = (
-            '"summary": "resync sync BLOCKED: /x/clio: BLOCKED '
-            '(the index holds staged changes)"'
-        )
+        """A tool result echoed in the console is not the agent's signal.
+
+        The shape is a field value ending in ``BLOCKED:``: text a helper
+        printed, not a line the agent wrote.
+        """
+        capture = '"result": "sync BLOCKED: the index holds staged changes"'
         assert find_console_signal(capture, ["FINALIZE_DONE"], NONCE) is None
 
     def test_echoed_prompt_blocked_is_not_a_signal(self) -> None:

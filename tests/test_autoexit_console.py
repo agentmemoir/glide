@@ -149,3 +149,63 @@ def test_console_only_signal_closes_while_tui_repaints(
         os.close(master)
         os.close(devnull)
         os.close(operator)
+
+
+# Prints a blocked word on the console the way a real TUI does, writes nothing
+# to the run log, then repaints forever. The blocked word must not end the step.
+CONSOLE_BLOCKED_HARNESS = """
+import sys, time
+sys.stdout.write('\\x1b[6;6HSTEP_BLOCKED: \\x1b[21;6Hno progress')
+sys.stdout.flush()
+for i in range(100000):
+    sys.stdout.write('\\rspinner %d ' % i)
+    sys.stdout.flush()
+    time.sleep(0.05)
+"""
+
+
+def test_console_only_blocked_does_not_close_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blocked word on the console leaves the session running.
+
+    Source: issue #17. The run log is the only source of a blocked completion, so
+    a console-only one must not end the step while the agent is still working.
+    """
+    monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
+    log = tmp_path / "step-task-r1.log"
+    log.write_text("agent is working\n")
+    tui = tmp_path / "step-task-r1.tui.log"
+    script = tmp_path / "harness.py"
+    script.write_text(CONSOLE_BLOCKED_HARNESS)
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
+        [sys.executable, str(script)],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    os.close(slave)
+    state = State(log, tui, ["STEP_DONE"], NONCE, False, None)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    operator = os.open(os.devnull, os.O_RDONLY)
+
+    def drive() -> None:
+        with tui.open("wb") as capture:
+            state.capture = capture
+            pump(proc, master, operator, devnull, state)
+
+    thread = threading.Thread(target=drive, daemon=True)
+    thread.start()
+    try:
+        thread.join(CLOSE_WITHIN_S)
+        assert thread.is_alive(), "a console-only blocked word closed the session"
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(master)
+        os.close(devnull)
+        os.close(operator)
