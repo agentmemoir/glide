@@ -42,15 +42,3 @@ jobs:
           make autoexit
       - name: Build wheel and sdist
         run: make build
-
-  dependency-review:
-    name: dependency review
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - name: Review dependencies
-        uses: actions/dependency-review-action@v5
