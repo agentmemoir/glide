@@ -22,6 +22,7 @@ import pytest
 from builders import HARNESS_A
 from glide.authority import (
     ATTEMPT_AUTHORITY,
+    NONCE_FOOTER,
     authoritative_attempt,
     load_ledger,
     output_matches,
@@ -34,6 +35,7 @@ from glide.ledger import artifact_is_empty
 from glide.pipeline import load
 from glide.plan import plan_harnesses
 from glide.run import Run
+from glide.signals import find_console_signal
 
 
 def build_run(
@@ -85,6 +87,20 @@ class TestNonceFooter:
         """Cutting at the marker, not at the end, keeps trailing text."""
         text = "A\n\n## Signal nonce for this invocation: `x`\n\nB"
         assert "B" not in strip_nonce_footer(text)
+
+    def test_the_footer_does_not_close_a_step_from_the_console(self) -> None:
+        """The live nonce must not sit near a done-shaped word.
+
+        The footer is read in the console, so a live nonce beside ``STAGE_DONE``
+        or ``REVIEW_DONE`` would let the console scan close the step. The
+        examples use a placeholder, and this holds even with the code-span
+        backticks stripped, as a renderer would remove them.
+        """
+        nonce = "3866ce43"
+        footer = NONCE_FOOTER.format(nonce=nonce)
+        for capture in (footer, footer.replace("`", "")):
+            for when in (["STAGE_DONE"], ["REVIEW_DONE"], None):
+                assert find_console_signal(capture, when, nonce) is None
 
     def test_the_authority_notice_names_the_ledger(self) -> None:
         """The notice is the only thing telling a reader which file to believe.
