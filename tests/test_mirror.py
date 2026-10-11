@@ -97,13 +97,42 @@ class TestConsoleSignal:
         capture = f"\x1b[6;6HFINALIZE_DONE\x1b[21;6H{NONCE} "
         assert find_console_signal(capture, None, NONCE) == f"FINALIZE_DONE {NONCE}"
 
-    def test_blocked_needs_no_nonce(self) -> None:
+    def test_blocked_is_read_from_the_run_log_alone(self) -> None:
+        """A blocked word on the console never closes the step.
+
+        Source: issue #17. The run log is the only source of a blocked
+        completion; ``*_BLOCKED`` needs no nonce, so accepting one from the
+        console would let text the agent did not write end the step.
+        """
         assert (
             find_console_signal(
                 "DEVELOPER_BLOCKED: no database", ["DEVELOPER_DONE"], NONCE
             )
-            == "DEVELOPER_BLOCKED:"
+            is None
         )
+        assert (
+            find_console_signal(
+                f"stopping DEVELOPER_BLOCKED {NONCE}",
+                ["DEVELOPER_DONE", "DEVELOPER_BLOCKED"],
+                NONCE,
+            )
+            is None
+        )
+
+    def test_echoed_tool_output_blocked_is_not_a_signal(self) -> None:
+        """A tool result echoed in the console is not the agent's signal."""
+        capture = (
+            '"summary": "resync sync BLOCKED: /x/clio: BLOCKED '
+            '(the index holds staged changes)"'
+        )
+        assert find_console_signal(capture, ["FINALIZE_DONE"], NONCE) is None
+
+    def test_echoed_prompt_blocked_is_not_a_signal(self) -> None:
+        """The task prompt names the blocked form, and the TUI echoes it."""
+        capture = (
+            "(or your full `DEVELOPER_BLOCKED: ...` line instead, which needs no nonce)"
+        )
+        assert find_console_signal(capture, ["DEVELOPER_DONE"], NONCE) is None
 
     def test_blocked_word_in_prose_is_not_a_signal(self) -> None:
         """The agent may name the blocked word while saying it did not fire."""
@@ -111,16 +140,6 @@ class TestConsoleSignal:
         assert (
             find_console_signal(capture, ["DEVELOPER_DONE", "DEVELOPER_BLOCKED"], NONCE)
             is None
-        )
-
-    def test_blocked_beside_the_nonce_is_found(self) -> None:
-        assert (
-            find_console_signal(
-                f"stopping DEVELOPER_BLOCKED {NONCE}",
-                ["DEVELOPER_DONE", "DEVELOPER_BLOCKED"],
-                NONCE,
-            )
-            == "DEVELOPER_BLOCKED"
         )
 
     def test_mirror_signal_finds_a_console_only_signal(self, tmp_path: Path) -> None:
