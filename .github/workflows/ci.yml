@@ -33,10 +33,10 @@ jobs:
         run: uv sync --locked
       - name: Full local gate plus leak scan
         run: make verify
+      # Only the hermetic checks run here. example-dryrun and example-selftest
+      # need real harness CLIs on PATH (opencode, cmd), which runners lack.
       - name: Example and contract checks
         run: |
-          make example-dryrun
-          make example-selftest
           make workers
           make fuzz
           make autoexit
