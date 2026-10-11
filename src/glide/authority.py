@@ -41,12 +41,15 @@ LEDGER_FILENAME = "ledger.json"
 
 # The per-invocation nonce footer, appended to every task file. A signal line
 # must carry the nonce as its own token, which is what stops a mid-run echo of
-# the bare signal word from closing a session or routing a pipeline.
+# the bare signal word from closing a session or routing a pipeline. The two
+# examples use a placeholder for the nonce, never the live one: the footer is
+# read in the console, and a live nonce beside a done-shaped word would let the
+# console scan close the step.
 NONCE_FOOTER = (
     "\n\n## Signal nonce for this invocation: `{nonce}`\n\n"
     "Append this nonce as a separate token after your signal word, e.g. "
-    "`STAGE_DONE {nonce}` (use your own step's signal word; for signals with "
-    "arguments put the nonce last, e.g. `REVIEW_DONE findings=<path> {nonce}`). "
+    "`STAGE_DONE <nonce>` (use your own step's signal word; for signals with "
+    "arguments put the nonce last, e.g. `REVIEW_DONE findings=<path> <nonce>`). "
     "A signal line without this exact nonce is ignored. Nonces quoted from "
     "earlier prompts are stale: use only this one. `*_BLOCKED` lines need no "
     "nonce.\n"

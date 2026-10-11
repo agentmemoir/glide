@@ -103,7 +103,8 @@ step:
 
 Blocked signals need no nonce: ending as blocked is always operator-visible, so
 requiring a token would let a confused agent keep a genuinely blocked run from
-stopping.
+stopping. The blocked rule applies to the run log: the console capture holds the
+agent’s tool output and the echoed task text, so it never ends a step as blocked.
 
 ## Signals
 

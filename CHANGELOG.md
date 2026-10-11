@@ -18,4 +18,8 @@ been released yet.
 - A ledger with attempt authority, a crash journal, and resumable runs.
 - Checks: `doctor`, `selftest`, `check-workers`, `fuzz`, `autoexit`, `nudgecheck`.
 - Documentation under `docs/`.
+- A blocked completion is read from the run log alone: the console-capture
+  scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or
+  task-prompt text ending in `BLOCKED:` cannot stop a step that is still
+  working. ([#18](https://github.com/agentmemoir/glide/pull/18))
 

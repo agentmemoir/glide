@@ -32,11 +32,11 @@ class TestReminderSafety:
     """The rules that keep a nudge from doing damage."""
 
     def test_the_text_is_signal_safe(self) -> None:
-        """No token may end in BLOCKED, or the scan could read a completion.
+        """No token may end in BLOCKED. The console scan ignores a blocked
+        token, so this rule is defence in depth.
 
         Source: reminder.py, "**The text is signal-safe.** It carries no nonce and
-        no token ending in ``BLOCKED``, so the console-mirror scan can never read it
-        as a completion."
+        no token ending in ``BLOCKED``."
         """
         assert is_signal_safe(IDLE_REMIND_TEXT)
         assert not any(t.endswith("BLOCKED") for t in IDLE_REMIND_TEXT.split())

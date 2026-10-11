@@ -255,9 +255,10 @@ def find_console_signal(
     This scans the whole capture as whitespace-separated tokens instead, and
     accepts the nonce as the next token or as the tail of the signal token. The
     per-invocation nonce is still required, so a stale mention of the signal
-    word elsewhere in the console cannot close the session. A blocked word is
-    held to signal form as well, because prose can name it: it counts only as
-    ``SIGNAL_BLOCKED:`` or beside the nonce, never as a bare mid-sentence word.
+    word elsewhere in the console cannot close the session. A blocked
+    completion is read from the run log alone: ``*_BLOCKED`` needs no nonce, and
+    the console carries the agent's own tool output and the echoed task text, so
+    a stray ``BLOCKED:`` here would end a step that is still working.
 
     Args:
         capture: The raw console bytes, or already-decoded text.
@@ -276,14 +277,10 @@ def find_console_signal(
             joined = True
             head = head[: -len(nonce)].rstrip(":")
         if is_blocked(head):
-            # A blocked line is ``SIGNAL_BLOCKED: reason`` and needs no nonce.
-            # In a free token stream that word also appears in ordinary prose
-            # ("... no DEVELOPER_BLOCKED trigger ..."), so accept it only in
-            # signal form: a trailing colon, or the invocation nonce beside it.
-            if token.endswith(":") or joined or nonce is None:
-                return raw
-            if nonce in tokens[index + 1 : index + 3]:
-                return raw
+            # A blocked completion is read from the run log alone. *_BLOCKED
+            # needs no nonce, and the console carries the agent's own tool
+            # output and the echoed task text, so a stray "BLOCKED:" here would
+            # end the step while it is still working.
             continue
         if when:
             matched = next(
