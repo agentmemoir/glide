@@ -105,6 +105,10 @@ def preview(run: Run, args: Any) -> int:
     A preview shows the same harness map a live run would use, and optionally
     prompts for it, but saves nothing: a previewed choice is not kept.
 
+    The report is operator prose on stderr and the payload is JSON on stdout, so
+    the output contract holds here as it does for every other command: a CI job
+    that previews a pipeline parses stdout exactly as it parses a finished run.
+
     Args:
         run: The run to preview.
         args: The parsed command-line arguments.
@@ -123,14 +127,16 @@ def preview(run: Run, args: Any) -> int:
         prompt_plan(run, plan, run.display_any)
     run.plan = plan
     note(render_plan(plan) + "\n  (dry run: nothing saved)")
-    for step_id in run.steps:
-        _preview_step(run, step_id, plan, args)
-    print("dry-run ok: pipeline validates, all steps render")
+    steps = [_preview_step(run, step_id, plan, args) for step_id in run.steps]
+    note("dry-run ok: pipeline validates, all steps render")
+    emit({"state": "dry_run", "run_id": run.run_id, "steps": steps})
     return EXIT_OK
 
 
-def _preview_step(run: Run, step_id: str, plan: dict[str, Any], args: Any) -> None:
-    """Print one step's preview block.
+def _preview_step(
+    run: Run, step_id: str, plan: dict[str, Any], args: Any
+) -> dict[str, Any]:
+    """Report one step's preview as prose, and return its payload row.
 
     Args:
         run: The run being previewed.
@@ -139,24 +145,40 @@ def _preview_step(run: Run, step_id: str, plan: dict[str, Any], args: Any) -> No
         args: The parsed command-line arguments.
 
     Returns:
-        Nothing.
+        The step's row for the preview payload.
     """
     entry = plan["steps"][step_id]
     prompt = render_task(run, step_id, harness_name=entry["display"])
-    print(f"===== step {step_id} =====")
-    print(f"harness: {[option['harness'] for option in entry['options']]}")
-    print(f"planned: {entry['harness']} ({entry['display']})")
+    options = [option["harness"] for option in entry["options"]]
+    task_file = f"{run.run_dir}/{step_id}-task-r1.md"
+    lines = [
+        f"===== step {step_id} =====",
+        f"harness: {options}",
+        f"planned: {entry['harness']} ({entry['display']})",
+    ]
     if entry["skipped"]:
-        print(
+        lines.append(
             "  skipped (CLI binary not on PATH): "
             + ", ".join(
                 f"{item['harness']} ({item['missing_binary']})"
                 for item in entry["skipped"]
             )
         )
-    print(f"prompt: {len(prompt.encode())} bytes -> {run.run_dir}/{step_id}-task-r1.md")
+    lines.append(f"prompt: {len(prompt.encode())} bytes -> {task_file}")
+    note("\n".join(lines))
+    row: dict[str, Any] = {
+        "step": step_id,
+        "planned": entry["harness"],
+        "display": entry["display"],
+        "options": options,
+        "skipped": entry["skipped"],
+        "prompt_bytes": len(prompt.encode()),
+        "task_file": task_file,
+    }
     if getattr(args, "show_prompts", False):
-        print(prompt)
+        note(prompt)
+        row["prompt"] = prompt
+    return row
 
 
 def recover(run: Run, args: Any) -> int:

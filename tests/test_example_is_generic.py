@@ -12,9 +12,15 @@ many, and no engine code may special-case an example, its names, or its paths.
 
 from __future__ import annotations
 
-import re
-
-from test_no_host_leak import HOST_PATH, HOST_POLICY, PHASE, ROOT, _lines, rel
+from test_no_host_leak import (
+    HOME_PATH,
+    HOST_PATH,
+    HOST_POLICY,
+    PHASE,
+    ROOT,
+    lines,
+    rel,
+)
 
 
 class TestExamplesAreGeneric:
@@ -27,7 +33,7 @@ class TestExamplesAreGeneric:
             f"{rel(path)}: {line.strip()}"
             for path in example.rglob("*")
             if path.is_file()
-            for line in _lines(path)
+            for line in lines(path)
             if HOST_PATH.search(line) or PHASE.search(line) or HOST_POLICY.search(line)
         ]
         assert not hits, "host term in the example:\n" + "\n".join(hits[:10])
@@ -38,7 +44,7 @@ class TestExamplesAreGeneric:
             f"{rel(path)}: {line.strip()}"
             for path in (ROOT / "examples").rglob("*")
             if path.is_file()
-            for line in _lines(path)
-            if re.search(r"/Users/|/home/|/private/", line)
+            for line in lines(path)
+            if HOME_PATH.search(line) or HOST_PATH.search(line)
         ]
         assert not hits, "absolute path in the example:\n" + "\n".join(hits[:10])

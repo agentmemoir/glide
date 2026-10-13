@@ -249,7 +249,9 @@ def _run(args: argparse.Namespace) -> int:
         The process exit code.
     """
     if not args.pipeline:
-        note("glide run: --pipeline is required")
+        error = Fail("glide run: --pipeline is required")
+        note(str(error))
+        emit(config_error_payload(error))
         return EXIT_CONFIG
     run = build_run(args)
     if run is None:
@@ -303,7 +305,9 @@ def _selftest(args: argparse.Namespace) -> int:
     from glide.selftest import run_selftest
 
     if not args.pipeline:
-        note("glide selftest: --pipeline is required")
+        error = Fail("glide selftest: --pipeline is required")
+        note(str(error))
+        emit(config_error_payload(error))
         return EXIT_CONFIG
     run = build_run(args)
     if run is None:
@@ -324,7 +328,9 @@ def _doctor(args: argparse.Namespace) -> int:
     from glide.selftest import doctor
 
     if not args.pipeline:
-        note("glide doctor: --pipeline is required")
+        error = Fail("glide doctor: --pipeline is required")
+        note(str(error))
+        emit(config_error_payload(error))
         return EXIT_CONFIG
     try:
         pipe = load_pipeline(Path(args.pipeline))
