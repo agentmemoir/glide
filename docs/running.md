@@ -7,16 +7,13 @@ glide run --pipeline path/to/pipeline.yaml --input key=value
 python -m glide run --pipeline path/to/pipeline.yaml --input key=value
 ```
 
-The installed `glide` console script and `python -m glide` are the same entry
-point. There is no second implementation.
+The installed `glide` console script and `python -m glide` are the same entry point. There is no second implementation.
 
 ## Output and Exit Codes
 
 **stdout is always machine-readable JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the step banner, the harness's own console, the
-resume notice, every idle warning, and the whole `--dry-run` report are on stderr.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, every idle warning, and the whole `--dry-run` report are on stderr.
 
 | code | meaning |
 |---|---|
@@ -25,15 +22,9 @@ resume notice, every idle warning, and the whole `--dry-run` report are on stder
 | `2` | A config error, a declined harness plan, or a usage error. |
 | `130` | The operator pressed Ctrl-C. The resume state is kept. |
 
-Every run outcome writes a JSON payload on stdout, including a dry run and a
-refusal. A config error reports `{"state": "config_error", "error": ...}`; a
-declined or aborted harness plan reports `{"state": "aborted", "reason": ...}`
-instead, because nothing ran and nothing was claimed. A hook failure adds
-`hook_point` and `hook_exit`. The one stdout exception is `--help`, which prints
-usage text.
+Every run outcome writes a JSON payload on stdout, including a dry run and a refusal. A config error reports `{"state": "config_error", "error": ...}`; a declined or aborted harness plan reports `{"state": "aborted", "reason": ...}` instead, because nothing ran and nothing was claimed. A hook failure adds `hook_point` and `hook_exit`. The one stdout exception is `--help`, which prints usage text.
 
-`result-json.md` is the reference for every payload. `troubleshooting.md` starts
-from the code you got.
+`result-json.md` is the reference for every payload. `troubleshooting.md` starts from the code you got.
 
 ## Common Invocations
 
@@ -59,57 +50,31 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 ## Resuming
 
-`--resume` continues from `<run_dir>/resume.json`. A run that finds a resume state
-without being told to resume continues automatically, because that state existing
-means a previous attempt was interrupted.
+`--resume` continues from `<run_dir>/resume.json`. A run that finds a resume state without being told to resume continues automatically, because that state existing means a previous attempt was interrupted.
 
-`--from-step STEP` resumes at a named step, and only after proving that every
-*dominator* of that step—a step every path to it must pass through—has a
-completion record. Jumping to a step whose inputs were never produced would run it
-with no evidence that the work it depends on happened.
+`--from-step STEP` resumes at a named step, and only after proving that every *dominator* of that step—a step every path to it must pass through—has a completion record. Jumping to a step whose inputs were never produced would run it with no evidence that the work it depends on happened.
 
-A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it
-is resumable, so its stale terminal marker is dropped and the run continues.
+A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so its stale terminal marker is dropped and the run continues.
 
 ## The Three States a Step Can End In
 
 **Completed.** The signal matched and the run routed onward.
 
-**Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's
-output and visits are saved, nothing is consumed, and the operator can fix the
-blocker and continue. Blocked is the *resumable* non-success: the resume state is
-kept. The signal is read from the run log; a `*_BLOCKED` word on the console
-capture, or in echoed tool output, does not end the run.
+**Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's output and visits are saved, nothing is consumed, and the operator can fix the blocker and continue. Blocked is the *resumable* non-success: the resume state is kept. The signal is read from the run log; a `*_BLOCKED` word on the console capture, or in echoed tool output, does not end the run.
 
-**Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted`
-state. A cap with no `on_exhausted` is a config error rather than a silent
-continue.
+**Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted` state. A cap with no `on_exhausted` is a config error rather than a silent continue.
 
 ## When a Step Does Not Signal
 
-A step runs until it signals. There is no timeout, because only the operator stops
-a step. But silence is ambiguous—“still working” and “finished and never wrote
-the signal” look the same from outside—so:
+A step runs until it signals. There is no timeout, because only the operator stops a step. But silence is ambiguous—“still working” and “finished and never wrote the signal” look the same from outside—so:
 
-- After a quiet interval the engine prints the **exact** command to write the
-  signal, not a description of it. An operator who has to reconstruct the quoting
-  will get it wrong, and a wrong signal line is worse than none.
-- That line **leads with a liveness check, not with the command.** A silent screen
-  is not evidence of a finished agent: a TUI can sit through a long thinking block
-  emitting nothing at all, with no progress indicator. Compare the console capture
-  size twice, 30 s apart, and treat a growing capture as an agent still working.
-- On the pty path it also types a short reminder into the harness's own input. The
-  reminder can never complete a step: its text carries no nonce and no token ending
-  in `BLOCKED`, it is only ever sent to a CLI whose permissions are already
-  auto-approved, it is skipped when the console tail looks like a confirmation
-  prompt or still shows turn markers, and a recent operator keystroke holds it off
-  for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the
-  engine presses Enter again—see the caveat below.
+- After a quiet interval the engine prints the **exact** command to write the signal, not a description of it. An operator who has to reconstruct the quoting will get it wrong, and a wrong signal line is worse than none.
+- That line **leads with a liveness check, not with the command.** A silent screen is not evidence of a finished agent: a TUI can sit through a long thinking block emitting nothing at all, with no progress indicator. Compare the console capture size twice, 30 s apart, and treat a growing capture as an agent still working.
+- On the pty path it also types a short reminder into the harness's own input. The reminder can never complete a step: its text carries no nonce and no token ending in `BLOCKED`, it is only ever sent to a CLI whose permissions are already auto-approved, it is skipped when the console tail looks like a confirmation prompt or still shows turn markers, and a recent operator keystroke holds it off for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the engine presses Enter again—see the caveat below.
 
 ### The Reminder Is Best-Effort, and the Audit Says Why
 
-`reminders.log` in the run directory records **every** decision, not only the
-deliveries. A line naming a gate means the message was suppressed, and by what:
+`reminders.log` in the run directory records **every** decision, not only the deliveries. A line naming a gate means the message was suppressed, and by what:
 
 | Gate | Meaning |
 | --- | --- |
@@ -125,55 +90,27 @@ deliveries. A line naming a gate means the message was suppressed, and by what:
 
 An empty `reminders.log` means no gate fired and nothing was sent either.
 
-**A gate line goes to that file, not to your terminal.** It records something the
-engine did *not* do, and there is nothing for you to do about it: no action, and
-no answer you can give that changes what the engine does next. It is kept there so
-that a later question—“why did no reminder arrive?”—has a file to answer it.
+**A gate line goes to that file, not to your terminal.** It records something the engine did *not* do, and there is nothing for you to do about it: no action, and no answer you can give that changes what the engine does next. It is kept there so that a later question—“why did no reminder arrive?”—has a file to answer it.
 
-The rule, rather than a list, because lines are added over time: **a line you can
-act on goes to stderr; a line that only records something the engine did not do
-stays in the sidecar.** A delivered reminder and the quiet-interval recovery line
-are on your terminal because they ask for a decision. Stderr is not reserved for
-those two—an attach mode that costs you a mechanism is announced too—but a
-line that is the same on every step of every run is recorded rather than printed.
+The rule, rather than a list, because lines are added over time: **a line you can act on goes to stderr; a line that only records something the engine did not do stays in the sidecar.** A delivered reminder and the quiet-interval recovery line are on your terminal because they ask for a decision. Stderr is not reserved for those two—an attach mode that costs you a mechanism is announced too—but a line that is the same on every step of every run is recorded rather than printed.
 
-**A keystroke only counts if it looks like typing.** A recent printable keystroke
-holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard
-owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do
-not, so on an unattended host they cannot delay the reminder to a finished agent.
+**A keystroke only counts if it looks like typing.** A recent printable keystroke holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do not, so on an unattended host they cannot delay the reminder to a finished agent.
 
-**Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into
-their TUI while the agent is idle and never submit it—opencode issue 20529, closed
-as “not planned”. The re-sent Enter exists because of that, and it is the only
-recovery available from outside the process, but it is not a guarantee. To find out
-what your CLI does, run `glide nudgecheck` (hermetic, no spend), then type a short
-line and Enter into a real idle TUI and watch whether the turn starts.
+**Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into their TUI while the agent is idle and never submit it—opencode issue 20529, closed as “not planned”. The re-sent Enter exists because of that, and it is the only recovery available from outside the process, but it is not a guarantee. To find out what your CLI does, run `glide nudgecheck` (hermetic, no spend), then type a short line and Enter into a real idle TUI and watch whether the turn starts.
 
-If the work really is done and the signal was simply never written, recover it
-explicitly:
+If the work really is done and the signal was simply never written, recover it explicitly:
 
 ```sh
 glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 ```
 
-This appends the signal to the step's run log, records the completion through the
-same journal the router uses, and advances the resume state. No harness is invoked
-and rotation is untouched, because no new invocation happened. It refuses a signal
-that matches no edge, and refuses a step at its round cap unless you add `--force`.
+This appends the signal to the step's run log, records the completion through the same journal the router uses, and advances the resume state. No harness is invoked and rotation is untouched, because no new invocation happened. It refuses a signal that matches no edge, and refuses a step at its round cap unless you add `--force`.
 
-Verify the work before you use it. `--mark-done` is a statement that the work is
-finished, and the engine takes it at your word. Do not run it while the live run is
-still attached: two processes writing one run directory produce two completion
-records for one step, and the rotation counters are written from the recovery's own
-view of them, which can lower them
-([#43](https://github.com/agentmemoir/glide/issues/43)).
+Verify the work before you use it. `--mark-done` is a statement that the work is finished, and the engine takes it at your word. Do not run it while the live run is still attached: two processes writing one run directory produce two completion records for one step, and the rotation counters are written from the recovery's own view of them, which can lower them ([#43](https://github.com/agentmemoir/glide/issues/43)).
 
 ### The Reminder Schedule
 
-The values live in `src/glide/reminder.py` as module constants. No configuration key
-and no environment variable changes them; a caller that embeds the engine passes
-its own plan, which is how the test suite compresses the schedule to run in a
-second.
+The values live in `src/glide/reminder.py` as module constants. No configuration key and no environment variable changes them; a caller that embeds the engine passes its own plan, which is how the test suite compresses the schedule to run in a second.
 
 | setting | default | meaning |
 | --- | --- | --- |
@@ -185,14 +122,11 @@ second.
 | `IDLE_REMIND_RESUBMIT_S` | 2 s | How long to wait before pressing Enter again. |
 | `IDLE_REMIND_SUBMIT_TRIES` | 3 | How many extra Enters a reminder may send while the console stays flat. |
 
-The two caps are why a long step cannot be typed at indefinitely. The per-quiet-
-period allowance refills when the harness produces output again; the
-per-invocation allowance does not.
+The two caps are why a long step cannot be typed at indefinitely. The per-quiet- period allowance refills when the harness produces output again; the per-invocation allowance does not.
 
 ### Why the Reminder Is Shaped This Way
 
-The alternatives, and what each one does not fix, so the next change is chosen
-against something rather than by taste:
+The alternatives, and what each one does not fix, so the next change is chosen against something rather than by taste:
 
 | Option | Fixes | Leaves broken |
 | --- | --- | --- |
@@ -203,17 +137,13 @@ against something rather than by taste:
 | Type the text but never press Enter | cannot submit a human's fragment | the message is never delivered at all |
 | Deliver out of band, through the CLI's own API | immune to TUI submission state | needs a per-CLI sender; `nudge.deliver` is the seam |
 
-The chosen set is the one needing no TUI-specific knowledge. That is also its
-limit: everything here is best-effort, which is why the recovery line and
-`--mark-done` remain the operator's real tools.
+The chosen set is the one needing no TUI-specific knowledge. That is also its limit: everything here is best-effort, which is why the recovery line and `--mark-done` remain the operator's real tools.
 
 ## Host Behaviour
 
-Anything specific to your project—claiming work, syncing, notifying, publishing—
-belongs in hooks, not in the engine. See `hooks.md`.
+Anything specific to your project—claiming work, syncing, notifying, publishing— belongs in hooks, not in the engine. See `hooks.md`.
 
-The engine decides the harness plan *before* the `pre_run` hook, so a plan this run
-cannot honour stops it having claimed anything.
+The engine decides the harness plan *before* the `pre_run` hook, so a plan this run cannot honour stops it having claimed anything.
 
 ## Checks
 
@@ -227,14 +157,9 @@ glide autoexit                           # scripted auto-exit checks, no spend
 glide nudgecheck                         # scripted idle-reminder checks over a pty
 ```
 
-A check that cannot be answered in the current environment is reported as
-**skipped**, never as a failure. A model catalog that is not configured is an
-environment gap, and reporting it as a failure would train you to ignore red
-output—which is how a real failure gets missed.
+A check that cannot be answered in the current environment is reported as **skipped**, never as a failure. A model catalog that is not configured is an environment gap, and reporting it as a failure would train you to ignore red output—which is how a real failure gets missed.
 
-`--dry-run`, `--check-workers`, and the test suite create nothing outside a temp
-directory. `glide fuzz` generates random pipelines in temp directories and asserts
-the router's invariants on each.
+`--dry-run`, `--check-workers`, and the test suite create nothing outside a temp directory. `glide fuzz` generates random pipelines in temp directories and asserts the router's invariants on each.
 
 ## From a Source Tree
 
@@ -245,6 +170,4 @@ uv sync
 uv run glide run --pipeline pipeline.yaml --input ...
 ```
 
-If a caller genuinely cannot install the package, it may invoke the module form
-with an explicit `PYTHONPATH`. That is a caller decision, not a reason for the
-engine to mutate its own import path.
+If a caller genuinely cannot install the package, it may invoke the module form with an explicit `PYTHONPATH`. That is a caller decision, not a reason for the engine to mutate its own import path.

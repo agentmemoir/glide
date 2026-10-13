@@ -1,11 +1,8 @@
 # Glide Documentation
 
-glide is a deterministic pipeline engine for coding-agent CLIs. The engine is
-generic: it knows nothing about any host project's phases, roadmaps, or issue
-trackers. These documents are the whole of it.
+glide is a deterministic pipeline engine for coding-agent CLIs. The engine is generic: it knows nothing about any host project's phases, roadmaps, or issue trackers. These documents are the whole of it.
 
-Start with the [project README](../README.md) for what glide is, then
-[install.md](install.md) to get it running.
+Start with the [project README](../README.md) for what glide is, then [install.md](install.md) to get it running.
 
 ## First Steps
 
@@ -36,9 +33,7 @@ Start with the [project README](../README.md) for what glide is, then
 
 ## Worked Example
 
-[`examples/`](../examples/) holds one pipeline—draft → review → revise →
-finalize—with its stages and a worker, and
-[`examples/README.md`](../examples/README.md) walks through it.
+[`examples/`](../examples/) holds one pipeline—draft → review → revise → finalize—with its stages and a worker, and [`examples/README.md`](../examples/README.md) walks through it.
 
 ## Contributing and Policy
 

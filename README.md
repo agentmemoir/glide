@@ -37,22 +37,16 @@ The installed `glide` command and `python -m glide` share one entry point.
 
 # Platform Support
 
-glide is tested on macOS and Linux, and CI runs the gate on Ubuntu with Python
-3.11, 3.12, and 3.13.
+glide is tested on macOS and Linux, and CI runs the gate on Ubuntu with Python 3.11, 3.12, and 3.13.
 
-The attached-session path needs a pty, which POSIX systems provide. Where the
-`pty` modules are absent, a step still runs, but there is no console capture and
-no idle reminder, and the step announces that on stderr rather than pretending
-the mechanism is in place.
+The attached-session path needs a pty, which POSIX systems provide. Where the `pty` modules are absent, a step still runs, but there is no console capture and no idle reminder, and the step announces that on stderr rather than pretending the mechanism is in place.
 
 # Supported Harnesses
 
 A harness id names one coding-agent CLI, one model, and optionally a reasoning
 effort: `<cli>:<provider>/<model>[@<effort>]`.
 
-Eight adapters ship: `opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`,
-`cline`, and `codex`. [docs/harnesses.md](docs/harnesses.md) carries the single
-table of CLIs and binaries, the per-CLI launch shapes, the aliases, and rotation.
+Eight adapters ship: `opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`, `cline`, and `codex`. [docs/harnesses.md](docs/harnesses.md) carries the single table of CLIs and binaries, the per-CLI launch shapes, the aliases, and rotation.
 
 # Documentation
 

@@ -1,12 +1,10 @@
 # Installing glide
 
-glide is a Python package. It needs Python 3.11 or newer and has one runtime
-dependency, PyYAML.
+glide is a Python package. It needs Python 3.11 or newer and has one runtime dependency, PyYAML.
 
 ## From a checkout
 
-This is the path every version so far has run from, and the one the test suite
-exercises:
+This is the path every version so far has run from, and the one the test suite exercises:
 
 ```sh
 git clone https://github.com/agentmemoir/glide.git
@@ -14,24 +12,20 @@ cd glide
 uv tool install --force .        # the same command `make install` runs
 ```
 
-`uv tool install` puts the `glide` console script on your PATH and keeps it in an
-environment of its own, so nothing else you install can disturb it.
+`uv tool install` puts the `glide` console script on your PATH and keeps it in an environment of its own, so nothing else you install can disturb it.
 
-To work inside the project instead, `uv sync` installs the runtime plus the `dev`
-dependency group from `uv.lock`, and every command runs through `uv run`:
+To work inside the project instead, `uv sync` installs the runtime plus the `dev` dependency group from `uv.lock`, and every command runs through `uv run`:
 
 ```sh
 uv sync
 uv run glide doctor --pipeline examples/pipeline.yaml
 ```
 
-There is no virtualenv to activate. `uv.lock` is the lockfile, and it is never
-edited by hand.
+There is no virtualenv to activate. `uv.lock` is the lockfile, and it is never edited by hand.
 
 ## From a distribution
 
-The distribution is named `glide-code`; the import package and the console script
-are both `glide`. A published release therefore installs as:
+The distribution is named `glide-code`; the import package and the console script are both `glide`. A published release therefore installs as:
 
 ```sh
 uv tool install glide-code       # the CLI on your PATH
@@ -40,24 +34,16 @@ uv add glide-code                # or as a dependency of a project
 
 ## The Python versions
 
-Python 3.11, 3.12, and 3.13 are tested in CI on Ubuntu, and the package declares
-`requires-python = ">=3.11"`. See [the README](../README.md#platform-support) for
-the supported operating systems and the pty requirement of the attached-session
-path.
+Python 3.11, 3.12, and 3.13 are tested in CI on Ubuntu, and the package declares `requires-python = ">=3.11"`. See [the README](../README.md#platform-support) for the supported operating systems and the pty requirement of the attached-session path.
 
 ## Install a harness CLI
 
-glide drives other coding-agent CLIs; it does not ship them. A run needs at least
-one of the CLIs its stages name to be installed, so install at least one and check
-the setup before the first run:
+glide drives other coding-agent CLIs; it does not ship them. A run needs at least one of the CLIs its stages name to be installed, so install at least one and check the setup before the first run:
 
 ```sh
 glide doctor --pipeline examples/pipeline.yaml
 ```
 
-`doctor` names every harness id the pipeline needs, the executable each one needs,
-and whether it is installed. A check that cannot be answered in this environment
-is reported as **skipped**, never as a failure.
+`doctor` names every harness id the pipeline needs, the executable each one needs, and whether it is installed. A check that cannot be answered in this environment is reported as **skipped**, never as a failure.
 
-Next: [running.md](running.md) for the invocations, or
-[troubleshooting.md](troubleshooting.md) when the first run stops.
+Next: [running.md](running.md) for the invocations, or [troubleshooting.md](troubleshooting.md) when the first run stops.

@@ -1,41 +1,19 @@
 # Changelog
 
-Notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The project is in beta and has run in production since September 2026, from a
-source checkout. Its current version is `0.1.0`, which no release has published
-yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
+The project is in beta and has run in production since September 2026, from a source checkout. Its current version is `0.1.0`, which no release has published yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
 
 ## [Unreleased]
 
-- `glide run` renders a stage prompt, launches a coding-agent CLI attached, reads
-  its final-line signal, and routes to the next stage.
-- Layout-agnostic pipeline and stage formats, with strict, fail-closed
-  validation.
-- Harness CLI adapters—`opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`,
-  `cline`, `codex`—with model/effort ids and cross-run rotation.
-- Lifecycle hooks (`pre_run`, `pre_step`, `post_step`, `post_run`, `on_blocked`,
-  `on_interrupt`) as the engine's only host seam.
+- `glide run` renders a stage prompt, launches a coding-agent CLI attached, reads its final-line signal, and routes to the next stage.
+- Layout-agnostic pipeline and stage formats, with strict, fail-closed validation.
+- Harness CLI adapters—`opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`, `cline`, `codex`—with model/effort ids and cross-run rotation.
+- Lifecycle hooks (`pre_run`, `pre_step`, `post_step`, `post_run`, `on_blocked`, `on_interrupt`) as the engine's only host seam.
 - A ledger with attempt authority, a crash journal, and resumable runs.
 - Checks: `doctor`, `selftest`, `check-workers`, `fuzz`, `autoexit`, `nudgecheck`.
 - Documentation under `docs/`.
-- A blocked completion is read from the run log alone: the console-capture
-  scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or
-  task-prompt text ending in `BLOCKED:` cannot stop a step that is still
-  working. ([#18](https://github.com/agentmemoir/glide/pull/18))
-- stdout is machine-readable on every path. `glide run --dry-run` writes its payload
-  as JSON on stdout and its human report on stderr; the step banner and the
-  harness's own console moved from stdout to stderr, so a host script can parse a
-  live run; and a usage error, or a missing `--pipeline` on `run`, `selftest`,
-  `doctor`, or `check-workers`, answers with a `config_error` payload that names the
-  problem. The dry-run payload no longer carries `run_id`, `task_file`, or a copy of
-  the prompt, none of which a preview writes, and `--show-prompts` no longer changes
-  the payload. `--version` reads the version from the distribution that installs the
-  `glide` command, so a clean install reports a number instead of `unknown`.
-  ([#45](https://github.com/agentmemoir/glide/pull/45))
-- First-release documentation: an install page, a troubleshooting page, a
-  result-payload reference, and a guide to adding a harness adapter.
-  ([#44](https://github.com/agentmemoir/glide/pull/44))
+- A blocked completion is read from the run log alone: the console-capture scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or task-prompt text ending in `BLOCKED:` cannot stop a step that is still working. ([#18](https://github.com/agentmemoir/glide/pull/18))
+- stdout is machine-readable on every path. `glide run --dry-run` writes its payload as JSON on stdout and its human report on stderr; the step banner and the harness's own console moved from stdout to stderr, so a host script can parse a live run; and a usage error, or a missing `--pipeline` on `run`, `selftest`, `doctor`, or `check-workers`, answers with a `config_error` payload that names the problem. The dry-run payload no longer carries `run_id`, `task_file`, or a copy of the prompt, none of which a preview writes, and `--show-prompts` no longer changes the payload. `--version` reads the version from the distribution that installs the `glide` command, so a clean install reports a number instead of `unknown`. ([#45](https://github.com/agentmemoir/glide/pull/45))
+- First-release documentation: an install page, a troubleshooting page, a result-payload reference, and a guide to adding a harness adapter. ([#44](https://github.com/agentmemoir/glide/pull/44))
 

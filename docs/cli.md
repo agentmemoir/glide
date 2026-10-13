@@ -1,27 +1,18 @@
 # The `glide` Command Line
 
-One codebase, two ways in: the installed `glide` console script and
-`python -m glide` call the same entry point. There is no second code path.
+One codebase, two ways in: the installed `glide` console script and `python -m glide` call the same entry point. There is no second code path.
 
 ## The Output Contract
 
 **stdout is always JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the step banner, the harness's own console, the
-resume notice, every idle warning, and the whole `--dry-run` report are on stderr.
-A dry run follows the same contract as every other command: the payload on stdout
-is the plan.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, every idle warning, and the whole `--dry-run` report are on stderr. A dry run follows the same contract as every other command: the payload on stdout is the plan.
 
-A refusal is an outcome like any other, so it carries a payload too. All four
-pipeline commands answer a missing `--pipeline` with a `config_error` payload, and
-so does a usage error the argument parser refuses itself.
+A refusal is an outcome like any other, so it carries a payload too. All four pipeline commands answer a missing `--pipeline` with a `config_error` payload, and so does a usage error the argument parser refuses itself.
 
-The one exception is `--help`: it prints usage text to stdout, where command-line
-convention expects it.
+The one exception is `--help`: it prints usage text to stdout, where command-line convention expects it.
 
-`result-json.md` is the reference for the payload. The exit codes are in
-`running.md`, in context.
+`result-json.md` is the reference for the payload. The exit codes are in `running.md`, in context.
 
 ## Commands
 
@@ -35,12 +26,9 @@ convention expects it.
 | `autoexit` | Scripted auto-exit checks with a fake harness (no spend). | — |
 | `nudgecheck` | Scripted idle-reminder checks over a pty (no spend). | — |
 
-`glide --version` takes no subcommand: it prints the installed version as JSON and
-exits.
+`glide --version` takes no subcommand: it prints the installed version as JSON and exits.
 
-A check that cannot be answered in the current environment is reported as
-**skipped**, never as a failure: a missing model catalog is an environment gap,
-and reporting it as a failure would train you to ignore red output.
+A check that cannot be answered in the current environment is reported as **skipped**, never as a failure: a missing model catalog is an environment gap, and reporting it as a failure would train you to ignore red output.
 
 ## Pipeline Flags
 
@@ -66,19 +54,13 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--repin-reason TEXT` | Why the commit moved. Required with `--repin-head`. |
 | `--hooks-override PATH` | Host-local hook override file to read instead of the default. |
 
-The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are
-covered in `ledger.md`. Hooks are covered in `hooks.md`.
+The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are covered in `ledger.md`. Hooks are covered in `hooks.md`.
 
 ### `--customize-harness` Applies Only to a Run That Starts Harnesses
 
-Combining it with a flag that never starts one is a usage error, not a silent
-no-op: silently ignoring the flag would leave the operator believing they had
-chosen a model.
+Combining it with a flag that never starts one is a usage error, not a silent no-op: silently ignoring the flag would leave the operator believing they had chosen a model.
 
-That covers the subcommands that start no harness — `fuzz`, `autoexit`,
-`nudgecheck`, `selftest`, `doctor`, and `check-workers` — and the flags that end
-the command before a harness would start: `--audit-ledger`, `--migrate-ledger`,
-`--repin-head`, `--mark-done`, and `--reset-rotation`.
+That covers the subcommands that start no harness — `fuzz`, `autoexit`, `nudgecheck`, `selftest`, `doctor`, and `check-workers` — and the flags that end the command before a harness would start: `--audit-ledger`, `--migrate-ledger`, `--repin-head`, `--mark-done`, and `--reset-rotation`.
 
 ## See Also
 

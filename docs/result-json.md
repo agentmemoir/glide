@@ -1,12 +1,8 @@
 # The Payload on stdout
 
-Every run writes JSON to stdout and puts operator prose on stderr. This page is
-the reference for what is on stdout.
+Every run writes JSON to stdout and puts operator prose on stderr. This page is the reference for what is on stdout.
 
-Prose means everything else the engine says: the harness plan, the step banner,
-the harness's own console, every idle reminder, and every refusal sentence. The
-one stdout exception is `--help`, which prints usage text where command-line
-convention expects it.
+Prose means everything else the engine says: the harness plan, the step banner, the harness's own console, every idle reminder, and every refusal sentence. The one stdout exception is `--help`, which prints usage text where command-line convention expects it.
 
 ```sh
 glide run --pipeline pipeline.yaml --input task=README.md | jq .state
@@ -14,8 +10,7 @@ glide run --pipeline pipeline.yaml --input task=README.md | jq .state
 
 ## Two shapes, one rule
 
-The payload answers one question: **what happened.** Its `state` says which shape
-it is, and the keys beside `state` belong to that shape.
+The payload answers one question: **what happened.** Its `state` says which shape it is, and the keys beside `state` belong to that shape.
 
 | `state` | when | keys beside `state` |
 |---|---|---|
@@ -27,17 +22,11 @@ it is, and the keys beside `state` belong to that shape.
 | `aborted` | the harness plan was declined | `reason` |
 | `interrupted` | the operator pressed Ctrl-C | `resume` |
 
-A terminal state name is whatever the pipeline's `ends` list declares. Two names
-carry engine meaning on top of that. `completed` is the one the engine reads as
-success, and it is what makes the exit code `0`. `blocked` is the resumable
-non-success, so its resume state is kept. Any other end name, such as `rejected`,
-is terminal without being a success, which is exit code `1`. A run that ended at
-`on_exhausted` carries that state's name too.
+A terminal state name is whatever the pipeline's `ends` list declares. Two names carry engine meaning on top of that. `completed` is the one the engine reads as success, and it is what makes the exit code `0`. `blocked` is the resumable non-success, so its resume state is kept. Any other end name, such as `rejected`, is terminal without being a success, which is exit code `1`. A run that ended at `on_exhausted` carries that state's name too.
 
 ## The run result
 
-A finished run, a blocked run, and a `--mark-done` recovery all carry the same
-result body. The same object is written to `<run_dir>/run.json`.
+A finished run, a blocked run, and a `--mark-done` recovery all carry the same result body. The same object is written to `<run_dir>/run.json`.
 
 ```json
 {
@@ -49,8 +38,7 @@ result body. The same object is written to `<run_dir>/run.json`.
 }
 ```
 
-`hooks` travels inside the result so a run stays reconstructible even when a
-host-local override changed which hooks ran.
+`hooks` travels inside the result so a run stays reconstructible even when a host-local override changed which hooks ran.
 
 ### A `transcript` row
 
@@ -85,8 +73,7 @@ One entry per completion, holding the operator-facing audit record.
 | `usage_file` | Optional. The usage record for this invocation, when the CLI keeps one. |
 | `recovered_at` | Optional. The UTC timestamp, on a `--mark-done` recovery. |
 
-The prompt is hashed rather than embedded because the task file is already on
-disk and hashed in the ledger. `docs/ledger.md` covers the ledger.
+The prompt is hashed rather than embedded because the task file is already on disk and hashed in the ledger. `docs/ledger.md` covers the ledger.
 
 ### A `hooks` entry
 
@@ -104,12 +91,9 @@ One entry per hook invocation, in the order the points were reached.
 
 ## The dry-run payload
 
-`--dry-run` writes no run state, so its payload is the plan instead of a
-transcript. The human report is on stderr.
+`--dry-run` writes no run state, so its payload is the plan instead of a transcript. The human report is on stderr.
 
-It names no run and no file, because there is nothing on disk to name: a preview
-creates no run directory and renders no task file. The task path appears in the
-stderr report, for the person about to run the pipeline for real.
+It names no run and no file, because there is nothing on disk to name: a preview creates no run directory and renders no task file. The task path appears in the stderr report, for the person about to run the pipeline for real.
 
 ```json
 {
@@ -127,15 +111,11 @@ stderr report, for the person about to run the pipeline for real.
 }
 ```
 
-`skipped` holds an object per skipped harness, each with `harness` and
-`missing_binary`. `prompt_bytes` reports how large the rendered prompt is.
+`skipped` holds an object per skipped harness, each with `harness` and `missing_binary`. `prompt_bytes` reports how large the rendered prompt is.
 
-`--show-prompts` prints the full rendered prompt on stderr. It does not change the
-payload: it is a display flag, and a flag that exists for the person at the
-terminal must not change the shape a script parses.
+`--show-prompts` prints the full rendered prompt on stderr. It does not change the payload: it is a display flag, and a flag that exists for the person at the terminal must not change the shape a script parses.
 
-A step that resolves to no installed CLI stops the run as a `config_error` before
-the payload is built, so a successful dry run always has a `planned` harness.
+A step that resolves to no installed CLI stops the run as a `config_error` before the payload is built, so a successful dry run always has a `planned` harness.
 
 ## The failure payloads
 
@@ -146,18 +126,13 @@ the payload is built, so a successful dry run always has a `planned` harness.
 {"state": "interrupted", "resume": "runs/example-000001/resume.json"}
 ```
 
-A config error stops the run before it can claim anything. A declined harness plan
-reports `aborted` instead, because nothing ran and nothing was claimed. A hook
-failure adds the point and the hook's own exit status, because "a hook failed"
-without either is not actionable.
+A config error stops the run before it can claim anything. A declined harness plan reports `aborted` instead, because nothing ran and nothing was claimed. A hook failure adds the point and the hook's own exit status, because "a hook failed" without either is not actionable.
 
-`interrupted` is the one payload that names a file: the resume state, which is how
-the operator gets back in.
+`interrupted` is the one payload that names a file: the resume state, which is how the operator gets back in.
 
 ## The ledger reports
 
-`--audit-ledger`, `--migrate-ledger`, and `--repin-head` emit their own reports
-instead of a run result. `docs/ledger.md` describes them.
+`--audit-ledger`, `--migrate-ledger`, and `--repin-head` emit their own reports instead of a run result. `docs/ledger.md` describes them.
 
 ## See Also
 

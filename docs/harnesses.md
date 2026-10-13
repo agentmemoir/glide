@@ -1,15 +1,12 @@
 # Harness CLIs
 
-A harness id names one coding-agent CLI, one model, and optionally a reasoning
-effort:
+A harness id names one coding-agent CLI, one model, and optionally a reasoning effort:
 
 ```
 <cli>:<provider>/<model>[@<effort>]
 ```
 
-Provider and effort are both optional. The id is the **only** place a model is
-named in a pipeline, which is what lets one stage rotate across several models
-without the engine or the pipeline knowing anything about them.
+Provider and effort are both optional. The id is the **only** place a model is named in a pipeline, which is what lets one stage rotate across several models without the engine or the pipeline knowing anything about them.
 
 ```
 opencode:go/deepseek-v4.1-flash@high
@@ -29,160 +26,83 @@ cmd:deepseek/deepseek-v4-flash@max
 | `cline` | `cline` | Interactive TUI via `-i`; headless act-mode is never used. |
 | `codex` | `codex` | Interactive TUI; model and effort injected as config; `exec` is never used. |
 
-A present but unknown `@effort` is a config error. Known efforts are `none`,
-`minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised
-effort would otherwise reach the CLI as a typo and fail much later, mid-step.
+A present but unknown `@effort` is a config error. Known efforts are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised effort would otherwise reach the CLI as a typo and fail much later, mid-step.
 
 ## Every Adapter Launches Interactively
 
-That is not a style choice. The engine ends a step by watching for the agent's
-final-line signal, and a CLI's headless mode exits as soon as the turn goes idle—
-which silently drops the signal whenever an agent pauses, for example while a
-background task finishes. The session must stay open until the stage signals, so
-the engine can then close it on purpose.
+That is not a style choice. The engine ends a step by watching for the agent's final-line signal, and a CLI's headless mode exits as soon as the turn goes idle— which silently drops the signal whenever an agent pauses, for example while a background task finishes. The session must stay open until the stage signals, so the engine can then close it on purpose.
 
-A nonzero harness exit therefore does **not** fail a step when the run log carries
-a valid signal: a TUI closed on purpose exits nonzero by design. A missing or empty
-log always fails, because there is no evidence the step ran.
+A nonzero harness exit therefore does **not** fail a step when the run log carries a valid signal: a TUI closed on purpose exits nonzero by design. A missing or empty log always fails, because there is no evidence the step ran.
 
 ## The Harness Receives a Pointer, Not the Prompt
 
-Every adapter passes a short pointer to the task file, which the harness reads
-first. That keeps the invocation argument list small, keeps the prompt in one
-reviewable file, and means a resumed or re-rendered task does not change how the
-CLI was called.
+Every adapter passes a short pointer to the task file, which the harness reads first. That keeps the invocation argument list small, keeps the prompt in one reviewable file, and means a resumed or re-rendered task does not change how the CLI was called.
 
-The pointer restates the run-log contract, because an agent that summarised in chat
-may believe it is finished. Chat text alone never counts.
+The pointer restates the run-log contract, because an agent that summarised in chat may believe it is finished. Chat text alone never counts.
 
 ## Per-CLI Shapes Worth Knowing
 
 ### `opencode`
 
-The root TUI has no `--model` or `--agent` flag, so the model and the stage's
-effort are injected as config through `OPENCODE_CONFIG_CONTENT`: the root `model`
-carries provider/model, and an effort adds a default primary agent whose model
-selector is `provider/model#variant`.
+The root TUI has no `--model` or `--agent` flag, so the model and the stage's effort are injected as config through `OPENCODE_CONFIG_CONTENT`: the root `model` carries provider/model, and an effort adds a default primary agent whose model selector is `provider/model#variant`.
 
-`--standalone` gives the TUI its own server so it reads that injected config.
-Without it the TUI attaches to a shared background service and ignores it, which
-silently runs the stage on the wrong model. `--auto` auto-approves permissions.
+`--standalone` gives the TUI its own server so it reads that injected config. Without it the TUI attaches to a shared background service and ignores it, which silently runs the stage on the wrong model. `--auto` auto-approves permissions.
 
-`--prompt` pre-fills the input box but does not send it, so the engine presses
-Enter until the stage starts.
+`--prompt` pre-fills the input box but does not send it, so the engine presses Enter until the stage starts.
 
 ### `agy`
 
-`-i` takes the prompt as its *value*, so it must come last. Placed earlier it
-swallows the following token as prompt text, which silently sends `--model` to the
-agent instead of the CLI.
+`-i` takes the prompt as its *value*, so it must come last. Placed earlier it swallows the following token as prompt text, which silently sends `--model` to the agent instead of the CLI.
 
 ### `cursor`
 
-`agent [--model <model>] <pointer>`. The model flag is omitted entirely for
-`auto`.
+`agent [--model <model>] <pointer>`. The model flag is omitted entirely for `auto`.
 
 ### `hermes`
 
-`--usage-file` is a top-level flag and goes **before** the `chat` subcommand, or
-hermes rejects the invocation. hermes is the one CLI that writes its own usage
-report, so its usage file is the one the CLI produced rather than one the engine
-assembled.
+`--usage-file` is a top-level flag and goes **before** the `chat` subcommand, or hermes rejects the invocation. hermes is the one CLI that writes its own usage report, so its usage file is the one the CLI produced rather than one the engine assembled.
 
 ### Token Usage
 
-The engine records what each step cost for `opencode` and `cmd`, the two CLIs
-that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, `cline`,
-and `codex` are recorded as unsupported rather than as zero, so a missing number
-is never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event;
-an unsupported usage record never clears it.
+The engine records what each step cost for `opencode` and `cmd`, the two CLIs that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, `cline`, and `codex` are recorded as unsupported rather than as zero, so a missing number is never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event; an unsupported usage record never clears it.
 
-Usage is read after a step finishes, including a failed or interrupted attempt,
-and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one
-JSON object per attempt holding the per-call list and its total. A failed step
-still writes its usage file even though it has no event. Nothing about a step's
-verdict depends on it: an unreadable record, a CLI with no reader, and a moved
-storage layout all leave the step's own result untouched.
+Usage is read after a step finishes, including a failed or interrupted attempt, and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one JSON object per attempt holding the per-call list and its total. A failed step still writes its usage file even though it has no event. Nothing about a step's verdict depends on it: an unreadable record, a CLI with no reader, and a moved storage layout all leave the step's own result untouched.
 
-`opencode` has no name flag for a new session, so its record is found by working
-directory plus the moment the step began. The listing scopes by repository
-rather than by directory, so the directory filter is the engine's own: only
-entries whose `directory` names this step's directory are considered. `cmd`
-sessions are launched with a unique `-n glide-<step>-r<attempt>` display name
-and looked up by that name first; the transcript header's `cwd` and `timestamp`
-plus the step's start moment are the fallback. In both paths only the newest
-matching candidate is read, the whole read shares a wall-clock deadline, and an
-empty newest match stays empty rather than becoming a neighbour's numbers.
+`opencode` has no name flag for a new session, so its record is found by working directory plus the moment the step began. The listing scopes by repository rather than by directory, so the directory filter is the engine's own: only entries whose `directory` names this step's directory are considered. `cmd` sessions are launched with a unique `-n glide-<step>-r<attempt>` display name and looked up by that name first; the transcript header's `cwd` and `timestamp` plus the step's start moment are the fallback. In both paths only the newest matching candidate is read, the whole read shares a wall-clock deadline, and an empty newest match stays empty rather than becoming a neighbour's numbers.
 
 ### `cmd` (Command Code)
 
-Never `-p`: a headless run would exit before writing its signal. `--trust` skips
-the project trust prompt, `--yolo` auto-approves permissions, and the pointer is
-the positional initial message so it comes last.
+Never `-p`: a headless run would exit before writing its signal. `--trust` skips the project trust prompt, `--yolo` auto-approves permissions, and the pointer is the positional initial message so it comes last.
 
-`cmd` entries name **native catalog models only**, spelled as `cmd --list-models`
-lists them and matched case-insensitively. opencode's provider and model aliases
-never apply here, and a custom provider id must not appear in a stage file.
+`cmd` entries name **native catalog models only**, spelled as `cmd --list-models` lists them and matched case-insensitively. opencode's provider and model aliases never apply here, and a custom provider id must not appear in a stage file.
 
-A model the CLI refuses—an unknown model, or an effort that model does not
-support—is rejected by a local-only probe that resolves the pair exactly as a
-real invocation would and is then refused at the transport. Nothing is sent, no
-session starts, and no inference is spent. The same probe runs before every `cmd`
-invocation, so a bad pair fails as a config error with the CLI's own reason instead
-of hanging on a session that never writes a run log.
+A model the CLI refuses—an unknown model, or an effort that model does not support—is rejected by a local-only probe that resolves the pair exactly as a real invocation would and is then refused at the transport. Nothing is sent, no session starts, and no inference is spent. The same probe runs before every `cmd` invocation, so a bad pair fails as a config error with the CLI's own reason instead of hanging on a session that never writes a run log.
 
-**The probe fails open on purpose.** If the output is unrecognisable—a reworded
-refusal, a timeout—the step proceeds, because the CLI's own pre-inference
-rejection is still the backstop. A validation layer that can out-veto the thing it
-validates is not a validation layer.
+**The probe fails open on purpose.** If the output is unrecognisable—a reworded refusal, a timeout—the step proceeds, because the CLI's own pre-inference rejection is still the backstop. A validation layer that can out-veto the thing it validates is not a validation layer.
 
-A catalog id containing a colon cannot be written as a harness id at all, so the
-catalog parser drops those rather than offering an option that could never be
-used.
+A catalog id containing a colon cannot be written as a harness id at all, so the catalog parser drops those rather than offering an option that could never be used.
 
 ### `claude`
 
-Starts interactive by default; headless is `-p/--print` and is deliberately never
-used, because it would exit before the stage writes its signal.
-`--dangerously-skip-permissions` auto-approves every permission, `--model` names
-the session's model and `--effort` its reasoning effort, and `-n` labels the
-session. The pointer is the positional prompt, so it comes last.
+Starts interactive by default; headless is `-p/--print` and is deliberately never used, because it would exit before the stage writes its signal. `--dangerously-skip-permissions` auto-approves every permission, `--model` names the session's model and `--effort` its reasoning effort, and `-n` labels the session. The pointer is the positional prompt, so it comes last.
 
 ### `cline`
 
-The default is a one-shot act-mode run that exits when the turn goes idle, so
-`-i/--tui` is required to keep the session open until the stage signals.
-`--auto-approve true` auto-approves every tool; `-P` selects the provider, `-m`
-the model, and `--thinking` the reasoning effort. The pointer is the positional
-prompt, so it comes last.
+The default is a one-shot act-mode run that exits when the turn goes idle, so `-i/--tui` is required to keep the session open until the stage signals. `--auto-approve true` auto-approves every tool; `-P` selects the provider, `-m` the model, and `--thinking` the reasoning effort. The pointer is the positional prompt, so it comes last.
 
 ### `codex`
 
-Running `codex` with no subcommand launches the interactive TUI; its headless
-form is `codex exec` and is deliberately never used, because it would exit as
-soon as the turn goes idle and drop the stage's signal.
-`--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`) auto-approves every
-permission and disables the sandbox.
+Running `codex` with no subcommand launches the interactive TUI; its headless form is `codex exec` and is deliberately never used, because it would exit as soon as the turn goes idle and drop the stage's signal. `--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`) auto-approves every permission and disables the sandbox.
 
-The TUI has no reasoning-effort flag and no separate provider flag, so the
-provider and the effort ride as `-c` config overrides: `provider/model` becomes
-`-c model_provider=<provider> -m <model>`, and an effort adds
-`-c model_reasoning_effort=<effort>`. A `-c` value that does not parse as TOML is
-taken as a bare string, so neither override needs quoting. The pointer is the
-positional prompt, so it comes last.
+The TUI has no reasoning-effort flag and no separate provider flag, so the provider and the effort ride as `-c` config overrides: `provider/model` becomes `-c model_provider=<provider> -m <model>`, and an effort adds `-c model_reasoning_effort=<effort>`. A `-c` value that does not parse as TOML is taken as a bare string, so neither override needs quoting. The pointer is the positional prompt, so it comes last.
 
 ## Aliases
 
-An alias lets a stage write a short, readable id while the CLI receives the exact
-slug its own registry expects. Two rules make the tables safe:
+An alias lets a stage write a short, readable id while the CLI receives the exact slug its own registry expects. Two rules make the tables safe:
 
-**Aliases are scoped to one CLI.** They are an opencode feature. Applying
-opencode's tables to another CLI would rewrite an id that CLI already understands,
-so a foreign provider word stays untouched.
+**Aliases are scoped to one CLI.** They are an opencode feature. Applying opencode's tables to another CLI would rewrite an id that CLI already understands, so a foreign provider word stays untouched.
 
-**Model aliases are keyed by the *resolved* provider.** Every registry names the
-same model its own way, so one global table would send the wrong slug to at least
-one provider.
+**Model aliases are keyed by the *resolved* provider.** Every registry names the same model its own way, so one global table would send the wrong slug to at least one provider.
 
 | alias | resolves to | scope |
 |---|---|---|
@@ -192,50 +112,27 @@ one provider.
 | `deepseek-v4.1-flash` on `togetherai` | `deepseek-ai/DeepSeek-V4.1-Flash` | opencode |
 | `deepseek-v4.1-flash` on `openrouter` | `deepseek/deepseek-v4.1-flash` | opencode |
 
-A missing entry is identity, not an error: the model part is already the full
-slug. Full, unaliased identifiers work identically, so both styles can be mixed.
+A missing entry is identity, not an error: the model part is already the full slug. Full, unaliased identifiers work identically, so both styles can be mixed.
 
 ## Availability
 
-Availability is **binary presence only**: the CLI word maps to an executable, and
-`which` finds it or does not.
+Availability is **binary presence only**: the CLI word maps to an executable, and `which` finds it or does not.
 
-It deliberately ignores the model and the effort. The CLI reports a bad pair
-itself, before any inference, and that must stay a hard config error rather than
-becoming a silent skip—a step that quietly used a different model is worse than
-one that stopped.
+It deliberately ignores the model and the effort. The CLI reports a bad pair itself, before any inference, and that must stay a hard config error rather than becoming a silent skip—a step that quietly used a different model is worse than one that stopped.
 
-A harness id maps to a binary through one table, and `cursor` is the case worth
-remembering: its CLI word is `cursor` and its binary is `agent`.
+A harness id maps to a binary through one table, and `cursor` is the case worth remembering: its CLI word is `cursor` and its binary is `agent`.
 
 ## Choosing a Harness
 
-A stage declaring several ids rotates across them, but **within one run the choice
-is fixed**. Every round of a loop step, every retry, and every rendered prompt
-names the same model. A run is a conversation between steps, and step two reading a
-context written by one model while being run by another invites exactly the “the
-model changed mid-review” finding that rotation exists to prevent.
+A stage declaring several ids rotates across them, but **within one run the choice is fixed**. Every round of a loop step, every retry, and every rendered prompt names the same model. A run is a conversation between steps, and step two reading a context written by one model while being run by another invites exactly the “the model changed mid-review” finding that rotation exists to prevent.
 
-So the whole map is decided once, before the first harness starts, and written to
-`<run_dir>/harnesses.json`. Two producers, one outcome: the engine decides from the
-rotation order, or you pick each stage's slot with `--customize-harness`.
-Downstream nothing can tell the difference.
+So the whole map is decided once, before the first harness starts, and written to `<run_dir>/harnesses.json`. Two producers, one outcome: the engine decides from the rotation order, or you pick each stage's slot with `--customize-harness`. Downstream nothing can tell the difference.
 
-The plan is fail-closed. A plan that is present but unreadable stops the run rather
-than being silently replaced, because replanning mid-run would switch a stage's
-model after part of that stage has already run.
+The plan is fail-closed. A plan that is present but unreadable stops the run rather than being silently replaced, because replanning mid-run would switch a stage's model after part of that stage has already run.
 
-When an entry's CLI is missing, the walk passes over it and records the skip with
-the missing binary, so the banner, the run event, and the saved plan all name the
-same reason. The accepted invocation advances the counter past the skips, so a
-later run does not retry a head already known to be missing. When *every* entry
-for a stage is missing, the run halts before the job starts as a config error that
-names the step and every missing binary; nothing is invoked and no state is
-written.
+When an entry's CLI is missing, the walk passes over it and records the skip with the missing binary, so the banner, the run event, and the saved plan all name the same reason. The accepted invocation advances the counter past the skips, so a later run does not retry a head already known to be missing. When *every* entry for a stage is missing, the run halts before the job starts as a config error that names the step and every missing binary; nothing is invoked and no state is written.
 
-A rotation slot is consumed only by an **accepted** completion. A missing signal,
-a blocked result, a missing required artifact, or an interrupted attempt advances
-nothing, so a flaky step retries the same model.
+A rotation slot is consumed only by an **accepted** completion. A missing signal, a blocked result, a missing required artifact, or an interrupted attempt advances nothing, so a flaky step retries the same model.
 
 ## Checking Your Setup
 
@@ -243,13 +140,8 @@ nothing, so a flaky step retries the same model.
 glide doctor --pipeline examples/pipeline.yaml
 ```
 
-Reports every harness id the pipeline needs, the executable it needs, and whether
-it is installed. `glide selftest` goes further: it checks the launch shape of every
-adapter and each model's catalog entry—all without spending inference. Add
-`--live` for one-word probes, which do spend.
+Reports every harness id the pipeline needs, the executable it needs, and whether it is installed. `glide selftest` goes further: it checks the launch shape of every adapter and each model's catalog entry—all without spending inference. Add `--live` for one-word probes, which do spend.
 
 ## Adding a Harness
 
-To teach glide a new coding-agent CLI, see
-[adding-a-harness.md](adding-a-harness.md): the provider contract, the capabilities
-an adapter may declare, and the one line that registers it.
+To teach glide a new coding-agent CLI, see [adding-a-harness.md](adding-a-harness.md): the provider contract, the capabilities an adapter may declare, and the one line that registers it.
