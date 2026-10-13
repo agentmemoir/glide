@@ -18,6 +18,7 @@ import pty
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -37,8 +38,41 @@ for i in range(100000):
     time.sleep(0.05)
 """
 
-# Long enough for the loop to close the session, short enough for a test.
-CLOSE_WITHIN_S = 10.0
+# A generous failure bound, not a performance claim: the wait ends the moment the
+# session closes, so it only elapses when the engine never closes one. A loaded
+# machine can delay the forwarding loop, but it cannot keep a session open.
+CLOSE_BOUND_S = 60.0
+
+# How often the close wait re-checks the session.
+CLOSE_POLL_S = 0.05
+
+# How long a test observes a session that must *stay* open.
+STAY_OPEN_OBSERVE_S = 10.0
+
+
+def wait_for_close(
+    proc: subprocess.Popen[bytes], thread: threading.Thread, message: str
+) -> None:
+    """Wait for an attached session to close, failing with the elapsed time.
+
+    Synchronizes on the observable outcome — the child process exiting and the
+    forwarding loop ending — with a bounded deadline, rather than sleeping a
+    fixed time and asserting the thread is dead. On a loaded machine a fixed
+    wait can expire while the engine is still closing the session correctly.
+
+    Args:
+        proc: The attached child.
+        thread: The thread driving the forwarding loop.
+        message: What a timeout means.
+    """
+    start = time.monotonic()
+    deadline = start + CLOSE_BOUND_S
+    while time.monotonic() < deadline:
+        if proc.poll() is not None and not thread.is_alive():
+            return
+        time.sleep(CLOSE_POLL_S)
+    elapsed = time.monotonic() - start
+    pytest.fail(f"{message} (waited {elapsed:.1f}s, bound {CLOSE_BOUND_S:.0f}s)")
 
 
 def test_console_repaints_do_not_hold_the_session_open(
@@ -77,9 +111,7 @@ def test_console_repaints_do_not_hold_the_session_open(
     thread = threading.Thread(target=drive, daemon=True)
     thread.start()
     try:
-        thread.join(CLOSE_WITHIN_S)
-        assert not thread.is_alive(), "console repaints held the session open"
-        assert proc.poll() is not None
+        wait_for_close(proc, thread, "console repaints held the session open")
     finally:
         proc.kill()
         proc.wait()
@@ -140,9 +172,7 @@ def test_console_only_signal_closes_while_tui_repaints(
     thread = threading.Thread(target=drive, daemon=True)
     thread.start()
     try:
-        thread.join(CLOSE_WITHIN_S)
-        assert not thread.is_alive(), "a console-only signal never closed the session"
-        assert proc.poll() is not None
+        wait_for_close(proc, thread, "a console-only signal never closed the session")
     finally:
         proc.kill()
         proc.wait()
@@ -200,7 +230,7 @@ def test_console_only_blocked_does_not_close_the_session(
     thread = threading.Thread(target=drive, daemon=True)
     thread.start()
     try:
-        thread.join(CLOSE_WITHIN_S)
+        thread.join(STAY_OPEN_OBSERVE_S)
         assert thread.is_alive(), "a console-only blocked word closed the session"
         assert proc.poll() is None
     finally:

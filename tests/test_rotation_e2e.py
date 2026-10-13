@@ -12,15 +12,17 @@ Split from ``test_plan.py`` because this drives the router, not the planner.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
-from conftest import ledger_of
+from conftest import ledger_of, resume_of
+from glide.markdone import mark_done
 from glide.pipeline import load
 from glide.plan import plan_harnesses
-from glide.rotation import load_rotation
+from glide.rotation import load_rotation, save_rotation
 from glide.router import drive
 from glide.run import Run
 from steps import one_step
@@ -99,6 +101,46 @@ class TestRotationAcrossRuns:
         )
         assert _drive_once(path, "rk-a", "rd1") == HARNESS_B
         assert _drive_once(path, "rk-b", "rd1") == HARNESS_B
+
+
+class TestMarkDoneRotation:
+    """``--mark-done`` must not rewind the durable counters."""
+
+    def test_a_recovery_keeps_the_larger_durable_count(self, build: Any) -> None:
+        """A stale resume snapshot must not lower a counter a later run advanced.
+
+        Source: issue #43. ``mark_done`` restored ``harness_use`` straight from
+        the resume snapshot, so recovery replaced a higher durable count with a
+        lower snapshot one and a later run re-picked a model an earlier run
+        already used. It now takes the max-merge path every other entry point
+        uses.
+        """
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        root = path.parent
+        pipe = load(path)
+        run_dir = root / "rd"
+        run_dir.mkdir(exist_ok=True)
+        run = Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+        plan, _changed = plan_harnesses(run, lookup=always("agy"))
+        run.plan = plan
+        assert drive(run, pipe, stub_invoke({"s": "S_DONE"}))["state"] == "completed"
+
+        # The durable file is ahead of the snapshot, as after an earlier run.
+        save_rotation(root, "rk", {"s": 9})
+        snapshot = resume_of(run_dir)
+        snapshot["harness_use"] = {"s": 2}
+        (run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        mark_done(run, "s", "S_DONE", force=True)
+
+        assert load_rotation(root, "rk")["s"] == 9
+        assert resume_of(run_dir)["harness_use"]["s"] == 9
 
 
 def _drive_once(path: Path, key: str, run_name: str) -> str:
