@@ -12,8 +12,10 @@ license = "Apache-2.0"
 authors = [{ name = "Agent Memoir Developers", email = "dev@agentmemoir.com" }]
 keywords = ["pipeline", "coding-agent", "automation", "orchestration"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -22,13 +24,22 @@ classifiers = [
 dependencies = ["pyyaml>=6.0"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11", "pyright>=1.1.390"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pyright>=1.1.390",
+    "pytest-cov>=7.1.0",
+]
 
 [tool.uv]
 package = true
 
 [project.urls]
 Homepage = "https://github.com/agentmemoir/glide"
+Documentation = "https://github.com/agentmemoir/glide/blob/main/docs/README.md"
+Changelog = "https://github.com/agentmemoir/glide/blob/main/CHANGELOG.md"
+Issues = "https://github.com/agentmemoir/glide/issues"
 Source = "https://github.com/agentmemoir/glide"
 
 [project.scripts]
@@ -76,8 +87,8 @@ module = "yaml"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-# Only `tests/` is the suite. `private/` holds a verbatim copy of the host tree,
-# which is not importable from here and is not ours to run.
+# Only `tests/` is the suite. A vendored copy of another tree may sit beside it,
+# and that tree is neither importable from here nor ours to run.
 testpaths = ["tests"]
 norecursedirs = ["private", ".venv", "build", "dist"]
 addopts = "-ra --strict-markers"

@@ -50,12 +50,15 @@ default_rounds: 1
 # the run at the point it gates — it never proceeds silently. See
 # docs/hooks.md.
 hooks:
-  pre_run: ["scripts/sync-and-claim.sh"]
+  # Every point is declared with no command, so this example runs anywhere. A
+  # real pipeline puts its own commands in, for example:
+  #   pre_run: ["scripts/claim.sh"]
+  pre_run: []
   pre_step: []
   post_step: []
-  post_run: ["scripts/announce.sh", "finished"]
-  on_blocked: ["scripts/announce.sh", "blocked"]
-  on_interrupt: ["scripts/announce.sh", "interrupted"]
+  post_run: []
+  on_blocked: []
+  on_interrupt: []
 
 start: draft
 ends: [completed, rejected, blocked]
