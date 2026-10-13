@@ -46,6 +46,12 @@ CLOSE_BOUND_S = 60.0
 # How often the close wait re-checks the session.
 CLOSE_POLL_S = 0.05
 
+# The forwarding loop polls on a one-second clock. A test does not need to wait
+# on that clock: shortening it completes a correct close in milliseconds, so the
+# failure bound keeps large headroom and a loaded machine cannot push a correct
+# close past it. The bound alone would only widen the bet.
+FAST_POLL_S = 0.02
+
 # How long a test observes a session that must *stay* open.
 STAY_OPEN_OBSERVE_S = 10.0
 
@@ -84,6 +90,7 @@ def test_console_repaints_do_not_hold_the_session_open(
     repaints as growth is what held a finished step open.
     """
     monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
+    monkeypatch.setattr(ptypump, "POLL_S", FAST_POLL_S)
     log = tmp_path / "step-task-r1.log"
     log.write_text("agent is working\n")
     tui = tmp_path / "step-task-r1.tui.log"
@@ -145,6 +152,7 @@ def test_console_only_signal_closes_while_tui_repaints(
     TUI never does, so the session was held open forever.
     """
     monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
+    monkeypatch.setattr(ptypump, "POLL_S", FAST_POLL_S)
     log = tmp_path / "step-task-r1.log"
     log.write_text("agent is working\n")
     tui = tmp_path / "step-task-r1.tui.log"
@@ -230,9 +238,15 @@ def test_console_only_blocked_does_not_close_the_session(
     thread = threading.Thread(target=drive, daemon=True)
     thread.start()
     try:
+        # An observation window, not a synchronization point: the test asserts
+        # that nothing happens, and there is no event for a non-event. The
+        # blocked word never matches the signal scan, so the stability counter
+        # stays zero while the console repaints. A close slower than the window
+        # would still pass, which is the residual limit of testing a non-event.
         thread.join(STAY_OPEN_OBSERVE_S)
         assert thread.is_alive(), "a console-only blocked word closed the session"
         assert proc.poll() is None
+        assert state.stable == 0, "a blocked word counted as a completion signal"
     finally:
         proc.kill()
         proc.wait()

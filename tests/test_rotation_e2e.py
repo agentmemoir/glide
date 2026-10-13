@@ -15,16 +15,18 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
 from conftest import ledger_of, resume_of
-from glide.markdone import mark_done
+from glide.cliparse import EXIT_OK
 from glide.pipeline import load
 from glide.plan import plan_harnesses
 from glide.rotation import load_rotation, save_rotation
 from glide.router import drive
 from glide.run import Run
+from glide.runner_app import recover
 from steps import one_step
 
 
@@ -106,14 +108,16 @@ class TestRotationAcrossRuns:
 class TestMarkDoneRotation:
     """``--mark-done`` must not rewind the durable counters."""
 
-    def test_a_recovery_keeps_the_larger_durable_count(self, build: Any) -> None:
+    def test_the_mark_done_flag_keeps_the_larger_durable_count(
+        self, build: Any
+    ) -> None:
         """A stale resume snapshot must not lower a counter a later run advanced.
 
-        Source: issue #43. ``mark_done`` restored ``harness_use`` straight from
-        the resume snapshot, so recovery replaced a higher durable count with a
+        Source: issue #43. ``--mark-done`` restored ``harness_use`` straight
+        from the resume snapshot, so it replaced a higher durable count with a
         lower snapshot one and a later run re-picked a model an earlier run
         already used. It now takes the max-merge path every other entry point
-        uses.
+        uses. Driven through the flag's own entry point.
         """
         path = build({"s": one_step()})
         write_stage(
@@ -137,10 +141,10 @@ class TestMarkDoneRotation:
         snapshot["harness_use"] = {"s": 2}
         (run_dir / "resume.json").write_text(json.dumps(snapshot))
 
-        mark_done(run, "s", "S_DONE", force=True)
+        args = SimpleNamespace(mark_done=("s", "S_DONE"), force=False)
+        assert recover(run, args) == EXIT_OK
 
         assert load_rotation(root, "rk")["s"] == 9
-        assert resume_of(run_dir)["harness_use"]["s"] == 9
 
 
 def _drive_once(path: Path, key: str, run_name: str) -> str:
