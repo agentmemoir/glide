@@ -23,9 +23,10 @@ from pathlib import Path
 from glide.cliparse import (
     EXIT_CONFIG,
     EXIT_OK,
+    PayloadParser,
     config_error_payload,
     emit,
-    note,
+    missing_pipeline,
     parse_inputs,
     version,
 )
@@ -61,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     Returns:
         The parser.
     """
-    parser = argparse.ArgumentParser(
+    parser = PayloadParser(
         prog="glide",
         description="Run a stage pipeline for coding-agent CLIs.",
     )
@@ -70,7 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # Not required at the parser level: `glide --version` must work without a
     # subcommand. main() reports a missing command itself.
-    sub = parser.add_subparsers(dest="command")
+    # The subparsers use the same class, so a bad flag on `glide run` answers with
+    # a payload instead of argparse's usage text alone.
+    sub = parser.add_subparsers(dest="command", parser_class=PayloadParser)
 
     run = sub.add_parser("run", help="run a pipeline")
     _add_pipeline_flags(run)
@@ -98,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     workers = sub.add_parser(
         "check-workers", help="static worker-contract check, derived from a pipeline"
     )
-    workers.add_argument("--pipeline", required=True)
+    workers.add_argument("--pipeline", help="path to the pipeline YAML file")
 
     doctor = sub.add_parser("doctor", help="report which harness CLIs are installed")
     _add_pipeline_flags(doctor)
@@ -220,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-workers":
         from glide.workercheck import check_workers
 
+        if not args.pipeline:
+            return missing_pipeline("glide check-workers")
         report = check_workers(Path(args.pipeline))
         emit(report)
         return EXIT_OK if report["ok"] else 1
@@ -249,10 +254,7 @@ def _run(args: argparse.Namespace) -> int:
         The process exit code.
     """
     if not args.pipeline:
-        error = Fail("glide run: --pipeline is required")
-        note(str(error))
-        emit(config_error_payload(error))
-        return EXIT_CONFIG
+        return missing_pipeline("glide run")
     run = build_run(args)
     if run is None:
         return EXIT_CONFIG
@@ -305,10 +307,7 @@ def _selftest(args: argparse.Namespace) -> int:
     from glide.selftest import run_selftest
 
     if not args.pipeline:
-        error = Fail("glide selftest: --pipeline is required")
-        note(str(error))
-        emit(config_error_payload(error))
-        return EXIT_CONFIG
+        return missing_pipeline("glide selftest")
     run = build_run(args)
     if run is None:
         return EXIT_CONFIG
@@ -328,10 +327,7 @@ def _doctor(args: argparse.Namespace) -> int:
     from glide.selftest import doctor
 
     if not args.pipeline:
-        error = Fail("glide doctor: --pipeline is required")
-        note(str(error))
-        emit(config_error_payload(error))
-        return EXIT_CONFIG
+        return missing_pipeline("glide doctor")
     try:
         pipe = load_pipeline(Path(args.pipeline))
     except Fail as err:

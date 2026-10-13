@@ -72,7 +72,12 @@ HOST_PATH = re.compile(r"(?<![A-Za-z0-9_.-])private/[A-Za-z0-9_.-]+")
 # A path under another user's home directory. Defined here, beside HOST_PATH,
 # because this file is the allowlisted home of the patterns: another file that
 # needs one imports it rather than spelling a path the repository must not carry.
-HOME_PATH = re.compile(r"/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/")
+#
+# The user segment is optional, so the pattern catches the home prefix itself and
+# not only a path below it. A checker that borrowed this pattern would otherwise
+# be narrower than the rule it stands for, and a bare `/Users/` in an example is
+# the same leak as a full path: it tells a reader where the author's files live.
+HOME_PATH = re.compile(r"/Users/[A-Za-z0-9._-]*|/home/[A-Za-z0-9._-]*")
 
 # A phase number, or a phase file. Six digits after `phase-`.
 PHASE = re.compile(r"phase-\d{6}")

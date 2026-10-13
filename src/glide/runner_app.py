@@ -109,6 +109,10 @@ def preview(run: Run, args: Any) -> int:
     the output contract holds here as it does for every other command: a CI job
     that previews a pipeline parses stdout exactly as it parses a finished run.
 
+    The payload names no run and no file, because a preview writes nothing: the
+    step rows carry the plan, and the task path is reported in the prose for the
+    person who is about to run the pipeline for real.
+
     Args:
         run: The run to preview.
         args: The parsed command-line arguments.
@@ -129,7 +133,7 @@ def preview(run: Run, args: Any) -> int:
     note(render_plan(plan) + "\n  (dry run: nothing saved)")
     steps = [_preview_step(run, step_id, plan, args) for step_id in run.steps]
     note("dry-run ok: pipeline validates, all steps render")
-    emit({"state": "dry_run", "run_id": run.run_id, "steps": steps})
+    emit({"state": "dry_run", "steps": steps})
     return EXIT_OK
 
 
@@ -145,7 +149,9 @@ def _preview_step(
         args: The parsed command-line arguments.
 
     Returns:
-        The step's row for the preview payload.
+        The step's row for the preview payload. The row describes the plan; the
+        rendered prompt itself is only ever displayed. ``--show-prompts`` is a
+        display flag, so it must not change the payload's shape.
     """
     entry = plan["steps"][step_id]
     prompt = render_task(run, step_id, harness_name=entry["display"])
@@ -173,11 +179,9 @@ def _preview_step(
         "options": options,
         "skipped": entry["skipped"],
         "prompt_bytes": len(prompt.encode()),
-        "task_file": task_file,
     }
     if getattr(args, "show_prompts", False):
         note(prompt)
-        row["prompt"] = prompt
     return row
 
 

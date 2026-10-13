@@ -79,6 +79,23 @@ def announce_attach_mode(use_pty: bool) -> None:
     )
 
 
+def echo_target(out_fd: int | None) -> int:
+    """Return the descriptor the harness console is echoed to.
+
+    The console is operator prose, so it belongs on stderr with every other line
+    the engine says, and stdout stays one machine-readable payload. The choice is
+    visible only while a terminal is attached, because without one there is no
+    console capture to echo.
+
+    Args:
+        out_fd: An explicit descriptor, or ``None`` for the default.
+
+    Returns:
+        The descriptor to echo the harness console to.
+    """
+    return sys.stderr.fileno() if out_fd is None else out_fd
+
+
 def run_attached(
     cmd: list[str],
     log_path: Path,
@@ -102,7 +119,7 @@ def run_attached(
         env: The child's environment, or ``None`` to inherit.
         autosubmit: Press Enter until the stage starts.
         reminder: Schedule override, for tests.
-        out_fd: Where the console is echoed, defaulting to the operator's stdout.
+        out_fd: Where the console is echoed, defaulting to stderr.
 
     Returns:
         The log text, the child's return code, and an info mapping carrying the
@@ -167,7 +184,7 @@ def _run_pty(
         env: The child's environment, or ``None`` to inherit.
         autosubmit: Press Enter until the stage starts.
         reminder: Schedule override, for tests.
-        out_fd: Where the console is echoed, defaulting to stdout.
+        out_fd: Where the console is echoed, defaulting to stderr.
 
     Returns:
         The log text, the child's return code, and an info mapping.
@@ -182,7 +199,7 @@ def _run_pty(
     proc, master = spawn(cmd, cwd, env, operator_stdin)
     tui_path = console_path(log_path)
     state = State(log_path, tui_path, when, nonce, autosubmit, reminder)
-    echo_to = sys.stdout.fileno() if out_fd is None else out_fd
+    echo_to = echo_target(out_fd)
     attrs = enter_raw(operator_stdin)
     previous_winch = install_winch(master, operator_stdin)
     try:
