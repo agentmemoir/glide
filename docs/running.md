@@ -15,20 +15,23 @@ point. There is no second implementation.
 **stdout is always machine-readable JSON. Operator-facing prose goes to stderr.**
 
 That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the resume notice, and every idle warning are on
-stderr.
+and it is why the harness plan, the resume notice, every idle warning, and the
+whole `--dry-run` report are on stderr.
 
 | code | meaning |
 |---|---|
-| `0` | The run completed. |
-| `1` | A terminal non-complete outcome: rejected, blocked, or exhausted. |
+| `0` | The run completed, or a dry run validated. |
+| `1` | A terminal non-complete outcome: rejected, blocked, or exhausted. Also a non-clean ledger audit. |
 | `2` | A config error, or a declined harness plan. |
 | `130` | The operator pressed Ctrl-C. The resume state is kept. |
 
-Every code writes a JSON payload on stdout. A config error reports
-`{"state": "config_error", "error": ...}`; a declined or aborted harness plan
-reports `{"state": "aborted", "reason": ...}` instead, because nothing ran and
-nothing was claimed. A hook failure adds `hook_point` and `hook_exit`.
+Every run outcome writes a JSON payload on stdout, including a dry run. A config
+error reports `{"state": "config_error", "error": ...}`; a declined or aborted
+harness plan reports `{"state": "aborted", "reason": ...}` instead, because nothing
+ran and nothing was claimed. A hook failure adds `hook_point` and `hook_exit`.
+
+`result-json.md` is the reference for every payload. `troubleshooting.md` starts
+from the code you got.
 
 ## Common Invocations
 
@@ -158,8 +161,31 @@ that matches no edge, and refuses a step at its round cap unless you add `--forc
 
 Verify the work before you use it. `--mark-done` is a statement that the work is
 finished, and the engine takes it at your word. Do not run it while the live run is
-still attached: two processes writing one run directory produce two ledger entries
-and consume the rotation slot twice.
+still attached: two processes writing one run directory produce two completion
+records for one step, and the rotation counters are written from the recovery's own
+view of them, which can lower them
+([#43](https://github.com/agentmemoir/glide/issues/43)).
+
+### The Reminder Schedule
+
+The values live in `src/glide/reminder.py` as module constants. No configuration key
+and no environment variable changes them; a caller that embeds the engine passes
+its own plan, which is how the test suite compresses the schedule to run in a
+second.
+
+| setting | default | meaning |
+| --- | --- | --- |
+| `IDLE_REMIND_S` | 300 s | Quiet time before the first reminder. |
+| `IDLE_REMIND_BACKOFF` | 2.0 | Each later reminder waits this much longer than the one before it. |
+| `IDLE_REMIND_MAX` | 3 | Reminders allowed per uninterrupted quiet period. |
+| `IDLE_REMIND_TOTAL_MAX` | 12 | Reminders allowed per invocation, however many quiet periods it has. |
+| `OPERATOR_GRACE_S` | 60 s | How long a keystroke that looks like typing holds the reminder off. |
+| `IDLE_REMIND_RESUBMIT_S` | 2 s | How long to wait before pressing Enter again. |
+| `IDLE_REMIND_SUBMIT_TRIES` | 3 | How many extra Enters a reminder may send while the console stays flat. |
+
+The two caps are why a long step cannot be typed at indefinitely. The per-quiet-
+period allowance refills when the harness produces output again; the
+per-invocation allowance does not.
 
 ### Why the Reminder Is Shaped This Way
 

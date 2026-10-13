@@ -49,5 +49,6 @@ examples/pipeline.yaml` reports which harness CLIs the example needs.
 ## Copying It
 
 Copy `pipeline.yaml`, change the step ids and the `stage` paths, and nothing here
-is required. The `hooks` block is where anything host-specific belongs—claiming
-work, syncing, notifying, publishing. See `docs/hooks.md`.
+is required. The example declares all six hook points with no command, so it runs
+anywhere; the `hooks` block is where anything host-specific belongs—claiming work,
+syncing, notifying, publishing. See `docs/hooks.md`.

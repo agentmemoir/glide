@@ -10,15 +10,16 @@ Only stdout is machine-readable.
 **stdout is always JSON. Operator-facing prose goes to stderr.**
 
 That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the resume notice, and every idle warning are on
-stderr.
+and it is why the harness plan, the resume notice, every idle warning, and the
+whole `--dry-run` report are on stderr. A dry run follows the same contract as
+every other command: the payload on stdout is the plan.
 
-| code | meaning |
-|---|---|
-| `0` | The run completed. |
-| `1` | A terminal non-complete outcome: rejected, blocked, or exhausted. Also a non-clean ledger audit. |
-| `2` | A config error, or a declined harness plan. |
-| `130` | The operator pressed Ctrl-C. The resume state is kept. |
+`result-json.md` is the reference for the payload. The exit codes are in
+`running.md`, in context.
+
+One case writes no payload: a usage error, which the argument parser refuses
+itself. A missing command, or `--customize-harness` combined with something that
+starts no harness, prints the parser's own message to stderr and exits `2`.
 
 ## Commands
 
@@ -31,7 +32,9 @@ stderr.
 | `fuzz` | Randomized router property trials. | `--trials N` |
 | `autoexit` | Scripted auto-exit checks with a fake harness (no spend). | — |
 | `nudgecheck` | Scripted idle-reminder checks over a pty (no spend). | — |
-| `--version` | Print the installed version as JSON and exit. | — |
+
+`glide --version` takes no subcommand: it prints the installed version as JSON and
+exits.
 
 A check that cannot be answered in the current environment is reported as
 **skipped**, never as a failure: a missing model catalog is an environment gap,
@@ -46,8 +49,8 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, and `doctor`. |
 | `--input KEY=VALUE` | Set a declared input; repeatable. |
 | `--repo DIR` | Working directory the run executes against. Defaults to the current directory. |
-| `--dry-run` | Validate and print prompts. Invokes nothing, saves nothing. |
-| `--show-prompts` | With `--dry-run`, print the full rendered prompts. |
+| `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
+| `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr and include them in the payload. |
 | `--resume` | Continue a saved run from `resume.json`. |
 | `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. |
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. |
@@ -68,12 +71,16 @@ covered in `ledger.md`. Hooks are covered in `hooks.md`.
 
 Combining it with a flag that never starts one is a usage error, not a silent
 no-op: silently ignoring the flag would leave the operator believing they had
-chosen a model. That covers `--fuzz`, `--autoexit`, `--nudgecheck`, `--selftest`,
-`--doctor`, `--audit-ledger`, `--migrate-ledger`, `--repin-head`, `--mark-done`,
-`--reset-rotation`, and `--check-workers`.
+chosen a model.
+
+That covers the subcommands that start no harness — `fuzz`, `autoexit`,
+`nudgecheck`, `selftest`, `doctor`, and `check-workers` — and the flags that end
+the command before a harness would start: `--audit-ledger`, `--migrate-ledger`,
+`--repin-head`, `--mark-done`, and `--reset-rotation`.
 
 ## See Also
 
+- `result-json.md`: every key of the payload on stdout.
 - `running.md`: invocations, exit codes in context, resuming, and checks.
 - `ledger.md`: the completion record, attempt authority, and recovery.
 - `hooks.md`: lifecycle hooks and `--hooks-override`.

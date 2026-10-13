@@ -54,8 +54,28 @@ The suite is `tests/`, hermetic by default: `--dry-run`, `--check-workers`, and
 the tests create nothing outside a temporary directory. Add a test with any
 behavior change.
 
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Add a
+line under `[Unreleased]` in the same pull request as the change, ending with the
+pull request link. Leave out empty categories, and leave out a refactor, a test, or
+a rename that changes nothing a user sees.
+
 ## Commits and Leaks
 
 This is a public repository. Before you push, confirm your change carries nothing
 private—no host paths, no host-specific identifiers, no secrets. Pushing is a
 separate, explicit step.
+
+## Licence and Security
+
+- Contributions are accepted under [Apache-2.0](LICENSE), the licence this project
+  already uses.
+- Do not open a public issue for a security problem. [SECURITY.md](SECURITY.md) says
+  how to report one, and what happens next.
+
+## Adding a Harness
+
+To teach glide a new coding-agent CLI, see
+[docs/adding-a-harness.md](docs/adding-a-harness.md).

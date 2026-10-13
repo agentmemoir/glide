@@ -106,6 +106,28 @@ requiring a token would let a confused agent keep a genuinely blocked run from
 stopping. The blocked rule applies to the run log: the console capture holds the
 agent’s tool output and the echoed task text, so it never ends a step as blocked.
 
+### The Nonce Footer
+
+Every invocation appends a fresh random token to the task file, as a section the
+task file itself names. This is the exact text, with `{nonce}` standing in for the
+live token:
+
+```markdown
+
+## Signal nonce for this invocation: `{nonce}`
+
+Append this nonce as a separate token after your signal word, e.g.
+`STAGE_DONE <nonce>` (use your own step's signal word; for signals with arguments
+put the nonce last, e.g. `REVIEW_DONE findings=<path> <nonce>`). A signal line
+without this exact nonce is ignored. Nonces quoted from earlier prompts are stale:
+use only this one. `*_BLOCKED` lines need no nonce.
+```
+
+That is why the shipped stages tell the agent to read the nonce "from the Signal
+nonce section of your task file": the section heading is the marker the engine
+writes and the one a stored snapshot is stripped back to, so a snapshot shows the
+prompt the agent read rather than the token it was given.
+
 ## Signals
 
 The engine ends a step by reading the run log's last non-empty lines for a signal.

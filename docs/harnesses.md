@@ -247,3 +247,9 @@ Reports every harness id the pipeline needs, the executable it needs, and whethe
 it is installed. `glide selftest` goes further: it checks the launch shape of every
 adapter and each model's catalog entry—all without spending inference. Add
 `--live` for one-word probes, which do spend.
+
+## Adding a Harness
+
+To teach glide a new coding-agent CLI, see
+[adding-a-harness.md](adding-a-harness.md): the provider contract, the capabilities
+an adapter may declare, and the one line that registers it.

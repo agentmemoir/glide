@@ -1,9 +1,12 @@
 # Changelog
 
 Notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This project intends to
-follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); no version has
-been released yet.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The project is in beta and has run in production since September 2026, from a
+source checkout. Its current version is `0.1.0`, which no release has published
+yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
 
 ## [Unreleased]
 
@@ -22,4 +25,10 @@ been released yet.
   scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or
   task-prompt text ending in `BLOCKED:` cannot stop a step that is still
   working. ([#18](https://github.com/agentmemoir/glide/pull/18))
+- The stdout contract holds everywhere: `glide run --dry-run` writes its payload as
+  JSON on stdout and its human report on stderr, and `run`, `selftest`, and `doctor`
+  report a missing `--pipeline` as a `config_error` payload instead of a sentence on
+  stderr alone.
+- First-release documentation: an install page, a troubleshooting page, a
+  result-payload reference, and a guide to adding a harness adapter.
 
