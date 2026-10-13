@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from glide.cliparse import note
 from glide.errors import Fail
 from glide.harness.launch import TASK_POINTER, build_launch, resolve_harness
 from glide.harness.providers import provider_for
@@ -48,11 +49,15 @@ def banner(
     log_path: Path,
     skipped: list[tuple[str, str]] | None = None,
 ) -> None:
-    """Announce the start of a step.
+    """Announce the start of a step, on stderr.
 
-    The skipped list is printed because an operator watching a stage run a model
+    The skipped list is announced because an operator watching a stage run a model
     that is not the head of its list needs to know which entries were missing and
     why, rather than being left to wonder whether the rotation is broken.
+
+    This is operator prose, so it goes to stderr like every other line the engine
+    says: stdout stays a single machine-readable payload, whether the run is being
+    watched in a terminal or parsed by a host script.
 
     Args:
         cli: The CLI word, for the banner's harness line.
@@ -64,18 +69,18 @@ def banner(
     Returns:
         Nothing.
     """
-    print(f"\n{_BAR}{BANNER_ART}{_BAR}")
-    print(f"  STEP     {Path(task_path).stem}      HARNESS  {harness} ({cli})")
+    note(f"\n{_BAR}{BANNER_ART}{_BAR}")
+    note(f"  STEP     {Path(task_path).stem}      HARNESS  {harness} ({cli})")
     if skipped:
-        print(
+        note(
             "  SKIPPED  "
             + ", ".join(f"{h} ({binary} not on PATH)" for h, binary in skipped)
         )
-    print(f"  TASK     {task_path}")
-    print(f"  LOG      {log_path}")
-    print("  Watch it work in this pane. Ctrl-C kills the step;")
-    print("  rerunning the same command resumes it.")
-    print(_BAR, flush=True)
+    note(f"  TASK     {task_path}")
+    note(f"  LOG      {log_path}")
+    note("  Watch it work in this pane. Ctrl-C kills the step;")
+    note("  rerunning the same command resumes it.")
+    note(_BAR)
 
 
 def usage_path(run_dir: Path, step_id: str, attempt: int, cli: str) -> Path | None:

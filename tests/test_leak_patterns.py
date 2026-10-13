@@ -14,13 +14,21 @@ import re
 
 import pytest
 
-from test_no_host_leak import HOST_PATH, HOST_POLICY, PHASE, RUN_STATE, SECRET
+from test_no_host_leak import (
+    HOME_PATH,
+    HOST_PATH,
+    HOST_POLICY,
+    PHASE,
+    RUN_STATE,
+    SECRET,
+)
 
 
 @pytest.mark.parametrize(
     ("pattern", "sample"),
     [
         (HOST_PATH, "see private/example-host/pipelines/run.py"),
+        (HOME_PATH, "wrote /home/example-user/notes.md"),
         (PHASE, "the file phase-000000-example.md"),
         (SECRET, 'API_KEY = "abcdef123456"'),
         (SECRET, "password: hunter2hunter2"),
@@ -50,6 +58,7 @@ def test_each_pattern_actually_matches(pattern: re.Pattern[str], sample: str) ->
         "api_key_here_is_a_name_not_a_value",
         "token = match.group(1)",
         "self.token_secret_cache = compute()",
+        "see https://example.com/home/index.html for the layout",
     ],
 )
 def test_the_patterns_do_not_overreach(sample: str) -> None:
@@ -59,6 +68,7 @@ def test_the_patterns_do_not_overreach(sample: str) -> None:
     may match.
     """
     assert not HOST_PATH.search(sample)
+    assert not HOME_PATH.search(sample)
     assert not PHASE.search(sample)
     assert not SECRET.search(sample)
     assert not HOST_POLICY.search(sample)

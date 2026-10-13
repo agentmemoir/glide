@@ -69,6 +69,23 @@ ALLOWLIST = {
 # The host checks its own literals from its own checkout, where they belong.
 HOST_PATH = re.compile(r"(?<![A-Za-z0-9_.-])private/[A-Za-z0-9_.-]+")
 
+# A path under another user's home directory. Defined here, beside HOST_PATH,
+# because this file is the allowlisted home of the patterns: another file that
+# needs one imports it rather than spelling a path the repository must not carry.
+#
+# The user segment is optional, so the pattern catches the home prefix itself and
+# not only a path below it. A checker that borrowed this pattern would otherwise
+# be narrower than the rule it stands for, and a bare `/Users/` in an example is
+# the same leak as a full path: it tells a reader where the author's files live.
+#
+# The leading boundary keeps a `/home/` or `/Users/` that is part of a URL or a
+# relative fragment (`example.com/home/docs`) from matching: only an absolute
+# path, at the start of a line or after a separator, is the leak this looks for.
+HOME_PATH = re.compile(
+    r"(?<![A-Za-z0-9._-])/Users/[A-Za-z0-9._-]*"
+    r"|(?<![A-Za-z0-9._-])/home/[A-Za-z0-9._-]*"
+)
+
 # A phase number, or a phase file. Six digits after `phase-`.
 PHASE = re.compile(r"phase-\d{6}")
 
@@ -215,7 +232,7 @@ class TestNoHostContent:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in tracked_files()
-            for line in _lines(path)
+            for line in lines(path)
             if HOST_PATH.search(line)
         ]
         assert not hits, "host path found:\n" + "\n".join(hits[:10])
@@ -236,7 +253,7 @@ class TestNoHostContent:
             hits = [
                 line.strip()
                 for path in tracked_files()
-                for line in _lines(path)
+                for line in lines(path)
                 if "private/research/probe" in line
             ]
             assert not hits, "ignored probe file scanned:\n" + "\n".join(hits[:5])
@@ -250,7 +267,7 @@ class TestNoHostContent:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in tracked_files()
-            for line in _lines(path)
+            for line in lines(path)
             if PHASE.search(line)
         ]
         assert not hits, "phase number found:\n" + "\n".join(hits[:10])
@@ -264,7 +281,7 @@ class TestNoHostContent:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in tracked_files()
-            for line in _lines(path)
+            for line in lines(path)
             if SECRET.search(line)
         ]
         assert not hits, "credential assignment found:\n" + "\n".join(hits[:10])
@@ -294,17 +311,16 @@ class TestNoHostContent:
         sensitive: it tells a reader where the author's files live, and it breaks
         on every other machine.
         """
-        home = re.compile(r"/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/")
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in tracked_files()
-            for line in _lines(path)
-            if home.search(line)
+            for line in lines(path)
+            if HOME_PATH.search(line)
         ]
         assert not hits, "absolute home path found:\n" + "\n".join(hits[:10])
 
 
-def _lines(path: Path) -> list[str]:
+def lines(path: Path) -> list[str]:
     """Return a file's lines, skipping any that cannot be decoded.
 
     Args:

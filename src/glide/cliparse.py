@@ -5,14 +5,20 @@
 **stdout is always machine-readable JSON; operator prose goes to stderr.** That
 split is what lets a host script parse a result without scraping human text, and
 it is why the harness plan, the resume notice, and every idle warning are stderr.
+
+The one exception is ``--help``: command-line convention puts usage text on
+stdout, and a reader who asked for it is the one reading. A *refusal*, by
+contrast, is an outcome like any other, so a usage error writes a payload here
+through :class:`PayloadParser`.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from glide.errors import Aborted, Fail, HookFailure
 
@@ -41,6 +47,49 @@ def note(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
+class PayloadParser(argparse.ArgumentParser):
+    """A parser whose refusal is a payload, not only a sentence.
+
+    argparse writes usage to stderr and exits ``2`` on a usage error. That is the
+    same exit code and the same class of failure as a bad pipeline, so a script
+    that parses stdout must not find an empty stream here. The usage text still
+    goes to stderr, where the person reading it expects it.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        """Report a usage error on both streams, then exit as argparse does.
+
+        Args:
+            message: The usage error, in argparse's own words.
+
+        Raises:
+            SystemExit: Always, with the config-error exit code.
+        """
+        self.print_usage(sys.stderr)
+        note(f"{self.prog}: error: {message}")
+        emit({"state": "config_error", "error": message})
+        raise SystemExit(EXIT_CONFIG)
+
+
+def missing_pipeline(prefix: str) -> int:
+    """Report an absent ``--pipeline`` as a payload.
+
+    The four pipeline-driven commands all take ``--pipeline`` as an optional flag
+    and check it themselves, so all four answer the same way rather than three of
+    them answering with a sentence and one with argparse's usage text.
+
+    Args:
+        prefix: The command as the operator typed it, for example ``glide run``.
+
+    Returns:
+        The config-error exit code, for the caller to return.
+    """
+    error = Fail(f"{prefix}: --pipeline is required")
+    note(str(error))
+    emit(config_error_payload(error))
+    return EXIT_CONFIG
+
+
 def parse_inputs(pairs: list[str]) -> dict[str, str]:
     """Parse ``KEY=VALUE`` command-line pairs.
 
@@ -64,19 +113,31 @@ def parse_inputs(pairs: list[str]) -> dict[str, str]:
 
 
 def version() -> str:
-    """Return the installed package version.
+    """Return the installed version of the distribution that owns this command.
+
+    The distribution name is not the import name. The import package is ``glide``
+    while the distribution that carries it is named separately, so neither can be
+    assumed from the other, and asking for the import name silently reports
+    ``unknown`` on a clean install. The console script is the stable identity:
+    whatever the distribution is called, it is the one that installs ``glide``.
+    The script must point back into this package, so another tool that happens to
+    install a command also named ``glide`` is not mistaken for this one.
 
     Returns:
-        The version string, or ``"unknown"`` when running from an uninstalled
-        source tree where the metadata is not present.
+        The version string, or ``"unknown"`` when no installed distribution owns
+        this command, as in an uninstalled source tree.
     """
-    from importlib.metadata import PackageNotFoundError
-    from importlib.metadata import version as installed
+    from importlib.metadata import distributions
 
-    try:
-        return installed("glide")
-    except PackageNotFoundError:
-        return "unknown"
+    for dist in distributions():
+        for entry in dist.entry_points:
+            if (
+                entry.group == "console_scripts"
+                and entry.name == "glide"
+                and entry.value.startswith("glide.")
+            ):
+                return dist.version
+    return "unknown"
 
 
 def config_error_payload(error: Exception) -> dict[str, Any]:
@@ -118,9 +179,11 @@ __all__ = [
     "EXIT_INTERRUPTED",
     "EXIT_OK",
     "EXIT_TERMINAL",
+    "PayloadParser",
     "config_error_payload",
     "emit",
     "interrupted_payload",
+    "missing_pipeline",
     "note",
     "parse_inputs",
     "version",

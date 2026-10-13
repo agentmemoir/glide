@@ -156,11 +156,16 @@ def load(path: Path) -> Pipeline:
         was decided for.
 
     Raises:
-        Fail: The YAML does not parse, or the pipeline violates the format.
+        Fail: The file cannot be read, the YAML does not parse, or the pipeline
+            violates the format.
     """
     path = Path(path).resolve()
     try:
-        raw = yaml.safe_load(path.read_text())
+        text = path.read_text()
+    except OSError as err:
+        raise Fail(f"pipeline: cannot read {path} ({err})") from err
+    try:
+        raw = yaml.safe_load(text)
     except yaml.YAMLError as err:
         raise Fail(f"pipeline YAML does not parse ({err})") from err
     return validate(raw, path.parent, path=path)

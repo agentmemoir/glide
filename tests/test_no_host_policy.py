@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from test_no_host_leak import ALLOWLIST, HOST_POLICY, LAYOUT, ROOT, _lines, rel
+from test_no_host_leak import ALLOWLIST, HOST_POLICY, LAYOUT, ROOT, lines, rel
 
 
 class TestNoHostPolicyInCode:
@@ -28,7 +28,7 @@ class TestNoHostPolicyInCode:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in (ROOT / "src" / "glide").rglob("*.py")
-            for line in _lines(path)
+            for line in lines(path)
             if HOST_POLICY.search(line)
         ]
         assert not hits, "host policy in engine code:\n" + "\n".join(hits[:10])
@@ -38,7 +38,7 @@ class TestNoHostPolicyInCode:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in (ROOT / "src" / "glide").rglob("*.py")
-            for line in _lines(path)
+            for line in lines(path)
             if re.search(
                 r"^\s*(import|from)\s+\S*(gitsync|phase_reservations|next_phase)", line
             )
@@ -56,7 +56,7 @@ class TestNoHostPolicyInCode:
         hits = [
             f"{rel(path)}: {line.strip()}"
             for path in (ROOT / "src" / "glide").rglob("*.py")
-            for line in _lines(path)
+            for line in lines(path)
             if LAYOUT.search(line)
         ]
         assert not hits, "engine hardcodes a layout path:\n" + "\n".join(hits[:10])
