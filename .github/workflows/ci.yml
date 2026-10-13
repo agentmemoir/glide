@@ -42,3 +42,28 @@ jobs:
           make autoexit
       - name: Build wheel and sdist
         run: make build
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --locked
+      # One Python version, because coverage is a property of the source rather
+      # than of the interpreter. The report goes to the job log and the HTML to an
+      # artifact, so a reviewer can open the rendered report without a checkout.
+      - name: Coverage report and HTML
+        run: make coverage-html
+      - name: Upload the HTML coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: htmlcov/
+          if-no-files-found: error

@@ -4,3 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Runtime and dev dependencies, declared in pyproject.toml and locked in
+  # uv.lock, which CI installs with `uv sync --locked`.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
