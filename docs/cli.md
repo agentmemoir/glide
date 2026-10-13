@@ -5,21 +5,23 @@ One codebase, two ways in: the installed `glide` console script and
 
 ## The Output Contract
 
-Only stdout is machine-readable.
-
 **stdout is always JSON. Operator-facing prose goes to stderr.**
 
 That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the resume notice, every idle warning, and the
-whole `--dry-run` report are on stderr. A dry run follows the same contract as
-every other command: the payload on stdout is the plan.
+and it is why the harness plan, the step banner, the harness's own console, the
+resume notice, every idle warning, and the whole `--dry-run` report are on stderr.
+A dry run follows the same contract as every other command: the payload on stdout
+is the plan.
+
+A refusal is an outcome like any other, so it carries a payload too. All four
+pipeline commands answer a missing `--pipeline` with a `config_error` payload, and
+so does a usage error the argument parser refuses itself.
+
+The one exception is `--help`: it prints usage text to stdout, where command-line
+convention expects it.
 
 `result-json.md` is the reference for the payload. The exit codes are in
 `running.md`, in context.
-
-One case writes no payload: a usage error, which the argument parser refuses
-itself. A missing command, or `--customize-harness` combined with something that
-starts no harness, prints the parser's own message to stderr and exits `2`.
 
 ## Commands
 
@@ -46,11 +48,11 @@ Shared by `run`, `selftest`, and `doctor`.
 
 | flag | meaning |
 |---|---|
-| `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, and `doctor`. |
+| `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, `doctor`, and `check-workers`. |
 | `--input KEY=VALUE` | Set a declared input; repeatable. |
 | `--repo DIR` | Working directory the run executes against. Defaults to the current directory. |
 | `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
-| `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr and include them in the payload. |
+| `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
 | `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. |
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. |

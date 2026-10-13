@@ -25,10 +25,16 @@ yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
   scan no longer ends a step on a `*_BLOCKED` word, so echoed tool output or
   task-prompt text ending in `BLOCKED:` cannot stop a step that is still
   working. ([#18](https://github.com/agentmemoir/glide/pull/18))
-- The stdout contract holds everywhere: `glide run --dry-run` writes its payload as
-  JSON on stdout and its human report on stderr, and `run`, `selftest`, and `doctor`
-  report a missing `--pipeline` as a `config_error` payload instead of a sentence on
-  stderr alone. ([#45](https://github.com/agentmemoir/glide/pull/45))
+- stdout is machine-readable on every path. `glide run --dry-run` writes its payload
+  as JSON on stdout and its human report on stderr; the step banner and the
+  harness's own console moved from stdout to stderr, so a host script can parse a
+  live run; and a usage error, or a missing `--pipeline` on `run`, `selftest`,
+  `doctor`, or `check-workers`, answers with a `config_error` payload that names the
+  problem. The dry-run payload no longer carries `run_id`, `task_file`, or a copy of
+  the prompt, none of which a preview writes, and `--show-prompts` no longer changes
+  the payload. `--version` reads the version from the distribution that installs the
+  `glide` command, so a clean install reports a number instead of `unknown`.
+  ([#45](https://github.com/agentmemoir/glide/pull/45))
 - First-release documentation: an install page, a troubleshooting page, a
   result-payload reference, and a guide to adding a harness adapter.
   ([#44](https://github.com/agentmemoir/glide/pull/44))

@@ -3,6 +3,11 @@
 Every run writes JSON to stdout and puts operator prose on stderr. This page is
 the reference for what is on stdout.
 
+Prose means everything else the engine says: the harness plan, the step banner,
+the harness's own console, every idle reminder, and every refusal sentence. The
+one stdout exception is `--help`, which prints usage text where command-line
+convention expects it.
+
 ```sh
 glide run --pipeline pipeline.yaml --input task=README.md | jq .state
 ```
@@ -17,7 +22,7 @@ it is, and the keys beside `state` belong to that shape.
 | a terminal state name | the run reached an end | `run_id`, `transcript`, `events`, `hooks` |
 | `advanced` | `--mark-done` moved the run on | `run_id`, `advanced_to`, `transcript`, `events`, `hooks` |
 | `blocked` | a `*_BLOCKED` signal, or `--mark-done` at a blocked target | `run_id`, `transcript`, `events`, `hooks` |
-| `dry_run` | `--dry-run` validated and rendered | `run_id`, `steps` |
+| `dry_run` | `--dry-run` validated and rendered | `steps` |
 | `config_error` | the run could not start | `error`, and `hook_point`/`hook_exit` on a hook failure |
 | `aborted` | the harness plan was declined | `reason` |
 | `interrupted` | the operator pressed Ctrl-C | `resume` |
@@ -102,10 +107,13 @@ One entry per hook invocation, in the order the points were reached.
 `--dry-run` writes no run state, so its payload is the plan instead of a
 transcript. The human report is on stderr.
 
+It names no run and no file, because there is nothing on disk to name: a preview
+creates no run directory and renders no task file. The task path appears in the
+stderr report, for the person about to run the pipeline for real.
+
 ```json
 {
   "state": "dry_run",
-  "run_id": "…",
   "steps": [
     {
       "step": "draft",
@@ -113,16 +121,18 @@ transcript. The human report is on stderr.
       "display": "OpenCode (Go, Deepseek V4.1 Flash, high)",
       "options": ["opencode:go/deepseek-v4.1-flash@high"],
       "skipped": [],
-      "prompt_bytes": 4211,
-      "task_file": "runs/example-000001/draft-task-r1.md"
+      "prompt_bytes": 4211
     }
   ]
 }
 ```
 
 `skipped` holds an object per skipped harness, each with `harness` and
-`missing_binary`. With `--show-prompts`, each row also carries `prompt`, holding
-the full rendered text — which is why it is opt-in.
+`missing_binary`. `prompt_bytes` reports how large the rendered prompt is.
+
+`--show-prompts` prints the full rendered prompt on stderr. It does not change the
+payload: it is a display flag, and a flag that exists for the person at the
+terminal must not change the shape a script parses.
 
 A step that resolves to no installed CLI stops the run as a `config_error` before
 the payload is built, so a successful dry run always has a `planned` harness.
