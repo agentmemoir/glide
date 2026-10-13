@@ -15,7 +15,7 @@ LINE_LIMIT  := 350
 
 .DEFAULT_GOAL := help
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
-        test test-verbose \
+        test test-verbose coverage coverage-html \
         lines leakscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
@@ -72,6 +72,13 @@ test: ## Run the test suite
 
 test-verbose: ## Run the test suite with per-test names
 	$(RUN) pytest -v
+
+coverage: ## Run the suite and print a line-coverage report
+	$(RUN) pytest -q --cov=glide --cov-report=term-missing
+
+coverage-html: ## Run the suite and write an HTML report to htmlcov/
+	$(RUN) pytest -q --cov=glide --cov-report=term-missing --cov-report=html
+	@printf '\nHTML report: htmlcov/index.html\n'
 
 # ---------------------------------------------------------------- gates ----
 

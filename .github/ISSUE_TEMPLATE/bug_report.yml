@@ -1,0 +1,59 @@
+name: Bug report
+description: Something glide does that the documentation says it does not, or the reverse.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here. [SECURITY.md](https://github.com/agentmemoir/glide/blob/main/SECURITY.md)
+        says how to report one privately.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command you ran, and what came back.
+      placeholder: |
+        $ glide run --pipeline pipeline.yaml --input task=README.md
+        {"state": "config_error", "error": "..."}
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If a page says otherwise, name it.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest pipeline, stage, and input files that show it. A minimal example is worth more than a description.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `glide --version`.
+      placeholder: '{"glide": "0.1.0"}'
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Your operating system, and the Python version.
+      placeholder: macOS 15, Python 3.13
+    validations:
+      required: true
+  - type: textarea
+    id: payload
+    attributes:
+      label: Exit code and stdout
+      description: The exit code, and the JSON payload if there was one. Redirect stderr away to see stdout alone.
+      render: json
+    validations:
+      required: false
