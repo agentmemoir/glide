@@ -147,14 +147,18 @@ def terminate(proc: subprocess.Popen[bytes]) -> None:
 def restore_terminal() -> None:
     """Disable mouse reporting and reshow the cursor, best-effort.
 
+    The console is echoed to stderr, so the same stream is where the harness
+    enabled mouse reporting and where it is turned back off. Writing it to the
+    payload stream would send terminal escape bytes to whatever parses stdout.
+
     Returns:
         Nothing. Every failure is swallowed: this runs on the way out of every
         attached session and must never raise over the operator's terminal.
     """
     with contextlib.suppress(OSError, ValueError, AttributeError):
-        if sys.stdout.isatty():
-            sys.stdout.buffer.write(_TERM_RESTORE)
-            sys.stdout.buffer.flush()
+        if sys.stderr.isatty():
+            sys.stderr.buffer.write(_TERM_RESTORE)
+            sys.stderr.buffer.flush()
 
 
 def poll_loop(
@@ -224,7 +228,8 @@ def run_plain(
 
     The child keeps the operator's stdin and stderr and is given the engine's
     stderr as its stdout, so the agent's console reaches the operator without
-    putting prose on the machine-readable stream.
+    putting prose on the machine-readable stream. When stderr has no descriptor
+    to give, the child inherits stdio instead.
 
     Args:
         cmd: The command to spawn.
@@ -241,8 +246,12 @@ def run_plain(
         Fail: The binary is missing, or the agent never wrote a usable run log.
     """
     try:
+        console = sys.stderr.fileno()
+    except (AttributeError, OSError, ValueError):
+        console = None
+    try:
         proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
-            cmd, cwd=cwd, env=env, stdout=sys.stderr.fileno()
+            cmd, cwd=cwd, env=env, stdout=console
         )
     except FileNotFoundError as err:
         raise Fail(f"harness binary missing ({cmd[0]} not on PATH)") from err

@@ -77,7 +77,14 @@ HOST_PATH = re.compile(r"(?<![A-Za-z0-9_.-])private/[A-Za-z0-9_.-]+")
 # not only a path below it. A checker that borrowed this pattern would otherwise
 # be narrower than the rule it stands for, and a bare `/Users/` in an example is
 # the same leak as a full path: it tells a reader where the author's files live.
-HOME_PATH = re.compile(r"/Users/[A-Za-z0-9._-]*|/home/[A-Za-z0-9._-]*")
+#
+# The leading boundary keeps a `/home/` or `/Users/` that is part of a URL or a
+# relative fragment (`example.com/home/docs`) from matching: only an absolute
+# path, at the start of a line or after a separator, is the leak this looks for.
+HOME_PATH = re.compile(
+    r"(?<![A-Za-z0-9._-])/Users/[A-Za-z0-9._-]*"
+    r"|(?<![A-Za-z0-9._-])/home/[A-Za-z0-9._-]*"
+)
 
 # A phase number, or a phase file. Six digits after `phase-`.
 PHASE = re.compile(r"phase-\d{6}")

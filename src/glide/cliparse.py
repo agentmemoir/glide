@@ -120,6 +120,8 @@ def version() -> str:
     assumed from the other, and asking for the import name silently reports
     ``unknown`` on a clean install. The console script is the stable identity:
     whatever the distribution is called, it is the one that installs ``glide``.
+    The script must point back into this package, so another tool that happens to
+    install a command also named ``glide`` is not mistaken for this one.
 
     Returns:
         The version string, or ``"unknown"`` when no installed distribution owns
@@ -129,7 +131,11 @@ def version() -> str:
 
     for dist in distributions():
         for entry in dist.entry_points:
-            if entry.group == "console_scripts" and entry.name == "glide":
+            if (
+                entry.group == "console_scripts"
+                and entry.name == "glide"
+                and entry.value.startswith("glide.")
+            ):
                 return dist.version
     return "unknown"
 

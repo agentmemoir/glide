@@ -3,17 +3,19 @@
 """What each command writes to each stream.
 
 The contract is one sentence and it is absolute: **stdout is always
-machine-readable JSON; operator prose goes to stderr.** Four kinds of code broke
-it in different ways, and each is pinned here.
+machine-readable JSON; operator prose goes to stderr.** Six kinds of code broke
+it, and the primary command was one of them; each is pinned here.
 
 The preview wrote its step blocks and its success line to stdout, so a CI job that
 followed the documented contract raised on a dry run. `glide run` with no
 `--pipeline` wrote a bare sentence to stderr and nothing at all to stdout, and so
 did four other refusal paths, including argparse's own usage errors. A live run
-printed the step banner and the harness console to stdout before the payload.
+printed the step banner and the harness console to stdout before the payload. And
+a pipeline path that could not be read raised out of the command before any
+payload existed.
 
 A contract with exceptions is not a contract, so this file also pins the two live
-writers: the banner and the console echo.
+writers — the banner and the console echo — and drives one real run end to end.
 """
 
 from __future__ import annotations
@@ -26,9 +28,9 @@ from typing import Any
 
 import pytest
 
-from glide.attach import run_plain
+from glide.attach import restore_terminal, run_plain
 from glide.cli import main as cli_main
-from glide.cliparse import EXIT_CONFIG
+from glide.cliparse import EXIT_CONFIG, EXIT_TERMINAL
 from glide.invoke import banner
 from glide.ptyrun import echo_target
 from glide.render import render_task
@@ -53,6 +55,32 @@ def preview_args(**overrides: Any) -> Namespace:
     }
     values.update(overrides)
     return Namespace(**values)
+
+
+class _Recording:
+    """A stream stand-in that remembers bytes and reports a terminal state."""
+
+    def __init__(self, tty: bool = False) -> None:
+        """Start empty.
+
+        Args:
+            tty: Whether the stream should report itself as a terminal.
+        """
+        self.written = b""
+        self._tty = tty
+        self.buffer = self
+
+    def isatty(self) -> bool:
+        """Report the configured terminal state."""
+        return self._tty
+
+    def write(self, data: bytes) -> int:
+        """Record bytes, as a binary stream would."""
+        self.written += data
+        return len(data)
+
+    def flush(self) -> None:
+        """Match the binary-stream interface."""
 
 
 class TestDryRunOutput:
@@ -213,6 +241,77 @@ class TestLiveRunStreams:
         """The console echo follows the prose stream unless asked otherwise."""
         assert echo_target(None) == sys.stderr.fileno()
         assert echo_target(7) == 7
+
+    def test_the_terminal_restore_goes_to_the_console_stream(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Terminal escape bytes must not land on the payload stream.
+
+        Mouse reporting is enabled through the echoed console, so it is turned
+        back off on the same stream. Writing it to stdout would send escape bytes
+        to whatever parses the payload.
+        """
+        err = _Recording(tty=True)
+        out = _Recording(tty=True)
+        monkeypatch.setattr(sys, "stderr", err)
+        monkeypatch.setattr(sys, "stdout", out)
+        restore_terminal()
+        assert err.written.startswith(b"\x1b[?")
+        assert out.written == b""
+
+    def test_a_real_run_writes_one_json_document(
+        self, build: Any, fake_path: Any, tmp_path: Path, capfd: Any
+    ) -> None:
+        """Drive the whole command, as a host script would, and parse stdout.
+
+        The writer tests above pin one stream each. This drives the real entry
+        point with a harness on PATH, so a fourth writer cannot re-break the
+        contract without failing a test.
+        """
+        binaries = fake_path("opencode")
+        (binaries / "opencode").write_text("#!/bin/sh\necho CONSOLE NOISE\nexit 0\n")
+        pipe = build({"s": one_step()})
+        code = cli_main(
+            [
+                "run",
+                "--pipeline",
+                str(pipe),
+                "--input",
+                "run_number=1",
+                "--repo",
+                str(tmp_path / "repo"),
+            ]
+        )
+        captured = capfd.readouterr()
+        payload = json.loads(captured.out)
+        assert code == EXIT_CONFIG
+        assert payload["state"] == "config_error"
+        assert "CONSOLE NOISE" not in captured.out
+        assert "CONSOLE NOISE" in captured.err
+        assert "STEP" not in captured.out
+
+
+class TestUnreadablePipeline:
+    """A pipeline path that cannot be read answers with a payload, not a traceback."""
+
+    def test_a_missing_pipeline_file_is_a_payload(
+        self, capsys: Any, tmp_path: Path
+    ) -> None:
+        """A mistyped path is the most common mistake, so it must parse.
+
+        ``read_text`` raised out of the command before any payload was written, so
+        a host script saw a traceback and an empty stdout.
+        """
+        missing = str(tmp_path / "absent.yaml")
+        for command in ("run", "selftest", "doctor"):
+            assert cli_main([command, "--pipeline", missing]) == EXIT_CONFIG
+            payload = json.loads(capsys.readouterr().out)
+            assert payload["state"] == "config_error"
+            assert "cannot read" in payload["error"]
+        assert cli_main(["check-workers", "--pipeline", missing]) == EXIT_TERMINAL
+        report = json.loads(capsys.readouterr().out)
+        assert report["ok"] is False
+        assert "cannot read" in report["errors"][0]
 
 
 class TestCommandsWithoutAHarness:
