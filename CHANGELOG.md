@@ -28,7 +28,8 @@ yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
 - The stdout contract holds everywhere: `glide run --dry-run` writes its payload as
   JSON on stdout and its human report on stderr, and `run`, `selftest`, and `doctor`
   report a missing `--pipeline` as a `config_error` payload instead of a sentence on
-  stderr alone.
+  stderr alone. ([#45](https://github.com/agentmemoir/glide/pull/45))
 - First-release documentation: an install page, a troubleshooting page, a
   result-payload reference, and a guide to adding a harness adapter.
+  ([#44](https://github.com/agentmemoir/glide/pull/44))
 
