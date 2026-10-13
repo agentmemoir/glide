@@ -9,9 +9,11 @@ looking like a stuck agent.
 
 The recovery appends the operator's signal to the step's run log, then records the
 completion through the *same* journal the router uses, and advances the resume
-state to the routed target. No harness is invoked, and **rotation is untouched**,
-because no new invocation happened — consuming a slot here would shift every later
-run's model for work that was already done.
+state to the routed target. No harness is invoked, and **no rotation slot is
+consumed**, because no new invocation happened — consuming one here would shift
+every later run's model for work that was already done. The durable counters are
+max-merged with the resume snapshot rather than replaced by it, so a recovery can
+never rewind rotation and re-pick a model an earlier run already used.
 
 Two refusals keep the override honest. The appended signal must actually parse
 from the log, and a step at its round cap is refused unless the operator passes
@@ -74,7 +76,7 @@ def mark_done(
     resumed = _load_resume(run, step_id)
     run.outputs = dict(resumed.get("outputs", {}))
     run.visits = dict(resumed.get("visits", {}))
-    run.harness_use = dict(resumed.get("harness_use", {}))
+    run.merge_rotation(resumed)
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)
 

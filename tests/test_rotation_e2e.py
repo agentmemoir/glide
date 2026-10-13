@@ -12,17 +12,21 @@ Split from ``test_plan.py`` because this drives the router, not the planner.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
-from conftest import ledger_of
+from conftest import ledger_of, resume_of
+from glide.cliparse import EXIT_OK
 from glide.pipeline import load
 from glide.plan import plan_harnesses
-from glide.rotation import load_rotation
+from glide.rotation import load_rotation, save_rotation
 from glide.router import drive
 from glide.run import Run
+from glide.runner_app import recover
 from steps import one_step
 
 
@@ -99,6 +103,48 @@ class TestRotationAcrossRuns:
         )
         assert _drive_once(path, "rk-a", "rd1") == HARNESS_B
         assert _drive_once(path, "rk-b", "rd1") == HARNESS_B
+
+
+class TestMarkDoneRotation:
+    """``--mark-done`` must not rewind the durable counters."""
+
+    def test_the_mark_done_flag_keeps_the_larger_durable_count(
+        self, build: Any
+    ) -> None:
+        """A stale resume snapshot must not lower a counter a later run advanced.
+
+        Source: issue #43. ``--mark-done`` restored ``harness_use`` straight
+        from the resume snapshot, so it replaced a higher durable count with a
+        lower snapshot one and a later run re-picked a model an earlier run
+        already used. It now takes the max-merge path every other entry point
+        uses. Driven through the flag's own entry point.
+        """
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        root = path.parent
+        pipe = load(path)
+        run_dir = root / "rd"
+        run_dir.mkdir(exist_ok=True)
+        run = Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+        plan, _changed = plan_harnesses(run, lookup=always("agy"))
+        run.plan = plan
+        assert drive(run, pipe, stub_invoke({"s": "S_DONE"}))["state"] == "completed"
+
+        # The durable file is ahead of the snapshot, as after an earlier run.
+        save_rotation(root, "rk", {"s": 9})
+        snapshot = resume_of(run_dir)
+        snapshot["harness_use"] = {"s": 2}
+        (run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        args = SimpleNamespace(mark_done=("s", "S_DONE"), force=False)
+        assert recover(run, args) == EXIT_OK
+
+        assert load_rotation(root, "rk")["s"] == 9
 
 
 def _drive_once(path: Path, key: str, run_name: str) -> str:

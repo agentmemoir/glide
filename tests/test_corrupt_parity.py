@@ -106,6 +106,34 @@ class TestCommitBadCounts:
         assert run.harness_use == {}
 
 
+class TestCommitRotationMerge:
+    """A replayed commit must never lower the durable counters."""
+
+    def test_a_pending_snapshot_does_not_rewind_counts(self, tmp_path: Path) -> None:
+        """Replay merges into the run's counters, it does not replace them.
+
+        Source: follow-up to issue #43. ``recovery.restore`` max-merges the
+        durable counters, then ``replay`` applies the pending commit. A straight
+        assignment discarded that merge, so a pending snapshot behind the
+        durable file rewound rotation and a later run re-picked a model already
+        used.
+        """
+        run = _pending_run(tmp_path)
+        run.harness_use = {"s": 9}
+        record: dict[str, Any] = {
+            "step": "t",
+            "signal": "T_DONE",
+            "harness": "h",
+            "resume_after": {
+                "current": "u",
+                "visits": {},
+                "harness_use": {"s": 2, "t": 1},
+            },
+        }
+        apply_pending(run, record, _note_stub(), _no_save)
+        assert run.harness_use == {"s": 9, "t": 1}
+
+
 class TestFailClosedReads:
     """Corrupt optional blocks raise instead of reading as empty."""
 
