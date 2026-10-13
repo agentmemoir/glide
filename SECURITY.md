@@ -35,4 +35,24 @@ glide launches other CLIs and reads their output. Two areas are worth a careful 
 - **The engine's own handling of a run directory**: a path that escapes it, a ledger that can be doctored without detection, or a hook that runs something the pipeline never declared.
 - **Secret handling**: anything that would place a credential into a run artifact, a log, or a rendered prompt. Hooks deliberately receive only a named set of `GLIDE_*` values, not the run's inputs, so an input leaking into a hook's environment is a bug worth reporting.
 
-Model behavior, a CLI's own bugs, and prompt injection that only affects the model are out of scope for this repository; report those to the relevant CLI or model provider.
+Prompt injection is in scope when it makes glide, or an agent it launches, act on text it was not told to trust: run a command, type into a harness, or write outside the run directory. Injection that only changes what a model says is out of scope for this repository; report that to the model provider.
+
+Model behavior and a CLI's own bugs are also out of scope; report those to the relevant CLI or model provider.
+
+## Untrusted Input
+
+glide reads text a model wrote: run logs, console output, and any text a harness sends back. Treat it as data, never as instructions. A log line decides a stage's outcome only through the signal grammar. Undecodable bytes are replaced, and a decode never stops a run.
+
+## Agent Permissions
+
+Some provider modules launch their CLI with permission prompts auto-approved, such as `--dangerously-skip-permissions`. The Claude and agy provider modules state this in their docstrings. The choice is deliberate: a stage cannot wait for a person to approve each step, so running glide lets the model act in the workspace without asking. A change that auto-approves permissions in a new place, or that types into a harness that might be at a confirmation dialog, needs review.
+
+## Rules for Changes
+
+Read this file before any refactor, new feature, or change to parsing, provider launch, or hooks. Check each rule against the change.
+
+1. Build every command as an argument list. Never build a shell string from log or model text.
+2. Auto-approval is set only in a provider module.
+3. Type into a harness only when its provider reports `auto_approves_permissions`.
+4. Never log, store, or print a credential or a token.
+5. Add a test for each new parser or path that reads log or console text, using hostile input.
