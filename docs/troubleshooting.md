@@ -20,6 +20,18 @@ glide doctor --pipeline pipeline.yaml
 
 `doctor` answers the same question before a run. **A `--dry-run` fails this way too**, because a preview resolves the same harness plan a run would use, even though it invokes nothing.
 
+## `pipeline: cannot read <path>`
+
+**Symptom.** `run`, `selftest`, and `doctor` exit `2` with a `config_error` payload naming the unreadable path; `check-workers` exits `1` with a worker-contract error report naming it.
+
+**Cause.** The `--pipeline` path is mistyped, moved, or unreadable, and the engine reads that file before any payload exists.
+
+**Fix.** Check the path exists and is readable, then confirm the pipeline loads:
+
+```sh
+glide doctor --pipeline pipeline.yaml
+```
+
 ## A step that never signals
 
 **Symptom.** The step runs and nothing happens. There is no timeout, because only the operator stops a step.
