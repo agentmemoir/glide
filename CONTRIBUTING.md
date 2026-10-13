@@ -1,7 +1,6 @@
 # Contributing
 
-Thanks for taking a look at glide. It is a small, generic engine, and the
-contribution path is deliberately short.
+Thanks for taking a look at glide. It is a small, generic engine, and the contribution path is deliberately short.
 
 ## Toolchain
 
@@ -12,8 +11,7 @@ uv sync          # runtime plus the dev dependency group, from uv.lock
 uv run pytest    # the test suite
 ```
 
-Everything runs through `uv run`; there is no virtualenv to activate. Never
-hand-edit `uv.lock`.
+Everything runs through `uv run`; there is no virtualenv to activate. Never hand-edit `uv.lock`.
 
 ## The Local Gate
 
@@ -38,24 +36,27 @@ make verify      # check, plus the leak scan
 ## Rules That Matter Here
 
 - **One formatter: `ruff format`, 88 columns.** Never hand-format.
-- **No Python file may exceed 350 lines**, comments and blank lines included.
-  When a file reaches the ceiling, split it before adding more: a module that
-  outgrows it is doing two jobs. Check the count in the same change that adds
-  the lines.
-- **The engine must not require a directory layout.** No code, check, or test may
-  hardcode a directory name such as `stages/` or `workers/`. A check takes the
-  path it needs as input and derives the rest from the pipeline.
-- **Apply the rules to new and refactored code.** Do not bury a refactor in a
-  formatter diff, and do not mass-reformat in the same change as a behavior fix.
+- **No Python file may exceed 350 lines**, comments and blank lines included. When a file reaches the ceiling, split it before adding more: a module that outgrows it is doing two jobs. Check the count in the same change that adds the lines.
+- **The engine must not require a directory layout.** No code, check, or test may hardcode a directory name such as `stages/` or `workers/`. A check takes the path it needs as input and derives the rest from the pipeline.
+- **Apply the rules to new and refactored code.** Do not bury a refactor in a formatter diff, and do not mass-reformat in the same change as a behavior fix.
 
 ## Tests
 
-The suite is `tests/`, hermetic by default: `--dry-run`, `--check-workers`, and
-the tests create nothing outside a temporary directory. Add a test with any
-behavior change.
+The suite is `tests/`, hermetic by default: `--dry-run`, `--check-workers`, and the tests create nothing outside a temporary directory. Add a test with any behavior change.
+
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Add a line under `[Unreleased]` in the same pull request as the change, ending with the pull request link. Leave out empty categories, and leave out a refactor, a test, or a rename that changes nothing a user sees.
 
 ## Commits and Leaks
 
-This is a public repository. Before you push, confirm your change carries nothing
-private—no host paths, no host-specific identifiers, no secrets. Pushing is a
-separate, explicit step.
+This is a public repository. Before you push, confirm your change carries nothing private—no host paths, no host-specific identifiers, no secrets. Pushing is a separate, explicit step.
+
+## Licence and Security
+
+- Contributions are accepted under [Apache-2.0](LICENSE), the licence this project already uses.
+- Do not open a public issue for a security problem. [SECURITY.md](SECURITY.md) says how to report one, and what happens next.
+
+## Adding a Harness
+
+To teach glide a new coding-agent CLI, see [docs/adding-a-harness.md](docs/adding-a-harness.md).

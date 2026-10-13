@@ -1,24 +1,18 @@
 # The `glide` Command Line
 
-One codebase, two ways in: the installed `glide` console script and
-`python -m glide` call the same entry point. There is no second code path.
+One codebase, two ways in: the installed `glide` console script and `python -m glide` call the same entry point. There is no second code path.
 
 ## The Output Contract
 
-Only stdout is machine-readable.
-
 **stdout is always JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text,
-and it is why the harness plan, the resume notice, and every idle warning are on
-stderr.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, every idle warning, and the whole `--dry-run` report are on stderr. A dry run follows the same contract as every other command: the payload on stdout is the plan.
 
-| code | meaning |
-|---|---|
-| `0` | The run completed. |
-| `1` | A terminal non-complete outcome: rejected, blocked, or exhausted. Also a non-clean ledger audit. |
-| `2` | A config error, or a declined harness plan. |
-| `130` | The operator pressed Ctrl-C. The resume state is kept. |
+A refusal is an outcome like any other, so it carries a payload too. All four pipeline commands answer a missing `--pipeline` with a `config_error` payload, and so does a usage error the argument parser refuses itself. A `--pipeline` path that cannot be read answers with a payload instead of a traceback: `config_error` at exit `2` on `run`, `selftest`, and `doctor`, and the worker-contract error report at exit `1` on `check-workers`.
+
+The one exception is `--help`: it prints usage text to stdout, where command-line convention expects it.
+
+`result-json.md` is the reference for the payload. The exit codes are in `running.md`, in context.
 
 ## Commands
 
@@ -31,11 +25,10 @@ stderr.
 | `fuzz` | Randomized router property trials. | `--trials N` |
 | `autoexit` | Scripted auto-exit checks with a fake harness (no spend). | — |
 | `nudgecheck` | Scripted idle-reminder checks over a pty (no spend). | — |
-| `--version` | Print the installed version as JSON and exit. | — |
 
-A check that cannot be answered in the current environment is reported as
-**skipped**, never as a failure: a missing model catalog is an environment gap,
-and reporting it as a failure would train you to ignore red output.
+`glide --version` takes no subcommand: it prints the installed version as JSON and exits.
+
+A check that cannot be answered in the current environment is reported as **skipped**, never as a failure: a missing model catalog is an environment gap, and reporting it as a failure would train you to ignore red output.
 
 ## Pipeline Flags
 
@@ -43,11 +36,11 @@ Shared by `run`, `selftest`, and `doctor`.
 
 | flag | meaning |
 |---|---|
-| `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, and `doctor`. |
+| `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, `doctor`, and `check-workers`. |
 | `--input KEY=VALUE` | Set a declared input; repeatable. |
 | `--repo DIR` | Working directory the run executes against. Defaults to the current directory. |
-| `--dry-run` | Validate and print prompts. Invokes nothing, saves nothing. |
-| `--show-prompts` | With `--dry-run`, print the full rendered prompts. |
+| `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
+| `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
 | `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. |
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. |
@@ -61,19 +54,17 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--repin-reason TEXT` | Why the commit moved. Required with `--repin-head`. |
 | `--hooks-override PATH` | Host-local hook override file to read instead of the default. |
 
-The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are
-covered in `ledger.md`. Hooks are covered in `hooks.md`.
+The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are covered in `ledger.md`. Hooks are covered in `hooks.md`.
 
 ### `--customize-harness` Applies Only to a Run That Starts Harnesses
 
-Combining it with a flag that never starts one is a usage error, not a silent
-no-op: silently ignoring the flag would leave the operator believing they had
-chosen a model. That covers `--fuzz`, `--autoexit`, `--nudgecheck`, `--selftest`,
-`--doctor`, `--audit-ledger`, `--migrate-ledger`, `--repin-head`, `--mark-done`,
-`--reset-rotation`, and `--check-workers`.
+Combining it with a flag that never starts one is a usage error, not a silent no-op: silently ignoring the flag would leave the operator believing they had chosen a model.
+
+That covers the subcommands that start no harness — `fuzz`, `autoexit`, `nudgecheck`, `selftest`, `doctor`, and `check-workers` — and the flags that end the command before a harness would start: `--audit-ledger`, `--migrate-ledger`, `--repin-head`, `--mark-done`, and `--reset-rotation`.
 
 ## See Also
 
+- `result-json.md`: every key of the payload on stdout.
 - `running.md`: invocations, exit codes in context, resuming, and checks.
 - `ledger.md`: the completion record, attempt authority, and recovery.
 - `hooks.md`: lifecycle hooks and `--hooks-override`.

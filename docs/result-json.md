@@ -1,0 +1,141 @@
+# The Payload on stdout
+
+Every run writes JSON to stdout and puts operator prose on stderr. This page is the reference for what is on stdout.
+
+Prose means everything else the engine says: the harness plan, the step banner, the harness's own console, every idle reminder, and every refusal sentence. The one stdout exception is `--help`, which prints usage text where command-line convention expects it.
+
+```sh
+glide run --pipeline pipeline.yaml --input task=README.md | jq .state
+```
+
+## Two shapes, one rule
+
+The payload answers one question: **what happened.** Its `state` says which shape it is, and the keys beside `state` belong to that shape.
+
+| `state` | when | keys beside `state` |
+|---|---|---|
+| a terminal state name | the run reached an end | `run_id`, `transcript`, `events`, `hooks` |
+| `advanced` | `--mark-done` moved the run on | `run_id`, `advanced_to`, `transcript`, `events`, `hooks` |
+| `blocked` | a `*_BLOCKED` signal, or `--mark-done` at a blocked target | `run_id`, `transcript`, `events`, `hooks` |
+| `dry_run` | `--dry-run` validated and rendered | `steps` |
+| `config_error` | the run could not start | `error`, and `hook_point`/`hook_exit` on a hook failure |
+| `aborted` | the harness plan was declined | `reason` |
+| `interrupted` | the operator pressed Ctrl-C | `resume` |
+
+A terminal state name is whatever the pipeline's `ends` list declares. Two names carry engine meaning on top of that. `completed` is the one the engine reads as success, and it is what makes the exit code `0`. `blocked` is the resumable non-success, so its resume state is kept. Any other end name, such as `rejected`, is terminal without being a success, which is exit code `1`. A run that ended at `on_exhausted` carries that state's name too.
+
+## The run result
+
+A finished run, a blocked run, and a `--mark-done` recovery all carry the same result body. The same object is written to `<run_dir>/run.json`.
+
+```json
+{
+  "run_id": "…",
+  "state": "completed",
+  "transcript": [ … ],
+  "events": [ … ],
+  "hooks": [ … ]
+}
+```
+
+`hooks` travels inside the result so a run stays reconstructible even when a host-local override changed which hooks ran.
+
+### A `transcript` row
+
+One row per completion, in order.
+
+| key | meaning |
+|---|---|
+| `step` | The step id that completed. |
+| `harness` | The harness id that did the work. |
+| `agent` | Its display name. |
+| `signal` | The signal line that was accepted. |
+
+### An `events` entry
+
+One entry per completion, holding the operator-facing audit record.
+
+| key | meaning |
+|---|---|
+| `step` | The step id. |
+| `harness` | The harness id. |
+| `agent` | Its display name. |
+| `task_file` | The task file that was invoked. |
+| `prompt_sha256` | The hash of the exact prompt, not the prompt itself. |
+| `duration_s` | How long the invocation took. |
+| `visits` | The attempt number. |
+| `signal` | The signal line that was accepted. |
+| `via` | Optional. How the step routed: `edge`, `end`, `skip`, `exhausted`, `blocked`, or `mark-done`. |
+| `routed_to` | Optional. The step id or terminal state the run went to. |
+| `skipped` | Optional. The harnesses passed over for a missing binary, as `{"harness", "missing_binary"}`. |
+| `resume_file` | Optional. The resume prompt, when one was written. |
+| `signal_via` | Optional. `"mirror"` when the signal came from the console capture. |
+| `usage_file` | Optional. The usage record for this invocation, when the CLI keeps one. |
+| `recovered_at` | Optional. The UTC timestamp, on a `--mark-done` recovery. |
+
+The prompt is hashed rather than embedded because the task file is already on disk and hashed in the ledger. `docs/ledger.md` covers the ledger.
+
+### A `hooks` entry
+
+One entry per hook invocation, in the order the points were reached.
+
+| key | meaning |
+|---|---|
+| `point` | The lifecycle point, such as `pre_run`. |
+| `command` | The command that was run. |
+| `command_sha256` | Its hash. |
+| `source` | Where the command was declared. |
+| `exit_code` | Its exit status. |
+| `duration_ms` | How long it took. |
+| `skipped` | Whether it was skipped rather than run. |
+
+## The dry-run payload
+
+`--dry-run` writes no run state, so its payload is the plan instead of a transcript. The human report is on stderr.
+
+It names no run and no file, because there is nothing on disk to name: a preview creates no run directory and renders no task file. The task path appears in the stderr report, for the person about to run the pipeline for real.
+
+```json
+{
+  "state": "dry_run",
+  "steps": [
+    {
+      "step": "draft",
+      "planned": "opencode:go/deepseek-v4.1-flash@high",
+      "display": "OpenCode (Go, Deepseek V4.1 Flash, high)",
+      "options": ["opencode:go/deepseek-v4.1-flash@high"],
+      "skipped": [],
+      "prompt_bytes": 4211
+    }
+  ]
+}
+```
+
+`skipped` holds an object per skipped harness, each with `harness` and `missing_binary`. `prompt_bytes` reports how large the rendered prompt is.
+
+`--show-prompts` prints the full rendered prompt on stderr. It does not change the payload: it is a display flag, and a flag that exists for the person at the terminal must not change the shape a script parses.
+
+A step that resolves to no installed CLI stops the run as a `config_error` before the payload is built, so a successful dry run always has a `planned` harness.
+
+## The failure payloads
+
+```json
+{"state": "config_error", "error": "step draft: no harness is available …"}
+{"state": "config_error", "error": "…", "hook_point": "pre_run", "hook_exit": 3}
+{"state": "aborted", "reason": "…"}
+{"state": "interrupted", "resume": "runs/example-000001/resume.json"}
+```
+
+A config error stops the run before it can claim anything. A declined harness plan reports `aborted` instead, because nothing ran and nothing was claimed. A hook failure adds the point and the hook's own exit status, because "a hook failed" without either is not actionable.
+
+`interrupted` is the one payload that names a file: the resume state, which is how the operator gets back in.
+
+## The ledger reports
+
+`--audit-ledger`, `--migrate-ledger`, and `--repin-head` emit their own reports instead of a run result. `docs/ledger.md` describes them.
+
+## See Also
+
+- `running.md`: invocations and exit codes in context.
+- `cli.md`: every command and flag.
+- `ledger.md`: the completion record and the recovery flags.
