@@ -28,6 +28,7 @@ from typing import Any
 
 from glide.errors import Fail
 from glide.jsonio import nested_record, read_json, require_mapping, write_json_atomic
+from glide.rotation import merge_counts
 
 # Journal format version. Bumped when the record shape changes incompatibly.
 COMMIT_VERSION = 1
@@ -170,7 +171,13 @@ def apply_pending(
         visits = nested_record(resume_after, "visits", "resume visits")
         harness_use = nested_record(resume_after, "harness_use", "resume harness_use")
         run.visits = {str(k): int(v) for k, v in visits.items()}
-        run.harness_use = {str(k): int(v) for k, v in harness_use.items()}
+        # Max-merge rather than replace. The run already holds the durable
+        # counters — seeded or merged on the resume path — and a replay can run
+        # after another run has advanced them. A snapshot that is behind must
+        # never lower them, or a later run re-picks a model already used.
+        run.harness_use = merge_counts(
+            run.harness_use, {str(k): int(v) for k, v in harness_use.items()}
+        )
     except (Fail, TypeError, ValueError) as err:
         raise Fail(f"pending commit has bad counts ({err})") from err
     run.prev_step = resume_after.get("prev_step")
