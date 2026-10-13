@@ -213,3 +213,22 @@ class TestLiveRunStreams:
         """The console echo follows the prose stream unless asked otherwise."""
         assert echo_target(None) == sys.stderr.fileno()
         assert echo_target(7) == 7
+
+
+class TestCommandsWithoutAHarness:
+    """Every command that can answer without a harness writes one JSON document.
+
+    The live path is pinned above by its two writers. These are the commands that
+    answer by themselves, so a host script sees the same contract on each.
+    """
+
+    def test_each_command_writes_one_json_document(self, capsys: Any) -> None:
+        """One command, one document, no leading prose."""
+        for argv in (
+            ["--version"],
+            ["fuzz", "--trials", "1"],
+            ["check-workers", "--pipeline", "examples/pipeline.yaml"],
+        ):
+            assert cli_main(argv) == 0
+            captured = capsys.readouterr()
+            assert json.loads(captured.out)
