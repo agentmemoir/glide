@@ -132,7 +132,7 @@ class TestNudge:
         assert str(log) in out
 
     def test_the_absence_of_a_nonce_shows_no_empty_token(
-        self, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """A blank token in the command would be typed literally by the operator.
 
@@ -140,7 +140,7 @@ class TestNudge:
         two arguments is legitimate, so the assertion is that the *signal* carries
         no trailing separator.
         """
-        nudge_stderr(Path("/tmp/s.log"), "one of A_DONE", None)
+        nudge_stderr(tmp_path / "s.log", "one of A_DONE", None)
         line = capsys.readouterr().err
         assert "'<SIGNAL>' >>" in line
         assert "'<SIGNAL> '" not in line
