@@ -23,6 +23,13 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
+      - name: Mount temporary storage
+        run: |
+          sudo mkdir -p /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
+          echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v7
@@ -47,10 +54,17 @@ jobs:
         run: make build
 
   coverage:
-    name: coverage (noexec temporary storage)
+    name: coverage
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Mount temporary storage
+        run: |
+          sudo mkdir -p /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
+          echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v7
@@ -59,23 +73,12 @@ jobs:
           enable-cache: true
       - name: Sync environment
         run: uv sync --locked
-      # The suite must pass when the storage it creates files in cannot execute
-      # them, so both the default temp directory and /dev/shm are mounted noexec.
-      # `exec_tempdir` then has to fall back to a probed directory in the checkout,
-      # which is the case a hardened host gives.
-      - name: Mount temporary storage noexec
-        run: |
-          sudo mkdir -p /mnt/noexec
-          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /mnt/noexec
-          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
       # One Python version, because coverage is a property of the source rather
       # than of the interpreter. Coverage runs the suite, so this is the whole
-      # test suite under noexec storage. The report goes to the job log and the
-      # HTML to an artifact, so a reviewer can open the rendered report without a
-      # checkout. Coverage runs here only; a developer host runs `make check`.
-      - name: Coverage report and HTML on noexec temporary storage
-        env:
-          TMPDIR: /mnt/noexec
+      # test suite. The report goes to the job log and the HTML to an artifact,
+      # so a reviewer can open the rendered report without a checkout. Coverage
+      # runs here only; a developer host runs `make check`.
+      - name: Coverage report and HTML
         run: make coverage-html
       - name: Upload the HTML coverage report
         uses: actions/upload-artifact@v7
