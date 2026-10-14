@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from glide.errors import Fail, HookFailure, HookMissing
+from glide.errors import Fail, HookFailure, HookMissing, HookRefused
 from glide.hooks import (
     GATING,
     LIFECYCLE_POINTS,
@@ -130,7 +130,9 @@ def run_hook(
 
     Raises:
         Fail: The point is not a known lifecycle point.
-        HookMissing: The command could not be executed at all.
+        HookMissing: The command was not found.
+        HookRefused: The command exists but the kernel refused to execute it,
+            which is what a filesystem mounted ``noexec`` gives.
         HookFailure: The command ran and exited nonzero, and the point gates.
     """
     if point not in LIFECYCLE_POINTS:
@@ -150,6 +152,10 @@ def run_hook(
             timeout=INTERRUPT_TIMEOUT_S if point == "on_interrupt" else HOOK_TIMEOUT_S,
             check=False,
         )
+    except PermissionError as err:
+        # The kernel refused to start an existing command. On a filesystem mounted
+        # `noexec` that is the whole story, and it is not a missing command.
+        raise HookRefused(point, " ".join(argv), str(err)) from err
     except FileNotFoundError as err:
         raise HookMissing(point, " ".join(argv), str(err)) from err
     except subprocess.TimeoutExpired as err:

@@ -203,11 +203,13 @@ class TestProjectSlug:
 class TestReadUsageDispatch:
     """Choosing a reader, and refusing to fail a step for telemetry."""
 
-    def test_a_cli_without_a_reader_returns_an_empty_record(self) -> None:
+    def test_a_cli_without_a_reader_returns_an_empty_record(
+        self, tmp_path: Path
+    ) -> None:
         """Not every CLI reports usage, and that is not an error."""
-        assert provider_for("agy").read_usage(Path("/tmp"), 0).calls == ()
-        assert provider_for("cursor").read_usage(Path("/tmp"), 0).calls == ()
-        assert provider_for("codex").read_usage(Path("/tmp"), 0).calls == ()
+        assert provider_for("agy").read_usage(tmp_path, 0).calls == ()
+        assert provider_for("cursor").read_usage(tmp_path, 0).calls == ()
+        assert provider_for("codex").read_usage(tmp_path, 0).calls == ()
 
     def test_cmd_reads_a_real_transcript(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -76,10 +76,11 @@ class HookFailure(Fail):
 
 
 class HookMissing(HookFailure):
-    """A declared lifecycle hook names a command that cannot be executed.
+    """A declared lifecycle hook names a command that was not found.
 
     Kept separate from :class:`HookFailure` because a missing command is an
-    operator setup error, not a hook that ran and refused.
+    operator setup error, not a hook that ran and refused. A command that exists
+    but the kernel refused to execute is :class:`HookRefused`, not this.
     """
 
     def __init__(self, point: str, command: str, detail: str) -> None:
@@ -91,4 +92,26 @@ class HookMissing(HookFailure):
             detail: The operating system's reason.
         """
         super().__init__(point, 127, f"{command!r} could not be run: {detail}")
+        self.command = command
+
+
+class HookRefused(HookFailure):
+    """A declared lifecycle hook the kernel refused to execute.
+
+    The command exists and its file mode is correct, but the filesystem holding
+    it is mounted ``noexec``, so the kernel rejects the exec. Reporting that as a
+    missing command sends the operator to install a program that is already
+    there. Exit ``126`` is the conventional status for "found, but could not be
+    executed".
+    """
+
+    def __init__(self, point: str, command: str, detail: str) -> None:
+        """Record the refused command.
+
+        Args:
+            point: The lifecycle point that declared it.
+            command: The command as written in config.
+            detail: The operating system's reason.
+        """
+        super().__init__(point, 126, f"{command!r} was refused execution: {detail}")
         self.command = command

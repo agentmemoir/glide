@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from conftest import hook_script
-from glide.errors import Fail, HookFailure, HookMissing
+from glide.errors import Fail, HookFailure, HookMissing, HookRefused
 from glide.hookrun import (
     ENV_PREFIX,
     hook_environment,
@@ -92,6 +92,33 @@ class TestRunning:
                 {},
                 cwd=tmp_path,
             )
+
+    def test_a_refused_command_is_not_a_missing_one(
+        self, hooks_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A noexec refusal names the refusal, not an absent command.
+
+        On a host whose storage is mounted ``noexec`` the hook exists and its mode
+        is correct, but the kernel rejects the exec. That is not "install the
+        command": it points at the mount, so it carries its own type and the
+        conventional exit ``126`` for "found, but could not be executed".
+        """
+        hook_script(hooks_dir / "ok.sh", "exit 0")
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr("glide.hookrun.subprocess.run", refuse)
+        with pytest.raises(HookRefused) as caught:
+            run_hook(
+                resolve_hooks({"pre_run": [str(hooks_dir / "ok.sh")]}),
+                "pre_run",
+                {},
+                cwd=tmp_path,
+            )
+        assert caught.value.exit_code == 126
+        assert not isinstance(caught.value, HookMissing)
+        assert "refused execution" in str(caught.value)
 
     def test_a_point_with_no_hook_is_recorded_as_skipped(self, tmp_path: Path) -> None:
         """The run's record still shows the point was reached."""

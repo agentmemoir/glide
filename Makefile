@@ -16,7 +16,7 @@ LINE_LIMIT  := 350
 .DEFAULT_GOAL := help
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
         test test-verbose coverage coverage-html \
-        lines leakscan check verify example-dryrun example-selftest \
+        lines leakscan noexecscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
 help: ## Show this help
@@ -102,10 +102,18 @@ leakscan: ## Run the leak tests: host paths, phase numbers, credential assignmen
 	@$(RUN) pytest -q tests/test_no_host_leak.py tests/test_no_host_policy.py tests/test_leak_patterns.py
 	@printf 'clean\n'
 
+# The noexec rule: a host may mount its temporary storage so it cannot run files,
+# so a test must use pytest's probed `tmp_path`, never its own temp directory or a
+# hardcoded `/tmp`. The test is the rulebook; this target runs it before a commit.
+noexecscan: ## Fail if a test bypasses the probed (noexec-safe) temporary storage
+	@printf 'checking tests for temporary storage the host may refuse to execute\n'
+	@$(RUN) pytest -q tests/test_noexec_policy.py
+	@printf 'clean\n'
+
 check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
 	@printf '\ncheck: lint, format, types, strict types, line limit, and tests all passed\n'
 
-verify: check leakscan ## The full gate plus the leak scan, as before a commit
+verify: check leakscan noexecscan ## The full gate plus the leak and noexec scans
 	@printf '\nverify: everything passed. Committing is a separate, explicit step.\n'
 
 # -------------------------------------------------------------- example ----

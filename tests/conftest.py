@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared fixtures.
 
-Two rules make the whole suite hermetic, and both are enforced here rather than
+Three rules make the whole suite hermetic, and all are enforced here rather than
 remembered per test:
 
 * **A fake PATH with stub CLIs.** Any test that exercises harness availability
@@ -13,6 +13,10 @@ remembered per test:
 * **A pipeline builder, not hand-written YAML.** Every test declares its steps and
   bindings through one helper, so a test file never has to keep a valid pipeline in
   sync with the format by hand.
+* **Temporary storage the host will execute.** Hook and stub tests run real shell
+  scripts out of ``tmp_path``, so pytest's base temp directory is pointed at a
+  directory :mod:`exec_tempdir` proved executable, rather than assuming the
+  default temporary directory runs files.
 
 The text those helpers generate lives in ``tests/builders.py``; this module is only
 the fixtures and the constants.
@@ -20,7 +24,6 @@ the fixtures and the constants.
 
 from __future__ import annotations
 
-import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -43,25 +46,24 @@ from builders import (
     stub_invoke,
     write_stage,
 )
-
-# The repository root, from this file: tests/ -> the root.
-ROOT = Path(__file__).resolve().parents[1]
+from exec_tempdir import make_exec_dir
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Put pytest's base temp directory inside the checkout, once per run.
+    """Point pytest's base temp directory at storage this host will execute.
 
-    The hook tests run real shell scripts out of ``tmp_path``, so that directory
-    has to be on a filesystem that can execute. A host may mount its temp
-    filesystem ``noexec``, and then every hook test fails on a permission error
-    that has nothing to do with the code. Deriving the location here rather than
-    in ``addopts`` lets each run get its own subdirectory: pytest clears the base
-    temp directory on start, so a single shared path would let two concurrent
-    runs delete each other's scripts mid-flight.
+    The hook tests run real shell scripts out of ``tmp_path``, and several suites
+    put a stub CLI on PATH, so ``tmp_path`` has to be on a filesystem that can
+    execute. A host may mount its temporary storage ``noexec``, and then every
+    such test fails on a permission error that has nothing to do with the code.
+    Rather than assume the default temp directory runs files, probe for one that
+    does and use it. When none can, pytest's own default is left in place and the
+    failure is visible, instead of hidden behind a location that happens to work
+    on this host.
     """
-    base = ROOT / ".pytest-tmp"
-    base.mkdir(parents=True, exist_ok=True)
-    config.option.basetemp = str(base / str(os.getpid()))
+    executable = make_exec_dir()
+    if executable:
+        config.option.basetemp = executable
 
 
 __all__ = [
