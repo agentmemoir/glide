@@ -1,7 +1,6 @@
 # The Pipeline Format
 
-A pipeline file is the whole workflow: where the run's state lives, what the run
-needs to know, where it starts, how it can end, and what each step does.
+A pipeline file is the whole workflow: where the run's state lives, what the run needs to know, where it starts, how it can end, and what each step does.
 
 ```yaml
 version: 1
@@ -29,11 +28,7 @@ steps:
 (pipe_dir / step["stage"]).resolve()
 ```
 
-That single rule is why glide requires no directory layout. There is no
-`pipelines/`, no `stages/`, no `workers/`, and no other name the engine looks for.
-A pipeline and its stages may live anywhere relative to each other, and no engine
-code, check, or test may hardcode a directory name. A check takes the path it
-needs as input and derives the rest from the pipeline.
+That single rule is why glide requires no directory layout. There is no `pipelines/`, no `stages/`, no `workers/`, and no other name the engine looks for. A pipeline and its stages may live anywhere relative to each other, and no engine code, check, or test may hardcode a directory name. A check takes the path it needs as input and derives the rest from the pipeline.
 
 ## Top-Level Keys
 
@@ -51,15 +46,11 @@ needs as input and derives the rest from the pipeline.
 | `ends` | yes | Terminal state names. Must not collide with a step id. |
 | `steps` | yes | Step id to step definition. |
 
-`state_dir` and `run_dir` both resolve against the repository root—the working
-directory the run executes against. A bare relative path in either is not relative
-to the process's current directory, because that would make two runs from
-different places silently share one rotation file.
+`state_dir` and `run_dir` both resolve against the repository root—the working directory the run executes against. A bare relative path in either is not relative to the process's current directory, because that would make two runs from different places silently share one rotation file.
 
 ## Inputs
 
-A bare value is shorthand for a string input with that default. A mapping may add
-`type`, `required`, and `description`:
+A bare value is shorthand for a string input with that default. A mapping may add `type`, `required`, and `description`:
 
 ```yaml
 inputs:
@@ -68,17 +59,13 @@ inputs:
   label: run-name          # same as {type: str, default: run-name}
 ```
 
-`type` is `str` or `int`. It is enforced: an `int` input handed `--input n=seven`
-stops with a config error rather than formatting the word `seven` into every
-prompt. That is the whole point of declaring the type.
+`type` is `str` or `int`. It is enforced: an `int` input handed `--input n=seven` stops with a config error rather than formatting the word `seven` into every prompt. That is the whole point of declaring the type.
 
-Override from the command line with `--input name=value`, repeatable. A required
-input with no value and no default stops the run.
+Override from the command line with `--input name=value`, repeatable. A required input with no value and no default stops the run.
 
 ## Steps
 
-Every step names a `stage` file, a `record_as` label, its `bindings`, and exactly
-one of `when` (routing) or `end` (termination).
+Every step names a `stage` file, a `record_as` label, its `bindings`, and exactly one of `when` (routing) or `end` (termination).
 
 | key | meaning |
 |---|---|
@@ -95,23 +82,13 @@ one of `when` (routing) or `end` (termination).
 
 ### The Artifact Gate
 
-`require_file` is verified after the step's signal and before any routing
-decision, *including for an end step*. A declared artifact that is missing fails
-the step: the step claimed it would produce a file and did not.
+`require_file` is verified after the step's signal and before any routing decision, *including for an end step*. A declared artifact that is missing fails the step: the step claimed it would produce a file and did not.
 
-A findings-style report counts as empty only when both `findings` and
-`addressed_issues` are empty. Any other artifact uses the plain non-empty rule.
-With `skip_when_empty`, an empty artifact routes to the skip target instead—
-“nothing to do” is a real answer, and refusing it would turn a clean review into a
-failed step.
+A findings-style report counts as empty only when both `findings` and `addressed_issues` are empty. Any other artifact uses the plain non-empty rule. With `skip_when_empty`, an empty artifact routes to the skip target instead— “nothing to do” is a real answer, and refusing it would turn a clean review into a failed step.
 
 ### Loops
 
-`max_rounds` caps the step's own visits. Routing into an already-visited step
-counts the *current* step's visits, not the target's, because counting the
-target's would let a loop alternating between two steps run forever—neither
-ever accumulates visits on its own. A cap reached with no `on_exhausted` is a
-config error: routing onward anyway would silently ignore the cap.
+`max_rounds` caps the step's own visits. Routing into an already-visited step counts the *current* step's visits, not the target's, because counting the target's would let a loop alternating between two steps run forever—neither ever accumulates visits on its own. A cap reached with no `on_exhausted` is a config error: routing onward anyway would silently ignore the cap.
 
 ## Binding Sources
 
@@ -125,43 +102,30 @@ A binding's value is one of five things:
 | `{join: [...]}` | Sources joined with `sep`, default a blank line. |
 | `{prev_output: true}` | The output of whatever step routed here. |
 
-Format strings are evaluated against every declared input plus these builtins:
-`run_id`, `run_dir`, `agent`, `round`, `rounds`.
+Format strings are evaluated against every declared input plus these builtins: `run_id`, `run_dir`, `agent`, `round`, `rounds`.
 
-`{task: step}` is the interesting one. A completed step is read from the snapshot
-the ledger names—the exact prompt the successful agent saw—and never by
-re-rendering the current stage template. Re-rendering would inject a stage file
-edited since, and a model name from the current rotation slot rather than the one
-that did the work. Every such read is fail-closed: a missing, malformed, tampered,
-or out-of-tree ledger entry stops the run rather than falling back to a guess.
+`{task: step}` is the interesting one. A completed step is read from the snapshot the ledger names—the exact prompt the successful agent saw—and never by re-rendering the current stage template. Re-rendering would inject a stage file edited since, and a model name from the current rotation slot rather than the one that did the work. Every such read is fail-closed: a missing, malformed, tampered, or out-of-tree ledger entry stops the run rather than falling back to a guess.
 
-`{{harness}}` is the exception to the rule about placeholders. It is
-engine-provided, resolved per invocation from the stage's own harness list, and
-may be neither declared in `placeholders` nor bound in `bindings`. A stage that
-pins it would pin a model the engine is about to rotate away from.
+`{{harness}}` is the exception to the rule about placeholders. It is engine-provided, resolved per invocation from the stage's own harness list, and may be neither declared in `placeholders` nor bound in `bindings`. A stage that pins it would pin a model the engine is about to rotate away from.
 
 ## Validation
 
-Validation is strict, because the alternative is a mistake that reaches a coding
-agent as literal text and costs a whole step before anyone notices:
+Validation is strict, because the alternative is a mistake that reaches a coding agent as literal text and costs a whole step before anyone notices:
 
 - an unknown top-level or per-step key
 - a `version` this engine does not implement
-- a `start`, edge target, `skip_when_empty`, or `on_exhausted` that resolves
-  nowhere
+- a `start`, edge target, `skip_when_empty`, or `on_exhausted` that resolves nowhere
 - a missing stage file
 - a step with neither or both of `when` and `end`
 - an `end` outside `ends`, or an end state colliding with a step id
 - `max_rounds` that is not a positive int
 - a snapshot that is not exactly `from` and `to`
-- a placeholder the stage declares and nobody binds, or a binding the stage never
-  declared
+- a placeholder the stage declares and nobody binds, or a binding the stage never declared
 - a `{{TOKEN}}` in a stage body that nobody declared
 - a harness id that is malformed or names an unknown CLI
 - a harness with no display name beside the harness list
 
-Every message names the step and the key, so the fix is obvious from the error
-alone.
+Every message names the step and the key, so the fix is obvious from the error alone.
 
 ## The Run Directory
 
@@ -178,13 +142,6 @@ alone.
 | `run.json` | The terminal marker, including the hooks that ran. |
 | `.pending-commit.json` | The crash journal. Present only mid-commit. |
 
-`resume.json` is written before every invocation and after every routing
-decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure,
-or a blocked ending, because those are the cases where the operator needs to come
-back.
+`resume.json` is written before every invocation and after every routing decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure, or a blocked ending, because those are the cases where the operator needs to come back.
 
-The run log is the record. The console capture beside it—`<step>-task-r<N>.tui.log`
-—is a second signal channel and is excluded from every search for “the” run log.
-It carries a done signal only when the invocation nonce sits beside it; a blocked
-completion is read from the run log alone, because the capture also holds the
-agent’s tool output and the echoed task text.
+The run log is the record. The console capture beside it—`<step>-task-r<N>.tui.log` —is a second signal channel and is excluded from every search for “the” run log. It carries a done signal only when the invocation nonce sits beside it; a blocked completion is read from the run log alone, because the capture also holds the agent’s tool output and the echoed task text.
