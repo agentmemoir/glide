@@ -31,6 +31,7 @@ from glide.cliparse import (
     version,
 )
 from glide.errors import Fail
+from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.hooks import resolve_hooks
 from glide.inputs import resolve_inputs
 from glide.pipeline import load as load_pipeline
@@ -116,6 +117,7 @@ def _add_pipeline_flags(parser: argparse.ArgumentParser) -> None:
         parser: The subcommand parser to extend.
     """
     parser.add_argument("--pipeline", help="path to the pipeline YAML file")
+    parser.add_argument("--harness-overlay", type=Path, metavar="PATH")
     parser.add_argument(
         "--input",
         action="append",
@@ -281,6 +283,9 @@ def build_run(args: argparse.Namespace) -> Run | None:
         run_dir = (repo / pipe.run_dir.format(**inputs)).resolve()
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
+        explicit = getattr(args, "harness_overlay", None)
+        overlay_path = resolve_overlay(pipe.path, explicit)
+        overlay = overlay_for(pipe, overlay_path)
         return Run(
             pipe,
             repo,
@@ -289,6 +294,9 @@ def build_run(args: argparse.Namespace) -> Run | None:
             state_dir(run_dir, pipe.state_dir, repo),
             rotation_key_for(Path(args.pipeline).resolve()),
             hooks,
+            overlay=overlay,
+            overlay_path=overlay_path,
+            overlay_source="explicit" if explicit is not None else "sibling",
         )
     except Fail as err:
         emit(config_error_payload(err))
@@ -321,8 +329,7 @@ def _doctor(args: argparse.Namespace) -> int:
         args: The parsed arguments.
 
     Returns:
-        ``0`` always. A missing CLI is a report, not a failure: the operator asked
-            what is installed, not for a run to start.
+        The report or config-error exit code.
     """
     from glide.selftest import doctor
 
@@ -330,10 +337,11 @@ def _doctor(args: argparse.Namespace) -> int:
         return missing_pipeline("glide doctor")
     try:
         pipe = load_pipeline(Path(args.pipeline))
+        report = doctor(pipe, getattr(args, "harness_overlay", None))
     except Fail as err:
         emit(config_error_payload(err))
         return EXIT_CONFIG
-    emit(doctor(pipe))
+    emit(report)
     return EXIT_OK
 
 

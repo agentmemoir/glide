@@ -130,6 +130,8 @@ def preview(run: Run, args: Any) -> int:
     if getattr(args, "customize_harness", False):
         prompt_plan(run, plan, run.display_any)
     run.plan = plan
+    if run.overlay_path is not None:
+        note(f"harness overlay: {run.overlay_path}")
     note(render_plan(plan) + "\n  (dry run: nothing saved)")
     steps = [_preview_step(run, step_id, plan, args) for step_id in run.steps]
     note("dry-run ok: pipeline validates, all steps render")
@@ -238,6 +240,8 @@ def live(run: Run, args: Any) -> int:
     run.run_dir.mkdir(parents=True, exist_ok=True)
     if changed:
         save_plan(run.run_dir, plan)
+    if run.overlay_path is not None:
+        note(f"harness overlay: {run.overlay_path}")
     note(render_plan(plan, run.run_dir / "harnesses.json"))
     run.hook("pre_run", state="starting")
 

@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, is_harness_available
 
 
@@ -43,6 +44,7 @@ class HarnessLookup:
     run_dir: Path
     run_id: str
     pipe_path: Path | None
+    overlay: Overlay | None
 
     def display_name(self, step_id: str, harness: str) -> str:
         """Return a harness id's display name, as this step's stage declares it.
@@ -54,7 +56,13 @@ class HarnessLookup:
         Returns:
             The display name, or the raw id when the stage does not declare one.
         """
+        if self.plan and self.plan.get("harness_overlay"):
+            entry = self.plan["steps"].get(step_id)
+            if entry and entry["harness"] == harness:
+                return str(entry["display"])
         stage: Any = self.stages[step_id]
+        if self.overlay and harness not in stage.harness_names:
+            return self.overlay.names.get(harness, harness)
         return str(stage.display_name(harness))
 
     def harnesses(self, step_id: str) -> list[str]:
@@ -67,6 +75,8 @@ class HarnessLookup:
             The harness ids. The order is the stage file's rotation order, which
             is the only place that order is declared.
         """
+        if self.overlay and step_id in self.overlay.stages:
+            return list(self.overlay.stages[step_id])
         stage: Any = self.stages[step_id]
         return [str(item) for item in stage.harnesses]
 
@@ -82,15 +92,14 @@ class HarnessLookup:
         Returns:
             One option mapping per declared harness id.
         """
-        stage: Any = self.stages[step_id]
         return [
             {
                 "harness": str(harness),
-                "display": str(stage.display_name(harness)),
+                "display": self.display_name(step_id, harness),
                 "binary": binary_for(harness),
                 "available": is_harness_available(harness, lookup),
             }
-            for harness in stage.harnesses
+            for harness in self.harnesses(step_id)
         ]
 
     def preview_harness(self, step_id: str) -> str:
@@ -108,8 +117,7 @@ class HarnessLookup:
         entry = (self.plan or {}).get("steps", {}).get(step_id)
         if entry:
             return str(entry["harness"])
-        stage: Any = self.stages[step_id]
-        return str(stage.harnesses[0])
+        return self.harnesses(step_id)[0]
 
     def harness_for(self, step_id: str) -> str:
         """Return a step's harness without consuming anything.

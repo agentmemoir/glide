@@ -12,11 +12,17 @@ known to be missing.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any, cast
 
 from glide.errors import HarnessUnavailable
-from glide.harness.registry import binary_for, is_harness_available, select_harness
+from glide.harness.registry import (
+    binary_for,
+    is_harness_available,
+    select_harness,
+    validate_harness,
+)
 from glide.jsonio import maybe_record
 
 # The keys an option carries, and therefore the keys a saved plan preserves.
@@ -115,6 +121,31 @@ def usable_counts(recorded: dict[str, Any], options: list[dict[str, Any]]) -> bo
     return isinstance(recorded.get("skipped", []), list)
 
 
+def validate_saved_harnesses(
+    recorded: dict[str, Any], step_ids: Iterable[str], saved_path: Path | None
+) -> None:
+    """Validate saved harness strings before any stage availability lookup."""
+    for step_id in step_ids:
+        entry = maybe_record(recorded.get(step_id))
+        if entry is None:
+            continue
+        label = (
+            f"plan: {saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
+        )
+        harness = entry.get("harness")
+        if isinstance(harness, str):
+            validate_harness(harness, f"{label} harness")
+        options = entry.get("options")
+        if isinstance(options, list):
+            for item in cast("list[object]", options):
+                option = maybe_record(item)
+                if option is None:
+                    continue
+                harness = option.get("harness")
+                if isinstance(harness, str):
+                    validate_harness(harness, f"{label} option")
+
+
 def planned_entry(
     step_id: str,
     options: list[dict[str, Any]],
@@ -160,4 +191,5 @@ __all__ = [
     "planned_entry",
     "stored_options",
     "usable_counts",
+    "validate_saved_harnesses",
 ]
