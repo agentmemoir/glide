@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `--harness-overlay` can set each machine’s harness list per stage in a sibling overlay file, while preserving the committed list for stages the overlay leaves unchanged. — https://github.com/agentmemoir/glide/pull/58
+
 - `glide run` renders a stage prompt, launches a coding-agent CLI attached, reads its final-line signal, and routes to the next stage.
 - Layout-agnostic pipeline and stage formats, with strict, fail-closed validation.
 - Harness CLI adapters—`opencode`, `agy`, `cursor`, `hermes`, `cmd`, `claude`, `cline`, `codex`—with model/effort ids and cross-run rotation.
