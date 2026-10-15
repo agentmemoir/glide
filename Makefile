@@ -16,7 +16,7 @@ LINE_LIMIT  := 350
 .DEFAULT_GOAL := help
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
         test test-verbose coverage coverage-html \
-        lines leakscan noexecscan check verify example-dryrun example-selftest \
+        lines prose leakscan noexecscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
 help: ## Show this help
@@ -93,6 +93,32 @@ lines: ## Enforce the per-file line limit (AGENTS.md)
 		 exit 1 } \
 		 printf "all files within %s lines\n", lim }'
 
+# The prose rule (agent-rules/line-breaks.md): one paragraph per line, so the
+# reader's viewer does the wrapping. A new line is only for a new paragraph, a
+# list item, a heading, or a code block. This target fails on indented
+# continuation lines and on consecutive prose lines outside fenced code blocks,
+# HTML comments, and YAML frontmatter. It scans tracked markdown files, so
+# LICENSE (not markdown) is never scanned and no directory layout is assumed.
+prose: ## Fail on hard-wrapped prose (one paragraph per line)
+	@printf 'checking prose for hard-wrapped paragraphs\n'
+	@files=$$(git ls-files '*.md' --cached --others --exclude-standard); \
+	if [ -z "$$files" ]; then printf 'no markdown files found\n'; exit 1; fi; \
+	set -- $$files; \
+	awk 'FNR==1 { fence=0; comment=0; prev=""; front=($$0=="---"); next } \
+		front && $$0=="---" { front=0; prev=""; next } \
+		front { next } \
+		/<!--/ && !/-->/ { comment=1; prev=""; next } \
+		comment && /-->/ { comment=0; prev=""; next } \
+		comment { next } \
+		/^```/ || /^~~~/ { fence=!fence; prev=""; next } \
+		fence { next } \
+		/^[[:space:]]*$$/ { prev=""; next } \
+		{ struct=($$0~/^#{1,6}[[:space:]]/)||($$0~/^[[:space:]]*([-*+>]|[0-9]+[.)])[[:space:]]/)||($$0~/^\|/)||($$0~/^(---|___|\*\*\*)[[:space:]]*$$/)||($$0~/^=+[[:space:]]*$$/)||($$0~/^\[[^\]]*\]:/)||($$0~/^<[^>]*>$$/) } \
+		/^[[:space:]]/ && !struct { print FILENAME":"FNR": indented continuation"; bad++; prev=""; next } \
+		!struct && prev { print FILENAME":"FNR": wrapped paragraph continues here"; bad++; prev=""; next } \
+		{ prev=struct?"":$$0 } \
+		END { if (bad) { print bad" hard-wrapped prose line(s) found. Rejoin each paragraph to one line."; exit 1 } print "prose is one paragraph per line" }' "$$@"
+
 # What the leak tests enforce, in one place: host paths shaped like
 # private/<tree>, phase numbers shaped like phase-NNNNNN, and credential
 # assignments such as api keys, tokens, secrets, or passwords. The tests are
@@ -110,7 +136,7 @@ noexecscan: ## Fail if a test bypasses the probed (noexec-safe) temporary storag
 	@$(RUN) pytest -q tests/test_noexec_policy.py
 	@printf 'clean\n'
 
-check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
+check: lint fmt-check typecheck typecheck-strict lines prose test ## The full local gate
 	@printf '\ncheck: lint, format, types, strict types, line limit, and tests all passed\n'
 
 verify: check leakscan noexecscan ## The full gate plus the leak and noexec scans

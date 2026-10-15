@@ -18,7 +18,7 @@ Everything runs through `uv run`; there is no virtualenv to activate. Never hand
 Run the full gate before opening a pull request:
 
 ```sh
-make check       # lint, format-check, types, strict types, line limit, tests
+make check       # lint, format-check, types, strict types, line limit, prose, tests
 make verify      # check, plus the leak scan
 ```
 
@@ -31,6 +31,7 @@ make verify      # check, plus the leak scan
 | `uv run mypy src` | types (strict) |
 | `uv run pyright --project pyright.json` | boundary types (strict) |
 | `make lines` | the 350-line per-file limit |
+| `make prose` | one paragraph per line in prose files |
 | `uv run pytest` | the tests |
 
 ## Rules That Matter Here
