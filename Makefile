@@ -101,23 +101,7 @@ lines: ## Enforce the per-file line limit (AGENTS.md)
 # LICENSE (not markdown) is never scanned and no directory layout is assumed.
 prose: ## Fail on hard-wrapped prose (one paragraph per line)
 	@printf 'checking prose for hard-wrapped paragraphs\n'
-	@files=$$(git ls-files '*.md' --cached --others --exclude-standard); \
-	if [ -z "$$files" ]; then printf 'no markdown files found\n'; exit 1; fi; \
-	set -- $$files; \
-	awk 'FNR==1 { fence=0; comment=0; prev=""; front=($$0=="---"); next } \
-		front && $$0=="---" { front=0; prev=""; next } \
-		front { next } \
-		/<!--/ && !/-->/ { comment=1; prev=""; next } \
-		comment && /-->/ { comment=0; prev=""; next } \
-		comment { next } \
-		/^```/ || /^~~~/ { fence=!fence; prev=""; next } \
-		fence { next } \
-		/^[[:space:]]*$$/ { prev=""; next } \
-		{ struct=($$0~/^#{1,6}[[:space:]]/)||($$0~/^[[:space:]]*([-*+>]|[0-9]+[.)])[[:space:]]/)||($$0~/^\|/)||($$0~/^(---|___|\*\*\*)[[:space:]]*$$/)||($$0~/^=+[[:space:]]*$$/)||($$0~/^\[[^\]]*\]:/)||($$0~/^<[^>]*>$$/) } \
-		/^[[:space:]]/ && !struct { print FILENAME":"FNR": indented continuation"; bad++; prev=""; next } \
-		!struct && prev { print FILENAME":"FNR": wrapped paragraph continues here"; bad++; prev=""; next } \
-		{ prev=struct?"":$$0 } \
-		END { if (bad) { print bad" hard-wrapped prose line(s) found. Rejoin each paragraph to one line."; exit 1 } print "prose is one paragraph per line" }' "$$@"
+	@$(RUN) python scripts/check_prose.py
 
 # What the leak tests enforce, in one place: host paths shaped like
 # private/<tree>, phase numbers shaped like phase-NNNNNN, and credential
