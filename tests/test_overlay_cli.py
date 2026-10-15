@@ -10,10 +10,11 @@ from typing import Any
 
 import pytest
 
-from builders import HARNESS_A
+from builders import HARNESS_A, HARNESS_B
 from glide.cli import build_parser, build_run, main
 from glide.pipeline import load
-from glide.selftest import check_binaries, check_models, doctor
+from glide.plan import plan_harnesses, save_plan
+from glide.selftest import check_binaries, check_models, doctor, run_selftest
 from steps import one_step
 
 LOCAL = "opencode:local/model@high"
@@ -183,6 +184,72 @@ def test_selftest_reports_effective_ids_and_sibling_source(
     assert f"{LOCAL} binary" in names
     assert f"{HARNESS_A} binary" not in names
     assert report["harness_overlay"] == {"path": str(overlay), "source": "sibling"}
+
+
+@pytest.mark.parametrize("replace_overlay", [True, False], ids=["changed", "removed"])
+def test_selftest_checks_saved_overlay_options(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+    replace_overlay: bool,
+) -> None:
+    """A bound selftest checks the same saved choices that resume will keep."""
+
+    def lookup(binary: str) -> str | None:
+        return "/stub/agy" if binary == "agy" else None
+
+    def saved_lookup(binary: str) -> str:
+        return f"/stub/{binary}"
+
+    def model_check(harness: str) -> dict[str, Any]:
+        model_checks.append(harness)
+        return {"check": harness, "ok": True}
+
+    def probe(harnesses: list[str]) -> list[dict[str, Any]]:
+        live_probes.append(harnesses)
+        return []
+
+    monkeypatch.setattr(
+        "glide.selftest.shutil.which",
+        lookup,
+    )
+    model_checks: list[str] = []
+    live_probes: list[list[str]] = []
+    monkeypatch.setattr(
+        "glide.selftest._model_check",
+        model_check,
+    )
+    monkeypatch.setattr(
+        "glide.liveprobe.probe_all",
+        probe,
+    )
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    overlay = pipe.with_name(".pipeline.json")
+    overlay.write_text(json.dumps({"stages": {"s": [HARNESS_B]}}))
+    args = build_parser().parse_args(
+        ["selftest", "--pipeline", str(pipe), "--repo", str(tmp_path)]
+    )
+    initial_run = build_run(args)
+    assert initial_run is not None
+    saved_plan, _ = plan_harnesses(initial_run, lookup=saved_lookup)
+    save_plan(initial_run.run_dir, saved_plan)
+
+    if replace_overlay:
+        overlay.write_text(json.dumps({"stages": {"s": [LOCAL]}}))
+    else:
+        overlay.unlink()
+    bound_run = build_run(args)
+    assert bound_run is not None
+    assert run_selftest(bound_run, live=True) == 0
+
+    report = json.loads(capsys.readouterr().out)
+    names = [item["check"] for item in report["checks"]]
+    assert names.count(f"{HARNESS_B} binary") == 1
+    assert f"{LOCAL} binary" not in names
+    assert model_checks == [HARNESS_B]
+    assert live_probes == [[HARNESS_B]]
+    assert report["harness_overlay"] == {"source": "saved plan"}
 
 
 def test_doctor_without_overlay_has_original_payload(

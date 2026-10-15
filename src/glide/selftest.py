@@ -23,15 +23,19 @@ from typing import Any
 
 from glide import cliparse
 from glide.checkresult import check
+from glide.errors import Fail
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.harness.providers import provider_for
 from glide.harness.registry import binary_for
 from glide.pipeline import Pipeline
+from glide.plan import decide_plan, load_plan, plan_path
 from glide.run import Run
 from glide.staticcheck import check_launch_shapes
 
 
-def check_binaries(run: Run) -> list[dict[str, Any]]:
+def check_binaries(
+    run: Run, harnesses_by_step: dict[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
     """Check that every declared harness's CLI is installed.
 
     Args:
@@ -43,7 +47,12 @@ def check_binaries(run: Run) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
     for step_id in run.steps:
-        for harness in run.harnesses(step_id):
+        harnesses = (
+            harnesses_by_step[step_id]
+            if harnesses_by_step is not None
+            else run.harnesses(step_id)
+        )
+        for harness in harnesses:
             if harness in seen:
                 continue
             seen.add(harness)
@@ -54,7 +63,9 @@ def check_binaries(run: Run) -> list[dict[str, Any]]:
     return results
 
 
-def check_models(run: Run) -> list[dict[str, Any]]:
+def check_models(
+    run: Run, harnesses_by_step: dict[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
     """Check that every declared model is one the CLI can actually serve.
 
     Every branch is spend-free: a catalog listing where the CLI has one, and a
@@ -69,7 +80,12 @@ def check_models(run: Run) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
     for step_id in run.steps:
-        for harness in run.harnesses(step_id):
+        harnesses = (
+            harnesses_by_step[step_id]
+            if harnesses_by_step is not None
+            else run.harnesses(step_id)
+        )
+        for harness in harnesses:
             if harness in seen:
                 continue
             seen.add(harness)
@@ -151,15 +167,29 @@ def run_selftest(run: Run, live: bool = False) -> int:
     Returns:
         ``0`` when no check failed. A skipped check never fails the command.
     """
+    try:
+        saved_harnesses = _saved_overlay_harnesses(run)
+    except Fail as err:
+        cliparse.emit(cliparse.config_error_payload(err))
+        return cliparse.EXIT_CONFIG
+    harnesses_by_step = saved_harnesses
     checks: list[dict[str, Any]] = []
     checks += check_launch_shapes()
-    checks += check_binaries(run)
-    checks += check_models(run)
+    checks += check_binaries(run, harnesses_by_step)
+    checks += check_models(run, harnesses_by_step)
     if live:
         from glide.liveprobe import probe_all
 
         checks += probe_all(
-            [h for step_id in run.steps for h in run.harnesses(step_id)]
+            [
+                h
+                for step_id in run.steps
+                for h in (
+                    harnesses_by_step[step_id]
+                    if harnesses_by_step is not None
+                    else run.harnesses(step_id)
+                )
+            ]
         )
     ok = all(item["ok"] for item in checks if item["ok"] is not None)
     report: dict[str, Any] = {
@@ -167,13 +197,31 @@ def run_selftest(run: Run, live: bool = False) -> int:
         "skipped": sum(1 for item in checks if item["ok"] is None),
         "checks": checks,
     }
-    if run.overlay_path is not None:
+    if saved_harnesses is not None:
+        report["harness_overlay"] = {"source": "saved plan"}
+    elif run.overlay_path is not None:
         report["harness_overlay"] = {
             "path": str(run.overlay_path),
             "source": run.overlay_source,
         }
     cliparse.emit(report)
     return cliparse.EXIT_OK if ok else cliparse.EXIT_CONFIG
+
+
+def _saved_overlay_harnesses(run: Run) -> dict[str, list[str]] | None:
+    """Return validated saved overlay choices for a bound run, if present."""
+    path = plan_path(run.run_dir)
+    if path is None or not path.exists():
+        return None
+    saved = load_plan(run.run_dir)
+    if saved is None or saved.get("harness_overlay") is not True:
+        return None
+    # Match resume's validation and option precedence without probing PATH.
+    plan = decide_plan(run, saved=saved, lookup=lambda binary: f"/saved/{binary}")
+    return {
+        step_id: [option["harness"] for option in plan["steps"][step_id]["options"]]
+        for step_id in run.steps
+    }
 
 
 __all__ = [
