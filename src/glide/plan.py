@@ -30,7 +30,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
@@ -182,7 +182,7 @@ def _options(
     if not isinstance(options, list) or not options:
         raise Fail(f"plan: saved {step_id} options must be a nonempty list")
     result: list[dict[str, Any]] = []
-    for item in options:
+    for item in cast("list[object]", options):
         option = maybe_record(item)
         if option is None or not all(
             isinstance(option.get(key), str) for key in ("harness", "display")

@@ -19,6 +19,10 @@ from steps import one_step
 LOCAL = "opencode:local/model@high"
 
 
+def _missing_binary(_binary: str) -> None:
+    return None
+
+
 def test_dry_run_names_sibling_overlay_and_effective_model(
     build: Any,
     tmp_path: Path,
@@ -26,9 +30,13 @@ def test_dry_run_names_sibling_overlay_and_effective_model(
     capsys: Any,
 ) -> None:
     """A preview reports its local source without writing the run directory."""
+
+    def lookup(name: str) -> str | None:
+        return "/stub/opencode" if name == "opencode" else None
+
     monkeypatch.setattr(
         "glide.runner_app.default_lookup",
-        lambda name: "/stub/opencode" if name == "opencode" else None,
+        lookup,
     )
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = pipe.with_name(".pipeline.jsonc")
@@ -128,7 +136,7 @@ def test_doctor_reports_only_effective_ids_and_overlay_source(
     capsys: Any,
 ) -> None:
     """An explicit overlay changes the actual doctor command's report."""
-    monkeypatch.setattr("glide.selftest.shutil.which", lambda _binary: None)
+    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = tmp_path / "chosen.json"
     overlay.write_text(
@@ -158,7 +166,7 @@ def test_selftest_reports_effective_ids_and_sibling_source(
     capsys: Any,
 ) -> None:
     """The model catalog and binary checks see the same replacement list."""
-    monkeypatch.setattr("glide.selftest.shutil.which", lambda _binary: None)
+    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = pipe.with_name(".pipeline.json")
     overlay.write_text(json.dumps({"stages": {"s": [LOCAL]}}))
@@ -182,7 +190,7 @@ def test_doctor_without_overlay_has_original_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An absent sibling adds no report keys or display changes."""
-    monkeypatch.setattr("glide.selftest.shutil.which", lambda _binary: None)
+    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
     path = build({"s": one_step()}, inputs={"run_number": 1})
     assert doctor(load(path)) == {
         "pipeline": str(path),
