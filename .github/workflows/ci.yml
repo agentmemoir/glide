@@ -42,7 +42,7 @@ jobs:
       # coverage job below, so running it here too would repeat it for no extra
       # signal.
       - name: Static gates and policy scans
-        run: make lint fmt-check typecheck typecheck-strict lines leakscan noexecscan
+        run: make lint fmt-check typecheck typecheck-strict lines prose leakscan noexecscan
       # Only the hermetic checks run here. example-dryrun and example-selftest
       # need real harness CLIs on PATH (opencode, cmd), which runners lack.
       - name: Example and contract checks

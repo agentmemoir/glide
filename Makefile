@@ -16,7 +16,7 @@ LINE_LIMIT  := 350
 .DEFAULT_GOAL := help
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
         test test-verbose coverage coverage-html \
-        lines leakscan noexecscan check verify example-dryrun example-selftest \
+        lines prose leakscan noexecscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
 help: ## Show this help
@@ -93,6 +93,16 @@ lines: ## Enforce the per-file line limit (AGENTS.md)
 		 exit 1 } \
 		 printf "all files within %s lines\n", lim }'
 
+# The prose rule (agent-rules/line-breaks.md): one paragraph per line, so the
+# reader's viewer does the wrapping. A new line is only for a new paragraph, a
+# list item, a heading, or a code block. This target fails on indented
+# continuation lines and on consecutive prose lines outside fenced code blocks,
+# HTML comments, and YAML frontmatter. It scans tracked markdown files, so
+# LICENSE (not markdown) is never scanned and no directory layout is assumed.
+prose: ## Fail on hard-wrapped prose (one paragraph per line)
+	@printf 'checking prose for hard-wrapped paragraphs\n'
+	@$(RUN) python scripts/check_prose.py
+
 # What the leak tests enforce, in one place: host paths shaped like
 # private/<tree>, phase numbers shaped like phase-NNNNNN, and credential
 # assignments such as api keys, tokens, secrets, or passwords. The tests are
@@ -110,7 +120,7 @@ noexecscan: ## Fail if a test bypasses the probed (noexec-safe) temporary storag
 	@$(RUN) pytest -q tests/test_noexec_policy.py
 	@printf 'clean\n'
 
-check: lint fmt-check typecheck typecheck-strict lines test ## The full local gate
+check: lint fmt-check typecheck typecheck-strict lines prose test ## The full local gate
 	@printf '\ncheck: lint, format, types, strict types, line limit, and tests all passed\n'
 
 verify: check leakscan noexecscan ## The full gate plus the leak and noexec scans
