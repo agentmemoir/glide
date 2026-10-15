@@ -28,6 +28,7 @@ from typing import Any
 
 from glide.authority import authoritative_attempt
 from glide.errors import Fail, HarnessUnavailable
+from glide.harness.overlay import Overlay
 from glide.hookrun import HookRecord, run_hook
 from glide.hooks import HookSet
 from glide.pipeline import Pipeline
@@ -48,6 +49,9 @@ class Run(HarnessLookup):
         state_dir: Path,
         rotation_key: str,
         hooks: HookSet | None = None,
+        overlay: Overlay | None = None,
+        overlay_path: Path | None = None,
+        overlay_source: str = "sibling",
     ) -> None:
         """Bind a run to a pipeline, a working directory, and its input values.
 
@@ -59,6 +63,9 @@ class Run(HarnessLookup):
             state_dir: Where cross-run engine state lives.
             rotation_key: This pipeline's rotation key.
             hooks: The effective hook set for this run.
+            overlay: The machine's harness replacements and extra names.
+            overlay_path: The active overlay file, for reports.
+            overlay_source: Whether the file was explicit or a sibling.
         """
         self.pipe = pipe
         self.pipe_path = pipe.path
@@ -68,6 +75,9 @@ class Run(HarnessLookup):
         self.state_dir = Path(state_dir)
         self.rotation_key = rotation_key
         self.hooks = hooks
+        self.overlay = overlay
+        self.overlay_path = overlay_path
+        self.overlay_source = overlay_source
         self.steps = pipe.steps
         self.stages = pipe.stages
         self.run_id = self._derive_run_id()
@@ -155,10 +165,14 @@ class Run(HarnessLookup):
         Returns:
             The display name, or the raw id.
         """
+        if self.plan and self.plan.get("harness_overlay"):
+            for entry in self.plan["steps"].values():
+                if entry["harness"] == harness:
+                    return str(entry["display"])
         for stage in self.stages.values():
             if harness in stage.harness_names:
                 return str(stage.display_name(harness))
-        return harness
+        return self.overlay.names.get(harness, harness) if self.overlay else harness
 
     # ---------------------------------------------------------- rotation --
 

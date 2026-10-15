@@ -33,8 +33,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from glide.errors import Fail
+from glide.harness.overlay import Overlay
+from glide.harness.registry import binary_for, is_harness_available
 from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
-from glide.planentry import planned_entry
+from glide.planentry import planned_entry, usable_counts
 
 # The plan file, inside the run directory.
 PLAN_FILENAME = "harnesses.json"
@@ -44,7 +46,7 @@ PLAN_FILENAME = "harnesses.json"
 PLAN_VERSION = 1
 
 # The top-level plan keys compared to decide whether a save is needed.
-COMPARED_KEYS = ("steps", "source", "rotation_key", "pipeline")
+COMPARED_KEYS = ("steps", "source", "rotation_key", "pipeline", "harness_overlay")
 
 
 class StepSource(Protocol):
@@ -66,6 +68,7 @@ class StepSource(Protocol):
     repo: Path
     run_dir: Path
     pipe_path: Path | None
+    overlay: Overlay | None
 
     def harnesses(self, step_id: str) -> list[str]:
         """Return a step's declared harness ids, in rotation order.
@@ -133,8 +136,13 @@ def decide_plan(
     # Fail closed on corrupt saved state: absent steps mean a fresh plan, but a
     # present wrong-shape block must raise rather than silently replan.
     recorded = as_record((saved or {}).get("steps"), "saved plan steps") or {}
+    if saved and "harness_overlay" in saved and saved["harness_overlay"] is not True:
+        raise Fail("plan: saved harness_overlay must be true when present")
+    overlay_plan = (
+        run.overlay is not None or (saved or {}).get("harness_overlay") is True
+    )
     offsets = offsets or {}
-    return {
+    plan = {
         "version": PLAN_VERSION,
         "run_id": run.run_id,
         "pipeline": str(run.pipe_path or ""),
@@ -144,7 +152,7 @@ def decide_plan(
         "steps": {
             sid: planned_entry(
                 sid,
-                run.options(sid, lookup),
+                _options(run, sid, recorded, lookup, overlay_plan),
                 int(offsets.get(sid, 0)),
                 recorded.get(sid),
                 lookup,
@@ -152,6 +160,48 @@ def decide_plan(
             for sid in run.steps
         },
     }
+    if overlay_plan:
+        plan["harness_overlay"] = True
+    return plan
+
+
+def _options(
+    run: StepSource,
+    step_id: str,
+    recorded: dict[str, Any],
+    lookup: Callable[[str], str | None],
+    use_saved: bool,
+) -> list[dict[str, Any]]:
+    """Keep saved overlay choices while refreshing their live availability."""
+    if not use_saved or step_id not in recorded:
+        return run.options(step_id, lookup)
+    entry = maybe_record(recorded[step_id])
+    if entry is None:
+        raise Fail(f"plan: saved {step_id} must be an object")
+    options = entry.get("options")
+    if not isinstance(options, list) or not options:
+        raise Fail(f"plan: saved {step_id} options must be a nonempty list")
+    result: list[dict[str, Any]] = []
+    for item in options:
+        option = maybe_record(item)
+        if option is None or not all(
+            isinstance(option.get(key), str) for key in ("harness", "display")
+        ):
+            raise Fail(
+                f"plan: saved {step_id} option needs harness and display strings"
+            )
+        harness = str(option["harness"])
+        result.append(
+            {
+                "harness": harness,
+                "display": option["display"],
+                "binary": binary_for(harness),
+                "available": is_harness_available(harness, lookup),
+            }
+        )
+    if not usable_counts(entry, result):
+        raise Fail(f"plan: saved {step_id} counters or harness are unusable")
+    return result
 
 
 def plan_harnesses(
@@ -179,7 +229,9 @@ def plan_harnesses(
     """
     saved = None if fresh else load_plan(run.run_dir)
     plan = decide_plan(run, saved=saved, offsets=offsets, lookup=lookup)
-    changed = saved is None or any(saved.get(key) != plan[key] for key in COMPARED_KEYS)
+    changed = saved is None or any(
+        saved.get(key) != plan.get(key) for key in COMPARED_KEYS
+    )
     return plan, changed
 
 

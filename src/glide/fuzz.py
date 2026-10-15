@@ -255,6 +255,7 @@ def run_fuzz(trials: int) -> int:
                 root / "rd",
                 root,
                 f"fuzz-{trial}",
+                overlay=None,
             )
             run.persist_rotation = False
             (root / "rd").mkdir(exist_ok=True)

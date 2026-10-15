@@ -1,0 +1,206 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""An overlay feeds the existing planner, rotation, and completion records."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from builders import HARNESS_A, HARNESS_B, HARNESS_C, NAMES, ledger_of, stub_invoke
+from glide.errors import Fail
+from glide.harness.overlay import Overlay
+from glide.plan import plan_harnesses, save_plan
+from glide.router import drive
+from planfix import always
+from steps import one_step
+from test_authority import build_run
+
+LOCAL = "opencode:local/model@high"
+
+
+def test_overlay_replaces_only_named_steps(build: Any, tmp_path: Path) -> None:
+    """A partial overlay leaves the other stage's defaults intact."""
+    run = build_run(build, {"s": one_step(), "t": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [HARNESS_B, HARNESS_C]})
+    run.plan = None
+    assert run.harnesses("s") == [HARNESS_B, HARNESS_C]
+    assert run.harnesses("t") == [HARNESS_A]
+    assert run.preview_harness("s") == HARNESS_B
+    plan, _ = plan_harnesses(run, lookup=lambda name: f"/stub/{name}")
+    assert plan["steps"]["s"]["harness"] == HARNESS_B
+    assert plan["steps"]["t"]["harness"] == HARNESS_A
+
+
+@pytest.mark.parametrize(
+    ("offset", "binary", "chosen", "next_count", "skipped"),
+    [
+        (0, "opencode", LOCAL, 1, []),
+        (1, "agy", HARNESS_B, 2, []),
+        (0, "agy", HARNESS_B, 2, [{"harness": LOCAL, "missing_binary": "opencode"}]),
+    ],
+)
+def test_overlay_rotation_and_skips(
+    build: Any,
+    tmp_path: Path,
+    offset: int,
+    binary: str,
+    chosen: str,
+    next_count: int,
+    skipped: list[dict[str, str]],
+) -> None:
+    """The effective list follows the same counter and missing-CLI walk."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL, HARNESS_B]})
+    plan, _ = plan_harnesses(run, offsets={"s": offset}, lookup=always(binary))
+    entry = plan["steps"]["s"]
+    assert (entry["harness"], entry["next_count"], entry["skipped"]) == (
+        chosen,
+        next_count,
+        skipped,
+    )
+
+
+def test_overlay_all_missing_stops_without_plan_files(
+    build: Any, tmp_path: Path
+) -> None:
+    """Planning cannot fall back to an installed committed-stage harness."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [HARNESS_B]})
+    with pytest.raises(Fail, match="no harness is available"):
+        plan_harnesses(run, lookup=always("opencode"))
+    assert not (run.run_dir / "harnesses.json").exists()
+
+
+def test_resume_keeps_saved_overlay_options_and_names(
+    build: Any, tmp_path: Path
+) -> None:
+    """A new local list cannot change the map for a partly completed run."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL]}, names={LOCAL: "Local Model"})
+    plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    save_plan(run.run_dir, plan)
+    saved = (run.run_dir / "harnesses.json").read_bytes()
+    run.overlay = Overlay(stages={"s": [HARNESS_C]}, names={LOCAL: "Renamed"})
+    resumed, changed = plan_harnesses(run, lookup=always("opencode"))
+    assert resumed == plan
+    assert changed is False
+    assert (run.run_dir / "harnesses.json").read_bytes() == saved
+    run.plan = resumed
+    assert run.display_name("s", LOCAL) == "Local Model"
+    assert run.display_any(LOCAL) == "Local Model"
+    run.overlay = None
+    removed, changed = plan_harnesses(run, lookup=always("opencode"))
+    assert removed == plan
+    assert changed is False
+    run.overlay = Overlay(stages={"s": [HARNESS_C]})
+    fresh, changed = plan_harnesses(run, fresh=True, lookup=always("cmd"))
+    assert fresh["steps"]["s"]["harness"] == HARNESS_C
+    assert changed is True
+
+
+def test_resume_rejects_unreadable_saved_plan(build: Any, tmp_path: Path) -> None:
+    """A damaged record cannot silently become a different model choice."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL]})
+    (run.run_dir / "harnesses.json").write_text("{broken")
+    with pytest.raises(Fail, match="harnesses.json"):
+        plan_harnesses(run, lookup=always("opencode"))
+
+
+@pytest.mark.parametrize("damage", ["step", "null", "options", "counter", "harness"])
+def test_resume_rejects_malformed_saved_overlay_entry(
+    build: Any,
+    tmp_path: Path,
+    damage: str,
+) -> None:
+    """Corrupt saved choices must stop rather than pick a new model."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL]})
+    plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    if damage in {"step", "null"}:
+        plan["steps"]["s"] = "broken" if damage == "step" else None
+    elif damage == "options":
+        plan["steps"]["s"]["options"] = []
+    elif damage == "counter":
+        plan["steps"]["s"]["index"] = True
+    else:
+        plan["steps"]["s"]["harness"] = HARNESS_B
+    save_plan(run.run_dir, plan)
+    with pytest.raises(Fail, match="plan: saved s"):
+        plan_harnesses(run, lookup=always("opencode"))
+
+
+@pytest.mark.parametrize("mapped", [True, False])
+def test_overlay_names_reach_plan_and_ledger(
+    build: Any,
+    tmp_path: Path,
+    mapped: bool,
+) -> None:
+    """New ids keep their name through the actual completion path."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(
+        stages={"s": [LOCAL]}, names={LOCAL: "Local Model"} if mapped else {}
+    )
+    run.plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    run.persist_rotation = False
+    expected = "Local Model" if mapped else LOCAL
+    assert run.display_any(LOCAL) == expected
+    assert run.plan["steps"]["s"]["display"] == expected
+    outcome = drive(run, run.pipe, stub_invoke())
+    assert outcome["state"] == "completed"
+    record = ledger_of(run.run_dir)["steps"]["s"]
+    assert record["harness"] == LOCAL
+    assert record["agent"] == expected
+
+
+def test_stage_names_win_over_overlay_names(build: Any, tmp_path: Path) -> None:
+    """The settled name rule keeps a stage's own display label."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [HARNESS_A]}, names={HARNESS_A: "Local Label"})
+    assert run.display_name("s", HARNESS_A) == NAMES[HARNESS_A]
+    assert run.display_any(HARNESS_A) == NAMES[HARNESS_A]
+
+
+def test_no_overlay_plan_bytes_stay_unchanged(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default path adds no overlay keys to the saved wire format."""
+    monkeypatch.setattr("glide.plan._now", lambda: "fixed-time")
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    expected = {
+        "version": 1,
+        "run_id": "rd",
+        "pipeline": str(run.pipe_path),
+        "rotation_key": "rk",
+        "created_at": "fixed-time",
+        "source": "auto",
+        "steps": {
+            "s": {
+                "index": 0,
+                "harness": HARNESS_A,
+                "display": "Alpha One",
+                "offset": 0,
+                "next_count": 1,
+                "skipped": [],
+                "selected_by": "runner",
+                "options": [
+                    {
+                        "harness": HARNESS_A,
+                        "display": "Alpha One",
+                        "binary": "opencode",
+                        "available": True,
+                    }
+                ],
+            }
+        },
+    }
+    assert json.dumps(plan, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    save_plan(run.run_dir, plan)
+    assert json.loads((run.run_dir / "harnesses.json").read_text()) == expected
