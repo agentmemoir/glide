@@ -134,6 +134,29 @@ When an entry's CLI is missing, the walk passes over it and records the skip wit
 
 A rotation slot is consumed only by an **accepted** completion. A missing signal, a blocked result, a missing required artifact, or an interrupted attempt advances nothing, so a flaky step retries the same model.
 
+### Per-Machine Harness Overlay
+
+A local overlay can replace a step's harness list on one machine. For `pipeline.yaml` or `pipeline.yml`, glide first looks beside the pipeline for `.pipeline.json`, then `.pipeline.jsonc`. The first file found wins. Use `--harness-overlay PATH` to select a file instead. Keep each machine's file out of version control; a committed `.example` file can show the shared shape.
+
+Both extensions accept JSONC: `//` comments, `/* */` comments, and trailing commas. The file is an object with two optional blocks:
+
+```jsonc
+{
+  "stages": {
+    "draft": ["codex:example-model@high"], // Pipeline step id
+  },
+  "names": {
+    "codex:example-model@high": "Local draft model",
+  },
+}
+```
+
+Each `stages` key is a pipeline step id. Its list replaces that step's whole stage-file list, in rotation order. Steps left out keep their stage-file lists. `names` maps harness ids to display strings. A name in the stage file wins; otherwise glide uses the overlay name, or the raw id when neither file names it.
+
+For a new run, glide applies the overlay before it plans the harness map. `--customize-harness` lets you choose from each step's effective list. On resume, the saved `harnesses.json` keeps the run's choices even if the overlay changes. An unreadable saved plan stops the run. Rotation, missing-CLI skips, and the halt when every CLI is missing use the effective list.
+
+With no sibling and no flag, the stage files supply the lists as before. A missing explicit file is an error. A selected file that cannot be read or parsed stops the run and names the file. Glide also rejects an unknown top-level key, a non-object `stages` or `names` block, an unknown step id, an empty or non-list replacement, a non-string or invalid harness id (including an unknown effort), or a non-string display name. The overlay must be valid even when a saved plan exists.
+
 ## Checking Your Setup
 
 ```sh

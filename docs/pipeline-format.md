@@ -2,6 +2,8 @@
 
 A pipeline file is the whole workflow: where the run's state lives, what the run needs to know, where it starts, how it can end, and what each step does.
 
+A pipeline may have a local sibling harness overlay: `pipeline.yaml` or `pipeline.yml` uses `.pipeline.json`, then `.pipeline.jsonc`; `--harness-overlay PATH` selects another file. See [Per-Machine Harness Overlay](harnesses.md#per-machine-harness-overlay).
+
 ```yaml
 version: 1
 run_dir: "runs/example-{run_number:06d}"
