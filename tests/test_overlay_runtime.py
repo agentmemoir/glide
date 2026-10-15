@@ -208,10 +208,27 @@ def test_no_overlay_plan_bytes_stay_unchanged(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The default path adds no overlay keys to the saved wire format."""
+    """Keep origin/main's two-step no-overlay selection and saved JSON shape."""
     monkeypatch.setattr("glide.plan._now", lambda: "fixed-time")
-    run = build_run(build, {"s": one_step()}, tmp_path)
+    run = build_run(build, {"s": one_step(), "t": one_step()}, tmp_path)
     plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    expected_step = {
+        "index": 0,
+        "harness": HARNESS_A,
+        "display": "Alpha One",
+        "offset": 0,
+        "next_count": 1,
+        "skipped": [],
+        "options": [
+            {
+                "harness": HARNESS_A,
+                "display": "Alpha One",
+                "binary": "opencode",
+                "available": True,
+            }
+        ],
+        "selected_by": "runner",
+    }
     expected = {
         "version": 1,
         "run_id": "rd",
@@ -219,26 +236,14 @@ def test_no_overlay_plan_bytes_stay_unchanged(
         "rotation_key": "rk",
         "created_at": "fixed-time",
         "source": "auto",
-        "steps": {
-            "s": {
-                "index": 0,
-                "harness": HARNESS_A,
-                "display": "Alpha One",
-                "offset": 0,
-                "next_count": 1,
-                "skipped": [],
-                "selected_by": "runner",
-                "options": [
-                    {
-                        "harness": HARNESS_A,
-                        "display": "Alpha One",
-                        "binary": "opencode",
-                        "available": True,
-                    }
-                ],
-            }
-        },
+        "steps": {"s": expected_step, "t": expected_step},
     }
-    assert json.dumps(plan, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    assert plan == expected
     save_plan(run.run_dir, plan)
-    assert json.loads((run.run_dir / "harnesses.json").read_text()) == expected
+    plan_path = run.run_dir / "harnesses.json"
+    expected_wire = json.dumps(expected, indent=2)
+    assert plan_path.read_text() == expected_wire
+    resumed, changed = plan_harnesses(run, lookup=always("opencode"))
+    assert resumed == expected
+    assert changed is False
+    assert plan_path.read_text() == expected_wire
