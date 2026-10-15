@@ -36,7 +36,7 @@ from glide.errors import Fail
 from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, is_harness_available
 from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
-from glide.planentry import planned_entry, usable_counts
+from glide.planentry import planned_entry, usable_counts, validate_saved_harnesses
 
 # The plan file, inside the run directory.
 PLAN_FILENAME = "harnesses.json"
@@ -141,6 +141,8 @@ def decide_plan(
     overlay_plan = (
         run.overlay is not None or (saved or {}).get("harness_overlay") is True
     )
+    if overlay_plan:
+        validate_saved_harnesses(recorded, run.steps, plan_path(run.run_dir))
     offsets = offsets or {}
     plan = {
         "version": PLAN_VERSION,
@@ -181,15 +183,15 @@ def _options(
     options = entry.get("options")
     if not isinstance(options, list) or not options:
         raise Fail(f"plan: saved {step_id} options must be a nonempty list")
+    saved_path = plan_path(run.run_dir)
+    label = f"{saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
     result: list[dict[str, Any]] = []
     for item in cast("list[object]", options):
         option = maybe_record(item)
         if option is None or not all(
             isinstance(option.get(key), str) for key in ("harness", "display")
         ):
-            raise Fail(
-                f"plan: saved {step_id} option needs harness and display strings"
-            )
+            raise Fail(f"plan: {label} option needs harness and display strings")
         harness = str(option["harness"])
         result.append(
             {

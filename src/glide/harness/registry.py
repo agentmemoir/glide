@@ -87,6 +87,16 @@ def parse_harness(text: str) -> HarnessRef:
     return HarnessRef(cli=cli, provider=provider, model=model, effort=effort)
 
 
+def validate_harness(text: str, context: str) -> HarnessRef:
+    """Validate the shared harness syntax and effort rules with context."""
+    if not HARNESS_RE.fullmatch(text):
+        raise Fail(f"{context}: bad harness ref {text!r}")
+    try:
+        return parse_harness(text)
+    except Fail as err:
+        raise Fail(f"{context}: {err}") from None
+
+
 def binary_for(harness: str) -> str:
     """Return the executable a harness id invokes.
 
@@ -193,5 +203,6 @@ __all__ = [
     "ensure_harness_path",
     "is_harness_available",
     "parse_harness",
+    "validate_harness",
     "select_harness",
 ]

@@ -6,15 +6,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from builders import HARNESS_A, HARNESS_B, HARNESS_C, NAMES, ledger_of, stub_invoke
+from glide.cliparse import EXIT_CONFIG
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
 from glide.plan import plan_harnesses, save_plan
 from glide.router import drive
+from glide.runner_app import execute
 from planfix import always
 from steps import one_step
 from test_authority import build_run
@@ -109,6 +112,41 @@ def test_resume_rejects_unreadable_saved_plan(build: Any, tmp_path: Path) -> Non
     (run.run_dir / "harnesses.json").write_text("{broken")
     with pytest.raises(Fail, match="harnesses.json"):
         plan_harnesses(run, lookup=always("opencode"))
+
+
+def test_live_rejects_bad_saved_effort_before_pre_run(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A later damaged saved harness blocks lookup and every live hook."""
+    run = build_run(build, {"s": one_step(), "t": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL], "t": [HARNESS_B]})
+    plan, _ = plan_harnesses(run, lookup=lambda name: f"/stub/{name}")
+    damaged = "opencode:bad/model@NOT_AN_EFFORT"
+    plan["steps"]["t"]["harness"] = damaged
+    plan["steps"]["t"]["options"][0]["harness"] = damaged
+    save_plan(run.run_dir, plan)
+    hooks: list[str] = []
+    lookups: list[str] = []
+
+    def record_hook(point: str, **kwargs: Any) -> None:
+        hooks.append(point)
+
+    def lookup(name: str) -> str:
+        lookups.append(name)
+        return f"/stub/{name}"
+
+    monkeypatch.setattr(run, "hook", record_hook)
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: lookup)
+
+    result = execute(run, SimpleNamespace(fresh=False, customize_harness=False))
+
+    assert result == EXIT_CONFIG
+    assert str(run.run_dir / "harnesses.json") in capsys.readouterr().out
+    assert lookups == []
+    assert "pre_run" not in hooks
 
 
 @pytest.mark.parametrize("damage", ["step", "null", "options", "counter", "harness"])

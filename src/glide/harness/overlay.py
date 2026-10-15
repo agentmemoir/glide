@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from glide.errors import Fail
-from glide.harness.registry import HARNESS_RE, parse_harness
+from glide.harness.registry import validate_harness
 from glide.jsonc import read_jsonc
 from glide.jsonio import require_mapping, require_names
 
@@ -70,12 +70,7 @@ def load_overlay(path: Path, step_ids: Iterable[str]) -> Overlay:
         if not harnesses:
             raise Fail(f"{label}: stages.{step_id} must not be empty")
         for harness in harnesses:
-            if not HARNESS_RE.fullmatch(harness):
-                raise Fail(f"{label}: stages.{step_id}: bad harness ref {harness!r}")
-            try:
-                parse_harness(harness)
-            except Fail as err:
-                raise Fail(f"{label}: stages.{step_id}: {err}") from None
+            validate_harness(harness, f"{label}: stages.{step_id}")
         replacements[step_id] = harnesses
     display: dict[str, str] = {}
     for harness, name in names.items():
