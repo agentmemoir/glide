@@ -55,7 +55,14 @@ def sha_file(path: Path) -> str:
 
 
 def _sync_dir(dir_path: Path) -> None:
-    """Flush directory entry changes to durable storage on POSIX systems."""
+    """Flush directory entry changes to durable storage on POSIX systems.
+
+    Args:
+        dir_path: The directory path to sync.
+
+    Returns:
+        Nothing.
+    """
     if os.name == "nt":
         return
     flags = os.O_RDONLY
