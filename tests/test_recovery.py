@@ -64,7 +64,7 @@ class TestResumeMatchingTaskHash:
         partial_artifact = run.run_dir / "artifact.txt"
         partial_artifact.write_text("partial output from earlier attempt\n")
 
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "current": "s",
             "task_file": "s-task-r1.md",
             "task_sha256": sha_file(task_file),
@@ -119,7 +119,7 @@ class TestResumeChangedTaskHash:
         partial_artifact = run.run_dir / "artifact.txt"
         partial_artifact.write_text("stale partial output from old input\n")
 
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "current": "s",
             "task_file": "s-task-r1.md",
             "task_sha256": recorded_sha,
@@ -166,7 +166,7 @@ class TestResumeChangedTaskHash:
         partial_artifact = run.run_dir / "artifact.txt"
         partial_artifact.write_text("stale output\n")
 
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "current": "s",
             "task_file": "s-task-r1.md",
             "task_sha256": "0" * 64,
@@ -209,7 +209,7 @@ class TestRecoveryBackwardCompatibility:
     ) -> None:
         """A legacy resume file missing task_sha256 is handled gracefully."""
         run = build_run(build, {"s": one_step()}, tmp_path)
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "current": "s",
             "outputs": {},
             "visits": {"s": 1},
@@ -232,7 +232,7 @@ class TestRecoveryBackwardCompatibility:
         task_file.write_text("New instructions\n")
 
         # Pending commit from older attempt
-        record = {
+        record: dict[str, Any] = {
             "version": 1,
             "kind": KIND_ADVANCE,
             "step": "s",
@@ -249,7 +249,7 @@ class TestRecoveryBackwardCompatibility:
         }
         write_pending(run.run_dir, record)
 
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "current": "s",
             "task_file": "s-task-r1.md",
             "task_sha256": "0" * 64,  # Mismatched hash
