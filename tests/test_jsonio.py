@@ -140,6 +140,70 @@ def test_write_json_atomic_serialization_error(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+def test_write_json_atomic_missing_parent_directory(tmp_path: Path) -> None:
+    target = tmp_path / "nonexistent" / "doc.json"
+    with pytest.raises(Fail, match="cannot write doc.json"):
+        write_json_atomic(target, {"hello": "world"})
+    assert not target.exists()
+    assert not (tmp_path / "nonexistent").exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_json_atomic_relative_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    synced_dirs: list[Path] = []
+    real_sync_dir = _sync_dir
+
+    def track_sync_dir(dir_path: Path) -> None:
+        synced_dirs.append(dir_path)
+        real_sync_dir(dir_path)
+
+    monkeypatch.setattr("glide.jsonio._sync_dir", track_sync_dir)
+    target = Path("test_record.json")
+    write_json_atomic(target, {"relative": True})
+
+    assert target.is_file()
+    assert json.loads(target.read_text(encoding="utf-8")) == {"relative": True}
+    if os.name != "nt":
+        assert synced_dirs == [Path()]
+    assert list(tmp_path.iterdir()) == [tmp_path / target]
+
+
+def test_sync_dir_skips_on_windows_for_relative_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dir_path = Path()
+    empty_path = Path("")  # noqa: PTH201
+    open_mock = MagicMock()
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(os, "open", open_mock)
+
+    _sync_dir(dir_path)
+    _sync_dir(empty_path)
+    assert open_mock.call_count == 0
+
+
+def test_sync_dir_handles_current_and_empty_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    opened: list[str] = []
+    real_open = os.open
+
+    def track_open(path: str | bytes | int | Path, flags: int, *args: object) -> int:
+        opened.append(str(path))
+        return real_open(path, flags, *args)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(os, "open", track_open)
+
+    _sync_dir(Path())
+    _sync_dir(Path(""))  # noqa: PTH201
+    assert opened == [".", "."]
+
+
 def test_read_json_roundtrip(tmp_path: Path) -> None:
     target = tmp_path / "test.json"
     data = {"a": 1, "b": ["x", "y"]}
