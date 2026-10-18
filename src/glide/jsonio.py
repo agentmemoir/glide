@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import secrets
 from pathlib import Path
 from typing import Any, cast
@@ -53,6 +54,29 @@ def sha_file(path: Path) -> str:
         raise Fail(f"cannot read {path.name} for hashing ({err})") from err
 
 
+def _sync_dir(dir_path: Path) -> None:
+    """Flush directory entry changes to durable storage on POSIX systems."""
+    if os.name == "nt":
+        return
+    flags = os.O_RDONLY
+    if hasattr(os, "O_DIRECTORY"):
+        flags |= os.O_DIRECTORY
+    try:
+        dir_fd = os.open(str(dir_path), flags)
+    except OSError:
+        try:
+            dir_fd = os.open(str(dir_path), os.O_RDONLY)
+        except OSError:
+            return
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(dir_fd)
+
+
 def write_json_atomic(path: Path, value: object) -> None:
     """Replace a JSON record without ever leaving a half-written authority.
 
@@ -69,8 +93,14 @@ def write_json_atomic(path: Path, value: object) -> None:
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
-        tmp.write_text(json.dumps(value, indent=2))
+        content = json.dumps(value, indent=2)
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
         tmp.replace(path)
+        if os.name != "nt":
+            _sync_dir(path.parent)
     except (OSError, TypeError, ValueError) as err:
         raise Fail(f"cannot write {path.name}: {err}") from err
     finally:
