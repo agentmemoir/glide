@@ -24,10 +24,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from glide.authority import output_matches
+from glide.authority import load_ledger, output_matches
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
 from glide.errors import Fail
-from glide.jsonio import maybe_record
+from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
 from glide.routelog import result, write_resume
 
@@ -71,6 +71,29 @@ def restore(
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
 
+    expected_sha = resumed.get("task_sha256")
+    if isinstance(expected_sha, str) and expected_sha:
+        task_file = resumed.get("task_file")
+        mismatch = False
+        if not isinstance(task_file, str) or not task_file:
+            mismatch = True
+        else:
+            try:
+                candidate = require_inside(
+                    run.run_dir, task_file, f"resume task_file for {current!r}"
+                )
+                if not candidate.is_file():
+                    mismatch = True
+                else:
+                    mismatch = sha_file(candidate) != expected_sha
+            except Fail:
+                mismatch = True
+        if mismatch:
+            ledger = load_ledger(run.run_dir) or {}
+            _clean_step_scratch(run, ledger, current)
+            verify_ledger(run, run.outputs, current)
+            return current
+
     pending = read_pending(run.run_dir)
     if pending is not None:
         return replay(run, pending, transcript, events)
@@ -85,6 +108,32 @@ def restore(
             write_resume(run, current, transcript, events)
     verify_ledger(run, run.outputs, current)
     return current
+
+
+def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
+    """Reset a step to re-run from scratch when its task input hash mismatched.
+
+    Args:
+        run: The run being driven.
+        ledger: The authoritative ledger record of completions.
+        current: The step whose input changed.
+
+    Returns:
+        Nothing.
+    """
+    run.reframe = False
+    if current not in ledger.get("steps", {}):
+        run.outputs.pop(current, None)
+    pending = read_pending(run.run_dir)
+    if pending is not None and pending.get("step") == current:
+        clear_pending(run.run_dir)
+    step = run.steps.get(current, {})
+    required = step.get("require_file")
+    if isinstance(required, str) and required:
+        (run.run_dir / required).unlink(missing_ok=True)
+    snapshot = maybe_record(step.get("snapshot"))
+    if snapshot and isinstance(snapshot.get("to"), str) and snapshot["to"]:
+        (run.run_dir / snapshot["to"]).unlink(missing_ok=True)
 
 
 def replay(

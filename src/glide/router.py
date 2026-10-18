@@ -33,6 +33,7 @@ from typing import Any
 from glide.authority import NONCE_FOOTER
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
+from glide.jsonio import sha_file
 from glide.ledger import snapshot_before
 from glide.recovery import restore
 from glide.render import render_task, resume_frame
@@ -96,7 +97,7 @@ def drive(
     # invocation, so a step with nothing installed halts before any task, log,
     # ledger, or resume file exists.
     run.ensure_plan()
-    reframe = resumed is not None
+    reframe = resumed is not None and getattr(run, "reframe", True)
 
     while True:
         if len(events) >= STEP_GUARD:
@@ -117,7 +118,14 @@ def drive(
         attempt = run.visits[current]
         invoke_path, resume_file = frame_resume(run, current, prompt, attempt, reframe)
         reframe = False
-        write_resume(run, current, transcript, events)
+        write_resume(
+            run,
+            current,
+            transcript,
+            events,
+            task_file=task_path,
+            task_sha256=sha_file(task_path),
+        )
         run.hook("pre_step", step=current, attempt=attempt, harness=harness)
         log_path = task_path.with_suffix(".log")
         output, meta = invoke(
