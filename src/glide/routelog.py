@@ -30,7 +30,7 @@ from glide.commit import (
     clear_pending,
     write_pending,
 )
-from glide.jsonio import run_relative_path, write_json_atomic
+from glide.jsonio import run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
 
 
@@ -117,6 +117,9 @@ def write_resume(
     current: str,
     transcript: list[dict[str, Any]],
     events: list[dict[str, Any]],
+    *,
+    task_file: Path | str | None = None,
+    task_sha256: str | None = None,
 ) -> None:
     """Write the run's resume state.
 
@@ -128,22 +131,32 @@ def write_resume(
         current: The step the run is at.
         transcript: The run's transcript so far.
         events: The run's events so far.
+        task_file: The task file path, when recording an imminent invocation.
+        task_sha256: The task file's SHA-256 digest, when computed.
 
     Returns:
         Nothing.
     """
-    write_json_atomic(
-        run.run_dir / "resume.json",
-        {
-            "current": current,
-            "outputs": dict(run.outputs),
-            "visits": dict(run.visits),
-            "harness_use": dict(run.harness_use),
-            "prev_step": run.prev_step,
-            "transcript": transcript,
-            "events": events,
-        },
-    )
+    payload: dict[str, Any] = {
+        "current": current,
+        "outputs": dict(run.outputs),
+        "visits": dict(run.visits),
+        "harness_use": dict(run.harness_use),
+        "prev_step": run.prev_step,
+        "transcript": transcript,
+        "events": events,
+    }
+    if task_file is not None:
+        payload["task_file"] = run_relative_path(run.run_dir, Path(task_file))
+    if task_sha256 is not None:
+        payload["task_sha256"] = task_sha256
+    elif task_file is not None:
+        candidate = Path(task_file)
+        if not candidate.is_absolute():
+            candidate = run.run_dir / candidate
+        if candidate.is_file():
+            payload["task_sha256"] = sha_file(candidate)
+    write_json_atomic(run.run_dir / "resume.json", payload)
 
 
 def commit(
