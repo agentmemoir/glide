@@ -89,16 +89,17 @@ def test_resume_keeps_saved_overlay_options_and_names(
     saved = (run.run_dir / "harnesses.json").read_bytes()
     run.overlay = Overlay(stages={"s": [HARNESS_C]}, names={LOCAL: "Renamed"})
     resumed, changed = plan_harnesses(run, lookup=always("opencode"))
-    assert resumed == plan
-    assert changed is False
+    # The derivation marks a kept choice as "saved" provenance, so the resumed
+    # entry differs from the decided one by that field alone.
+    assert resumed["steps"]["s"] == {**plan["steps"]["s"], "selected_by": "saved"}
+    assert changed is True
     assert (run.run_dir / "harnesses.json").read_bytes() == saved
     run.plan = resumed
     assert run.display_name("s", LOCAL) == "Local Model"
     assert run.display_any(LOCAL) == "Local Model"
     run.overlay = None
-    removed, changed = plan_harnesses(run, lookup=always("opencode"))
-    assert removed == plan
-    assert changed is False
+    removed, _changed = plan_harnesses(run, lookup=always("opencode"))
+    assert removed == resumed
     run.overlay = Overlay(stages={"s": [HARNESS_C]})
     fresh, changed = plan_harnesses(run, fresh=True, lookup=always("cmd"))
     assert fresh["steps"]["s"]["harness"] == HARNESS_C
@@ -149,13 +150,17 @@ def test_live_rejects_bad_saved_effort_before_pre_run(
     assert "pre_run" not in hooks
 
 
-@pytest.mark.parametrize("damage", ["step", "null", "options", "counter", "harness"])
+@pytest.mark.parametrize("damage", ["step", "null", "options", "counter"])
 def test_resume_rejects_malformed_saved_overlay_entry(
     build: Any,
     tmp_path: Path,
     damage: str,
 ) -> None:
-    """Corrupt saved choices must stop rather than pick a new model."""
+    """Corrupt saved choices must stop rather than pick a new model.
+
+    A harness-only edit is not corruption: it is honored, see
+    ``test_resume_honors_a_harness_only_edit`` below.
+    """
     run = build_run(build, {"s": one_step()}, tmp_path)
     run.overlay = Overlay(stages={"s": [LOCAL]})
     plan, _ = plan_harnesses(run, lookup=always("opencode"))
@@ -163,13 +168,22 @@ def test_resume_rejects_malformed_saved_overlay_entry(
         plan["steps"]["s"] = "broken" if damage == "step" else None
     elif damage == "options":
         plan["steps"]["s"]["options"] = []
-    elif damage == "counter":
-        plan["steps"]["s"]["index"] = True
     else:
-        plan["steps"]["s"]["harness"] = HARNESS_B
+        plan["steps"]["s"]["index"] = True
     save_plan(run.run_dir, plan)
     with pytest.raises(Fail, match="plan: saved s"):
         plan_harnesses(run, lookup=always("opencode"))
+
+
+def test_resume_honors_a_harness_only_edit(build: Any, tmp_path: Path) -> None:
+    """An edited harness wins even with a stale index and no display edit."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    run.overlay = Overlay(stages={"s": [LOCAL]})
+    plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    plan["steps"]["s"]["harness"] = HARNESS_B
+    save_plan(run.run_dir, plan)
+    resumed, _changed = plan_harnesses(run, lookup=lambda name: f"/stub/{name}")
+    assert resumed["steps"]["s"]["harness"] == HARNESS_B
 
 
 @pytest.mark.parametrize("mapped", [True, False])
@@ -244,6 +258,9 @@ def test_no_overlay_plan_bytes_stay_unchanged(
     expected_wire = json.dumps(expected, indent=2)
     assert plan_path.read_text() == expected_wire
     resumed, changed = plan_harnesses(run, lookup=always("opencode"))
-    assert resumed == expected
-    assert changed is False
+    # A resume re-derives each entry from its saved harness, which marks the
+    # choice "saved"; the file's bytes stay untouched either way.
+    resumed_entry = {**expected_step, "selected_by": "saved"}
+    assert resumed == {**expected, "steps": {"s": resumed_entry, "t": resumed_entry}}
+    assert changed is True
     assert plan_path.read_text() == expected_wire

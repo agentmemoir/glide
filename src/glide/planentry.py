@@ -16,7 +16,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, cast
 
-from glide.errors import HarnessUnavailable
+from glide.cliparse import note
+from glide.errors import Fail, HarnessUnavailable
 from glide.harness.registry import (
     binary_for,
     is_harness_available,
@@ -96,29 +97,126 @@ def plan_entry(
     }
 
 
-def usable_counts(recorded: dict[str, Any], options: list[dict[str, Any]]) -> bool:
-    """Whether a recorded entry's index and counter can be trusted.
+# Warnings already printed, so each fires once per process even across the
+# per-round re-reads.
+_WARNED: set[str] = set()
 
-    ``bool`` is an ``int`` subclass, so a recorded ``True`` would otherwise pass
-    an integer check and be used as the counter ``1``.
+
+def _warn_once(text: str) -> None:
+    """Print an operator warning to stderr, once per process.
 
     Args:
+        text: The warning line. It must name the file, the step, and the id.
+    """
+    if text in _WARNED:
+        return
+    _WARNED.add(text)
+    note(text)
+
+
+def _check_counter_shape(step_id: str, recorded: dict[str, Any]) -> None:
+    """Stop on a saved counter field that is present but the wrong type.
+
+    A harness-only edit leaves the counters alone, so a well-typed counter is
+    ignored and re-derived; a wrongly typed one is corruption, and deriving
+    over it would hide a damaged record.
+
+    Args:
+        step_id: The step the entry belongs to, for the message.
         recorded: The saved entry.
-        options: The step's current options.
+
+    Raises:
+        Fail: A counter field is present but not the right type.
+    """
+    for key in ("index", "offset", "next_count"):
+        value = recorded.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int)
+        ):
+            raise Fail(f"plan: saved {step_id} counters are unusable")
+    skipped = recorded.get("skipped")
+    if skipped is not None and not isinstance(skipped, list):
+        raise Fail(f"plan: saved {step_id} counters are unusable")
+
+
+def derive_saved_entry(
+    step_id: str,
+    recorded: dict[str, Any],
+    options: list[dict[str, Any]],
+    lookup: Callable[[str], str | None],
+    label: str | None = None,
+) -> dict[str, Any] | None:
+    """Derive one step's entry from its saved harness string.
+
+    The saved ``harness`` is the authority. The recorded ``index``, ``display``,
+    and counters are evidence for the derivation, never gates on the edit: a
+    stale index or a missing display is re-derived from the stage's options, so
+    a harness-only edit is enough. An id the stage does not declare still runs,
+    with one warning and an option derived for it. The derivation follows an
+    operator pick: no skips, ``offset`` and ``next_count`` set from the derived
+    index, because the choice was made, not forced by a missing binary.
+
+    Args:
+        step_id: The step being planned.
+        recorded: The saved entry.
+        options: The step's current options with live availability.
+        lookup: The ``which`` implementation to use.
+        label: The plan file's path, for messages; ``None`` for an in-memory run.
 
     Returns:
-        Whether the recorded choice is still meaningful.
+        The derived entry, or ``None`` when there is no usable saved harness:
+        the caller then holds the last good harness or re-decides the step.
+
+    Raises:
+        Fail: A saved counter field is present but the wrong type, or the saved
+            harness's CLI binary is missing. Both stop the run at the next step
+            boundary rather than picking another model.
     """
-    for key in COUNT_KEYS:
-        value = recorded.get(key)
-        if not isinstance(value, int) or isinstance(value, bool):
-            return False
-    index = recorded["index"]
-    if recorded["next_count"] < 0 or not 0 <= index < len(options):
-        return False
-    if options[index]["harness"] != recorded.get("harness"):
-        return False
-    return isinstance(recorded.get("skipped", []), list)
+    harness = recorded.get("harness")
+    if not isinstance(harness, str) or not harness:
+        return None
+    where = f"{label}: saved {step_id}" if label else f"saved {step_id}"
+    _check_counter_shape(step_id, recorded)
+    try:
+        validate_harness(harness, f"plan: {where} harness")
+    except Fail as err:
+        _warn_once(
+            f"plan: {where}: saved harness {harness!r} is not a known harness "
+            f"id ({err})"
+        )
+        return None
+    if not is_harness_available(harness, lookup):
+        raise Fail(f"plan: {where}: install {binary_for(harness)}")
+    chosen = next((o for o in options if o["harness"] == harness), None)
+    if chosen is None:
+        _warn_once(
+            f"plan: {where}: harness {harness!r} is not declared by the stage; "
+            "running it anyway"
+        )
+        display = recorded.get("display")
+        chosen = {
+            "harness": harness,
+            "display": display if isinstance(display, str) and display else harness,
+            "binary": binary_for(harness),
+            "available": True,
+        }
+        options = [*options, chosen]
+    index = next(i for i, o in enumerate(options) if o["harness"] == harness)
+    entry = dict(recorded)
+    entry.update(
+        {
+            "index": index,
+            "harness": harness,
+            "display": chosen["display"],
+            "offset": index,
+            "next_count": index + 1,
+            "skipped": [],
+            "options": stored_options(options),
+        }
+    )
+    if entry.get("selected_by") != "operator":
+        entry["selected_by"] = "saved"
+    return entry
 
 
 def validate_saved_harnesses(
@@ -152,16 +250,21 @@ def planned_entry(
     offset: int,
     recorded: Any,
     lookup: Callable[[str], str | None],
+    label: str | None = None,
+    hold: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One step's plan entry, keeping a recorded choice that still holds.
+    """One step's plan entry, keeping the saved harness wherever it holds.
 
-    A saved plan is the run's model map, so a recorded harness survives as long as
-    the stage still declares it *and* its CLI is still installed. It is re-decided
-    from the rotation offset only when the run has no plan for this step, a
-    pipeline edit dropped the id, or the binary went away. Availability in the
-    record is always refreshed from the live PATH rather than trusted, so a
-    recorded ``available: true`` cannot invoke a CLI that has since been
-    uninstalled.
+    A saved plan is the run's model map, so a recorded harness survives: the
+    saved ``harness`` string is the authority, and :func:`derive_saved_entry`
+    rebuilds the rest of the entry around it. The recorded index, display, and
+    counters are evidence, not gates, so a harness-only edit is honored without
+    touching any other field. When the saved harness is not a known id, the
+    caller's ``hold`` entry — the last good harness — is derived instead, and
+    the step is re-decided from the rotation offset only when there is no last
+    good harness either. Availability always comes from the live PATH rather
+    than the record, so a recorded ``available: true`` cannot invoke a CLI that
+    has since been uninstalled; a missing chosen binary is a stop, not a skip.
 
     Args:
         step_id: The step being planned.
@@ -169,27 +272,32 @@ def planned_entry(
         offset: The rotation offset for a step that needs deciding.
         recorded: The saved entry for this step, or ``None``.
         lookup: The ``which`` implementation to use.
+        label: The plan file's path, for messages; ``None`` for an in-memory run.
+        hold: The last good entry for this step, when one exists, held when the
+            saved harness turns out not to be a known id.
 
     Returns:
         The plan entry to use for this run.
     """
     kept = maybe_record(recorded)
-    if kept is not None and usable_counts(kept, options):
-        chosen = next((o for o in options if o["harness"] == kept["harness"]), None)
-        if chosen is not None and is_harness_available(chosen["harness"], lookup):
-            entry = dict(kept)
-            entry["display"] = chosen["display"]
-            entry["options"] = stored_options(options)
-            return entry
+    if kept is not None and kept.get("harness"):
+        derived = derive_saved_entry(step_id, kept, options, lookup, label)
+        if derived is not None:
+            return derived
+        held = maybe_record(hold)
+        if held is not None and held.get("harness") != kept.get("harness"):
+            derived = derive_saved_entry(step_id, held, options, lookup, label)
+            if derived is not None:
+                return derived
     return plan_entry(step_id, options, offset, lookup)
 
 
 __all__ = [
     "COUNT_KEYS",
     "OPTION_KEYS",
+    "derive_saved_entry",
     "plan_entry",
     "planned_entry",
     "stored_options",
-    "usable_counts",
     "validate_saved_harnesses",
 ]

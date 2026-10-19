@@ -36,7 +36,7 @@ from glide.errors import Fail
 from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, is_harness_available
 from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
-from glide.planentry import planned_entry, usable_counts, validate_saved_harnesses
+from glide.planentry import planned_entry, validate_saved_harnesses
 
 # The plan file, inside the run directory.
 PLAN_FILENAME = "harnesses.json"
@@ -144,6 +144,7 @@ def decide_plan(
     if overlay_plan:
         validate_saved_harnesses(recorded, run.steps, plan_path(run.run_dir))
     offsets = offsets or {}
+    saved_path = str(plan_path(run.run_dir)) if saved else None
     plan = {
         "version": PLAN_VERSION,
         "run_id": run.run_id,
@@ -158,6 +159,7 @@ def decide_plan(
                 int(offsets.get(sid, 0)),
                 recorded.get(sid),
                 lookup,
+                label=saved_path,
             )
             for sid in run.steps
         },
@@ -201,8 +203,6 @@ def _options(
                 "available": is_harness_available(harness, lookup),
             }
         )
-    if not usable_counts(entry, result):
-        raise Fail(f"plan: saved {step_id} counters or harness are unusable")
     return result
 
 
