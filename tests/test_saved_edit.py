@@ -39,15 +39,18 @@ from planfix import always, options
 from steps import one_step
 from test_authority import build_run
 
+
 # A lookup that finds every stub binary, so availability never gets in the way
 # of the rule under test.
-FOUND = lambda name: f"/stub/{name}"  # noqa: E731
+def found(name: str) -> str:
+    """Report every stub binary as installed."""
+    return f"/stub/{name}"
 
 
 @pytest.fixture(autouse=True)
 def _fresh_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every test its own once-only warning budget."""
-    monkeypatch.setattr(planentry, "_WARNED", set())
+    monkeypatch.setattr(planentry, "_WARNED", set[str]())
 
 
 class TestHarnessOnlyEdit:
@@ -56,7 +59,7 @@ class TestHarnessOnlyEdit:
     def test_every_derived_field_follows_the_saved_harness(self) -> None:
         """The entry is rebuilt around the edited id, like an operator pick."""
         entry = planned_entry(
-            "s", options(HARNESS_A, HARNESS_B), 0, {"harness": HARNESS_B}, FOUND
+            "s", options(HARNESS_A, HARNESS_B), 0, {"harness": HARNESS_B}, found
         )
         assert entry["harness"] == HARNESS_B
         assert entry["display"] == f"Display {HARNESS_B}"
@@ -68,18 +71,18 @@ class TestHarnessOnlyEdit:
     def test_a_missing_display_comes_from_the_stage_option(self) -> None:
         """A declared id keeps the stage's own display label."""
         recorded = {"harness": HARNESS_A, "index": 9}
-        entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, FOUND)
+        entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, found)
         assert entry["display"] == f"Display {HARNESS_A}"
 
     def test_a_non_declared_id_keeps_the_saved_display(self) -> None:
         """With no stage or overlay name, the saved display, else the id, wins."""
         entry = derive_saved_entry(
-            "s", {"harness": HARNESS_B}, options(HARNESS_A), FOUND
+            "s", {"harness": HARNESS_B}, options(HARNESS_A), found
         )
         assert entry is not None
         assert entry["display"] == HARNESS_B
         named = derive_saved_entry(
-            "s", {"harness": HARNESS_B, "display": "Mine"}, options(HARNESS_A), FOUND
+            "s", {"harness": HARNESS_B, "display": "Mine"}, options(HARNESS_A), found
         )
         assert named is not None
         assert named["display"] == "Mine"
@@ -87,17 +90,17 @@ class TestHarnessOnlyEdit:
     def test_an_operator_pick_stays_operator(self) -> None:
         """The derivation must not overwrite who chose the harness."""
         recorded = {"harness": HARNESS_B, "selected_by": "operator"}
-        entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, FOUND)
+        entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, found)
         assert entry["selected_by"] == "operator"
 
     def test_a_non_declared_id_runs_with_one_warning(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """A registry-valid id the stage omits still runs, warned once."""
-        first = planned_entry("s", options(HARNESS_A), 0, {"harness": HARNESS_B}, FOUND)
+        first = planned_entry("s", options(HARNESS_A), 0, {"harness": HARNESS_B}, found)
         assert first["harness"] == HARNESS_B
         second = planned_entry(
-            "s", options(HARNESS_A), 0, {"harness": HARNESS_B}, FOUND
+            "s", options(HARNESS_A), 0, {"harness": HARNESS_B}, found
         )
         assert second["harness"] == HARNESS_B
         err = capsys.readouterr().err
@@ -108,15 +111,15 @@ class TestHarnessOnlyEdit:
         """The caller's option list, not a re-decision, feeds the derivation."""
         saved = options(HARNESS_A, HARNESS_B)
         recorded = {"harness": HARNESS_B, "index": 0, "options": saved}
-        entry = planned_entry("s", saved, 0, recorded, FOUND)
+        entry = planned_entry("s", saved, 0, recorded, found)
         assert entry["harness"] == HARNESS_B
         assert entry["options"] == stored_options(saved)
 
     def test_no_harness_recorded_is_not_a_saved_choice(self) -> None:
         """An entry without a harness id has nothing to honor."""
-        assert derive_saved_entry("s", {"index": 0}, options(HARNESS_A), FOUND) is None
+        assert derive_saved_entry("s", {"index": 0}, options(HARNESS_A), found) is None
         assert (
-            planned_entry("s", options(HARNESS_A), 0, {"index": 0}, FOUND)["harness"]
+            planned_entry("s", options(HARNESS_A), 0, {"index": 0}, found)["harness"]
             == HARNESS_A
         )
 
@@ -131,7 +134,7 @@ class TestUnknownId:
         good = plan_entry("s", options(HARNESS_A, HARNESS_B), 0, always("opencode"))
         recorded = {"harness": "nosuchcli:ghost/model", "index": 0}
         entry = planned_entry(
-            "s", options(HARNESS_A, HARNESS_B), 0, recorded, FOUND, hold=good
+            "s", options(HARNESS_A, HARNESS_B), 0, recorded, found, hold=good
         )
         assert entry["harness"] == HARNESS_A
         err = capsys.readouterr().err
@@ -147,7 +150,7 @@ class TestUnknownId:
                 options(HARNESS_A),
                 0,
                 {"harness": "nosuchcli:ghost/model"},
-                FOUND,
+                found,
             )
         assert capsys.readouterr().err.count("not a known harness id") == 1
 
@@ -156,7 +159,7 @@ class TestUnknownId:
     ) -> None:
         """With nothing to hold, the step re-decides — loudly, not silently."""
         entry = planned_entry(
-            "s", options(HARNESS_A, HARNESS_B), 0, {"harness": "nosuch:x/y"}, FOUND
+            "s", options(HARNESS_A, HARNESS_B), 0, {"harness": "nosuch:x/y"}, found
         )
         assert entry["harness"] == HARNESS_A
         assert "not a known harness id" in capsys.readouterr().err
@@ -167,7 +170,7 @@ class TestUnknownId:
         """A typo'd effort is the same rule as an unknown id."""
         good = plan_entry("s", options(HARNESS_A), 0, always("opencode"))
         recorded = {"harness": "opencode:alpha/model-one@nonsense"}
-        entry = planned_entry("s", options(HARNESS_A), 0, recorded, FOUND, hold=good)
+        entry = planned_entry("s", options(HARNESS_A), 0, recorded, found, hold=good)
         assert entry["harness"] == HARNESS_A
         assert "not a known harness id" in capsys.readouterr().err
 
@@ -193,11 +196,11 @@ class TestSavedPlanReads:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A read caught mid-edit retries a bounded number of times."""
-        plan = {"version": PLAN_VERSION, "steps": {}}
+        plan: dict[str, Any] = {"version": PLAN_VERSION, "steps": {}}
         (tmp_path / "harnesses.json").write_text(json.dumps(plan))
         calls: list[int] = []
 
-        def flaky(path: Path, **_: Any) -> Any:
+        def flaky(path: Path, **_: Any) -> object | None:
             calls.append(1)
             if len(calls) == 1:
                 raise Fail("harnesses.json does not parse (caught mid-write)")
@@ -215,12 +218,12 @@ class TestSavedPlanReads:
         """At start-up, the last good harness comes from the driver's snapshot."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         run.overlay = Overlay(stages={"s": [HARNESS_B]})
-        plan, _ = plan_harnesses(run, lookup=FOUND)
+        plan, _ = plan_harnesses(run, lookup=found)
         save_plan(run.run_dir, plan)
         saved = json.loads((run.run_dir / "harnesses.json").read_text())
         saved["steps"]["s"]["harness"] = "nosuchcli:ghost/model"
         (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
-        resumed, _changed = plan_harnesses(run, lookup=FOUND)
+        resumed, _changed = plan_harnesses(run, lookup=found)
         assert resumed["steps"]["s"]["harness"] == HARNESS_B
         err = capsys.readouterr().err
         assert "not a known harness id" in err and "nosuchcli:ghost/model" in err
@@ -231,7 +234,7 @@ class TestSavedPlanReads:
         """One typo'd saved option cannot stop a run that does not need it."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         run.overlay = Overlay(stages={"s": [HARNESS_B]})
-        plan, _ = plan_harnesses(run, lookup=FOUND)
+        plan, _ = plan_harnesses(run, lookup=found)
         plan["steps"]["s"]["options"].append(
             {
                 "harness": "nosuchcli:ghost/model",
@@ -241,7 +244,7 @@ class TestSavedPlanReads:
             }
         )
         save_plan(run.run_dir, plan)
-        resumed, _changed = plan_harnesses(run, lookup=FOUND)
+        resumed, _changed = plan_harnesses(run, lookup=found)
         kept = [o["harness"] for o in resumed["steps"]["s"]["options"]]
         assert kept == [HARNESS_B]
         err = capsys.readouterr().err
@@ -255,7 +258,7 @@ class TestOverlayFlag:
         """Return a run with an overlay plan saved, and its saved record."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         run.overlay = Overlay(stages={"s": [HARNESS_B]})
-        plan, _ = plan_harnesses(run, lookup=FOUND)
+        plan, _ = plan_harnesses(run, lookup=found)
         save_plan(run.run_dir, plan)
         saved = json.loads((run.run_dir / "harnesses.json").read_text())
         return run, saved
@@ -268,7 +271,7 @@ class TestOverlayFlag:
         saved["harness_overlay"] = False
         (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
         run.overlay = None
-        resumed, _changed = plan_harnesses(run, lookup=FOUND)
+        resumed, _changed = plan_harnesses(run, lookup=found)
         assert "harness_overlay" not in resumed
         assert resumed["steps"]["s"]["harness"] == HARNESS_B
 
@@ -279,7 +282,7 @@ class TestOverlayFlag:
         run, saved = self._saved(build, tmp_path)
         saved["harness_overlay"] = False
         (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
-        resumed, _changed = plan_harnesses(run, lookup=FOUND)
+        resumed, _changed = plan_harnesses(run, lookup=found)
         assert resumed["harness_overlay"] is True
 
     def test_a_non_boolean_flag_stops_with_the_fix_line(
@@ -290,7 +293,7 @@ class TestOverlayFlag:
         saved["harness_overlay"] = "yes"
         (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
         with pytest.raises(Fail, match="harness_overlay must be true or false"):
-            plan_harnesses(run, lookup=FOUND)
+            plan_harnesses(run, lookup=found)
 
 
 def test_the_replan_flag_is_a_documented_choice() -> None:
@@ -311,7 +314,7 @@ class TestSavedHarnessHelper:
         run = build_run(build, {"s": one_step()}, tmp_path)
         if overlay:
             run.overlay = Overlay(stages={"s": [HARNESS_B]})
-        plan, _ = plan_harnesses(run, lookup=FOUND)
+        plan, _ = plan_harnesses(run, lookup=found)
         save_plan(run.run_dir, plan)
         return run
 

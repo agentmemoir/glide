@@ -164,9 +164,12 @@ class TestMarkDoneSavedMap:
             harnesses=[HARNESS_A, HARNESS_B],
             placeholders=["X"],
         )
-        monkeypatch.setattr(
-            "glide.runner_app._lookup", lambda: lambda name: f"/stub/{name}"
-        )
+
+        def stub_lookup(name: str) -> str:
+            """Report every stub binary as installed."""
+            return f"/stub/{name}"
+
+        monkeypatch.setattr("glide.runner_app._lookup", lambda: stub_lookup)
         monkeypatch.setattr("glide.invoke.invoke", stub_invoke(fail_steps=["s"]))
         root = path.parent
         pipe = load(path)

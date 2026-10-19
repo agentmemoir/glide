@@ -255,10 +255,8 @@ def saved_harness(run_dir: Path | None, step_id: str) -> str | None:
     saved = load_plan(run_dir)
     if saved is None:
         return None
-    steps = saved.get("steps")
-    if not isinstance(steps, dict):
-        return None
-    entry = maybe_record(steps.get(step_id))
+    steps = maybe_record(saved.get("steps"))
+    entry = maybe_record(steps.get(step_id)) if steps is not None else None
     if entry is None or not isinstance(entry.get("harness"), str):
         return None
     return str(entry["harness"])

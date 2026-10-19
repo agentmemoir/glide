@@ -5,20 +5,14 @@
 The map lives in ``<run_dir>/harnesses.json`` and the driver writes it only
 where the rules allow: a new map, an explicit ``--customize-harness``, or a
 ``--fresh`` decision. Every write also records a sidecar snapshot,
-``harnesses.driver.json``, of the same bytes. The snapshot is how the next run
-tells an owner edit from the map the driver itself wrote, and how a crash
-between the ``--fresh`` archive and the save repairs.
+``harnesses.driver.json``, of the same bytes, which is how the next run tells
+an owner edit from the driver's own map and how a crash between the ``--fresh``
+archive and the save repairs.
 
-Three rules live here:
-
-* **The start-up race is closed by creation, not by locking.** A new map is
-  created with ``O_EXCL``; a process that loses the create re-reads the winner
-  instead of replacing it.
-* **A present-but-unusable file is retried, then stopped with one line.** An
-  editor's unlink-and-write can be caught mid-write; the read retries a bounded
-  number of times and then stops with ``fix <path>: <error>``.
-* **A missing file on a resume is a stop, not a silent re-decide.** Absence is
-  a new run only when no resume state exists.
+Three rules live here: the start-up race is closed by ``O_EXCL`` creation, and
+the loser re-reads the winner; a present-but-unusable file is retried a bounded
+number of times, then stopped with one line; and a missing file on a resume is
+a stop, not a silent re-decide.
 """
 
 from __future__ import annotations
@@ -41,9 +35,6 @@ DRIVER_FILENAME = "harnesses.driver.json"
 # Plan format version. Bumped when the entry shape changes incompatibly, so an
 # old plan is refused rather than half-understood.
 PLAN_VERSION = 1
-
-# The resume state, whose presence makes a missing map a stop rather than a
-# new run. Imported lazily from runprep to keep the import graph acyclic.
 
 # Where a terminal retry stages owner-edited bytes: beside the run directory,
 # so they survive archive_fresh, which moves the whole run directory.
@@ -82,7 +73,7 @@ def driver_path(run_dir: Path | None) -> Path | None:
 
 
 def staged_path(run_dir: Path) -> Path:
-    """Where a terminal retry stages owner-edited bytes, beside the run directory.
+    """Where a terminal retry stages owner bytes, beside the run directory.
 
     Args:
         run_dir: The run directory about to be archived.
@@ -129,14 +120,12 @@ def load_plan(run_dir: Path | None) -> dict[str, Any] | None:
     Returns:
         The saved plan, or ``None`` when there is none. A caller that is
         resuming checks the absence itself: only it knows whether the run was
-        going, and a missing map on a resume is a stop, not a silent
-        re-decide.
+        going, and a missing map on a resume is a stop, not a silent re-decide.
 
     Raises:
-        Fail: The file exists but is unreadable or unparseable after a bounded
-            retry (``fix <path>: <error>``), or has an unusable shape.
-            Replanning instead would switch a stage's model after part of that
-            stage already ran.
+        Fail: Present but unreadable or unparseable after a bounded retry, or
+            an unusable shape. Replanning instead would switch a stage's model
+            after part of that stage already ran.
     """
     path = plan_path(run_dir)
     if path is None:
@@ -157,8 +146,8 @@ def _read_with_retry(path: Path) -> object | None:
         The decoded value, or ``None`` when the file is absent.
 
     Raises:
-        Fail: The file is still present but unusable after the last attempt,
-            named as one exact fix line.
+        Fail: Still present but unusable after the last attempt, named as one
+            exact fix line.
     """
     for attempt in range(_READ_ATTEMPTS):
         try:
@@ -190,9 +179,10 @@ def load_driver_plan(run_dir: Path | None) -> dict[str, Any] | None:
         data = read_json(path)
     except Fail:
         return None
-    if not isinstance(data, dict) or not isinstance(data.get("steps"), dict):
+    record = maybe_record(data)
+    if record is None or not isinstance(record.get("steps"), dict):
         return None
-    return data
+    return record
 
 
 def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
@@ -304,12 +294,13 @@ def preserve_owner_edit(run_dir: Path | None, fresh: bool) -> bytes | None:
             return stage.read_bytes()
         except OSError:
             return None
-    snapshot: bytes | None
     driver = driver_path(run_dir)
-    try:
-        snapshot = driver.read_bytes() if driver is not None else None
-    except OSError:
-        snapshot = None
+    snapshot: bytes | None = None
+    if driver is not None:
+        try:
+            snapshot = driver.read_bytes()
+        except OSError:
+            snapshot = None
     if current == snapshot:
         return None
     try:

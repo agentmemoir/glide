@@ -40,8 +40,8 @@ from glide.run import Run
 from glide.runner_app import execute
 
 # Flags that never start a job, so a harness plan has nothing to decide. Combining
-# one with --customize-harness is a usage error, not a silent no-op: silently
-# ignoring the flag would leave the operator believing they had chosen a model.
+# one with --customize-harness is a usage error, not a silent no-op: the operator
+# must not believe they chose a model.
 _NO_JOB_FLAGS = (
     "fuzz",
     "autoexit",
@@ -136,7 +136,7 @@ def _add_pipeline_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--show-prompts",
         action="store_true",
-        help="with --dry-run, print the full rendered prompts",
+        help="print full prompts with --dry-run",
     )
     parser.add_argument("--resume", action="store_true", help="continue a saved run")
     parser.add_argument(
@@ -145,11 +145,7 @@ def _add_pipeline_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--fresh", action="store_true", help="archive the run directory and start over"
     )
-    parser.add_argument(
-        "--replan",
-        action="store_true",
-        help="re-decide the harness map from the rotation order",
-    )
+    parser.add_argument("--replan", action="store_true", help="re-decide the map")
     parser.add_argument(
         "--customize-harness",
         action="store_true",

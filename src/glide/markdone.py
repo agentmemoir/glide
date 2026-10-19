@@ -31,7 +31,7 @@ from typing import Any
 
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
-from glide.jsonio import require_mapping
+from glide.jsonio import maybe_record, require_mapping
 from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
@@ -104,9 +104,10 @@ def mark_done(
     # The harness that did the work is the one the saved map names for this step.
     # There is no rotation fallback: an unreadable map is held from the last
     # good entry, and a ledger row must never name a harness nobody chose.
-    steps = (run.plan or {}).get("steps")
-    entry = steps.get(step_id) if isinstance(steps, dict) else None
-    harness = entry.get("harness") if isinstance(entry, dict) else None
+    plan = maybe_record(run.plan)
+    steps = maybe_record(plan.get("steps")) if plan is not None else None
+    entry = maybe_record(steps.get(step_id)) if steps is not None else None
+    harness: Any = entry.get("harness") if entry is not None else None
     if not isinstance(harness, str) or not harness:
         raise Fail(f"--mark-done: no saved harness entry for step {step_id!r}")
     harness = str(harness)

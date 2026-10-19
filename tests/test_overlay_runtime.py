@@ -33,7 +33,11 @@ def test_overlay_replaces_only_named_steps(build: Any, tmp_path: Path) -> None:
     assert run.harnesses("s") == [HARNESS_B, HARNESS_C]
     assert run.harnesses("t") == [HARNESS_A]
     assert run.preview_harness("s") == HARNESS_B
-    plan, _ = plan_harnesses(run, lookup=lambda name: f"/stub/{name}")
+
+    def lookup(name: str) -> str:
+        return f"/stub/{name}"
+
+    plan, _ = plan_harnesses(run, lookup=lookup)
     assert plan["steps"]["s"]["harness"] == HARNESS_B
     assert plan["steps"]["t"]["harness"] == HARNESS_A
 
@@ -124,7 +128,11 @@ def test_live_holds_the_last_good_harness_on_a_damaged_effort(
     """A damaged saved effort warns once, holds the last good harness, and runs."""
     run = build_run(build, {"s": one_step(), "t": one_step()}, tmp_path)
     run.overlay = Overlay(stages={"s": [LOCAL], "t": [HARNESS_B]})
-    plan, _ = plan_harnesses(run, lookup=lambda name: f"/stub/{name}")
+
+    def lookup(name: str) -> str:
+        return f"/stub/{name}"
+
+    plan, _ = plan_harnesses(run, lookup=lookup)
     save_plan(run.run_dir, plan)
     damaged = "opencode:bad/model@NOT_AN_EFFORT"
     plan_file = run.run_dir / "harnesses.json"
@@ -133,10 +141,17 @@ def test_live_holds_the_last_good_harness_on_a_damaged_effort(
     saved["steps"]["t"]["options"][0]["harness"] = damaged
     plan_file.write_text(json.dumps(saved))
     hooks: list[str] = []
-    monkeypatch.setattr(run, "hook", lambda point, **kwargs: hooks.append(point))
-    monkeypatch.setattr(
-        "glide.runner_app._lookup", lambda: lambda name: f"/stub/{name}"
-    )
+
+    def record_hook(point: str, **kwargs: Any) -> None:
+        hooks.append(point)
+
+    monkeypatch.setattr(run, "hook", record_hook)
+
+    def stub_lookup(name: str) -> str:
+        """Report every stub binary as installed."""
+        return f"/stub/{name}"
+
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: stub_lookup)
     monkeypatch.setattr("glide.invoke.invoke", stub_invoke({"s": "S_DONE"}))
 
     result = execute(run, SimpleNamespace(fresh=False, customize_harness=False))

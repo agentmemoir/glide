@@ -56,9 +56,12 @@ def _args(**overrides: Any) -> SimpleNamespace:
 
 def _stub_engine(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Stub the PATH lookup and the harness invocation, and return the recorder."""
-    monkeypatch.setattr(
-        "glide.runner_app._lookup", lambda: lambda name: f"/stub/{name}"
-    )
+
+    def stub_lookup(name: str) -> str:
+        """Report every stub binary as installed."""
+        return f"/stub/{name}"
+
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: stub_lookup)
     seen: list[str] = []
     monkeypatch.setattr("glide.invoke.invoke", _invoke(seen))
     return seen
@@ -200,10 +203,68 @@ class TestRoundEdit:
         assert json.loads(plan_file.read_text()) == edited
 
 
+class TestStartUpRace:
+    """A second writer that wins the create is re-read, never replaced."""
+
+    def test_the_loser_of_the_create_uses_the_winner(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A real thread writes during start-up; the run honors its map."""
+        import threading
+
+        from glide.plan import plan_harnesses
+        from glide.planstore import create_plan as real_create
+
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        seen = _stub_engine(monkeypatch)
+        run = _run(path)
+
+        # A concurrent process decided its own map first, from rotation
+        # offset 1, so it names a different id than this run's own decision.
+        scratch_dir = path.parent / "scratch"
+        scratch_dir.mkdir()
+        scratch = Run(
+            load(path), path.parent, {"run_number": 1}, scratch_dir, path.parent, "rk"
+        )
+        winner, _changed = plan_harnesses(
+            scratch, offsets={"s": 1}, lookup=lambda name: f"/stub/{name}"
+        )
+        winner_text = json.dumps(winner)
+        wrote = threading.Event()
+
+        def writer() -> None:
+            (run.run_dir / "harnesses.json").write_text(winner_text)
+            (run.run_dir / "harnesses.driver.json").write_text(winner_text)
+            wrote.set()
+
+        def racing_create(run_dir: Path, plan: dict[str, Any]) -> bool:
+            thread = threading.Thread(target=writer)
+            thread.start()
+            thread.join(timeout=10)
+            return real_create(run_dir, plan)
+
+        monkeypatch.setattr("glide.runner_app.create_plan", racing_create)
+        assert execute(run, _args()) == EXIT_OK
+
+        # The race was lost and the retry path ran: the winner's map is what
+        # the invocation used, and the winner's bytes were never replaced.
+        assert wrote.is_set()
+        assert seen == [winner["steps"]["s"]["harness"]]
+        assert (run.run_dir / "harnesses.json").read_text() == winner_text
+
+
 class TestFreshKeepsOwnerEdit:
     """A ``--fresh`` retry restores an owner-edited map, filling only gaps."""
 
-    def _run_once_with_an_edit(self, build: Any, monkeypatch: Any) -> tuple[Run, dict]:
+    def _run_once_with_an_edit(
+        self, build: Any, monkeypatch: Any
+    ) -> tuple[Run, dict[str, Any]]:
         """Run once to completion, then edit only the harness id."""
         path = build({"s": one_step()})
         write_stage(
