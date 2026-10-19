@@ -25,7 +25,7 @@ The payload answers one question: **what happened.** Its `state` says which shap
 
 A terminal state name is whatever the pipeline's `ends` list declares. Two names carry engine meaning on top of that. `completed` is the one the engine reads as success, and it is what makes the exit code `0`. `blocked` is the resumable non-success, so its resume state is kept. Any other end name, such as `rejected`, is terminal without being a success, which is exit code `1`. A run that ended at `on_exhausted` carries that state's name too.
 
-`repair_pending` is a no-launch tick: the run is not finished, its resume state is kept, no `run.json` is written, and the exit code is `0`. The next tick advances from the repaired completion.
+`repair_pending` is a no-launch tick: no step finished now, so the resume state is kept and the exit code is `0`. Unlike other terminal states, its `run.json` records `state: repair_pending` and a `repair` object with the marker `status`, `step`, `evidence`, and `error`, so a caller can log the reason. The marker is resumable: the next tick re-proves the repair and advances.
 
 ## The run result
 

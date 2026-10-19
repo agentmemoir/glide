@@ -251,8 +251,11 @@ def live(run: Run, args: Any) -> int:
     outcome = drive(run, run.pipe, invoke, resumed)
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
-        # A repair tick writes only durable state: no step finished now, so no
-        # terminal marker and no cleared resume state. The next tick advances.
+        # A repair tick launched nothing and finished nothing, but its state must
+        # be durable for the caller: write the result marker and keep the resume
+        # state, so the next tick re-proves the repair and advances. The marker is
+        # treated as resumable, like a blocked run.
+        write_result(run, outcome)
         emit(outcome)
         return EXIT_OK
     run.hook("post_run" if state != BLOCKED else "on_blocked", state=state)

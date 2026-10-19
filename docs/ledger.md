@@ -42,12 +42,12 @@ Two exemptions are deliberate, each for a stated reason:
 
 ## Automatic Repair
 
-A resume can find no completion record for the current step while the step's own evidence says it finished: a signal line in its run log, the task snapshot, and the required artifact. The repair takes two ticks.
+A resume can find no completion record for the current step while the step's own evidence says it finished: a signal line in its run log, nonce-matched to its newest task snapshot, and its required artifact present. The repair takes two ticks.
 
-1. The first tick writes `repair.json` with `status: pending`, then writes the step's log text as its output and records the completion through the same crash journal as any other signal. The ledger entry carries `via: auto-repair` and `repaired_at`. The tick launches nothing and returns `state: repair_pending`; the resume state still names the repaired step.
-2. The next tick re-proves the entry, routes from it, and starts the next step.
+1. The first tick writes `repair.json` with `status: pending`, then writes the step's log text as its output and records the completion through the same crash journal as any other signal. The ledger entry carries `via: auto-repair` and `repaired_at`. The tick launches nothing and returns `state: repair_pending`; the resume state still names the repaired step, and `run.json` carries the state plus the repair reason.
+2. The next tick re-proves the entry, routes from it, and starts the next step. A `repair_pending` marker is resumable, so it never blocks the next tick.
 
-A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick retries. A crash between the writes leaves `status: pending`, which also retries. Without evidence, the step re-runs as before.
+A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick reads the marker and retries the same step. A crash between the writes leaves `status: pending`, which also retries. Without evidence, or with a corrupt marker, the step re-runs as before.
 
 ## The Crash Journal
 
