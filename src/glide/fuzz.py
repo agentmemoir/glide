@@ -19,6 +19,11 @@ Four invariants, checked per trial:
 A failure is a step failure, not a router bug: the stub deliberately emits
 garbage, forgets the nonce, and prefixes timestamps, and every one of those must
 stop the step rather than route it.
+
+A trial drives the router with a stub, so no harness CLI is ever launched. The
+run still answers the engine's availability check with its own lookup, which
+reports the fixture's own harnesses as installed, so a host with no harness CLI
+still reaches the router. The gate fails when no trial reached the router.
 """
 
 from __future__ import annotations
@@ -29,181 +34,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from glide.errors import Fail
+from glide.errors import Fail, HarnessUnavailable
+from glide.fuzzgen import _ENDS, build_trial, fixture_lookup, make_stub
 from glide.pipeline import validate
 from glide.router import drive
 from glide.run import Run
 from glide.signals import is_blocked, match_signal
-
-# The two harness ids the fixtures declare. Availability is never consulted,
-# because every trial drives the router with a stub, not a real CLI.
-_HARNESS = "opencode:go/fuzz-model@high"
-_SECOND = "opencode:together/fuzz-model@high"
-
-# Names used in generated pipelines. Kept boring so a failure message is readable.
-_ENDS = ["completed", "rejected"]
-
-
-def build_trial(trial: int, root: Path) -> tuple[dict[str, Any], Path]:
-    """Generate one random pipeline and its stage files.
-
-    Args:
-        trial: The trial index, which seeds the generator so a failure is
-            reproducible by re-running that trial alone.
-        root: A fresh directory for this trial's files.
-
-    Returns:
-        The pipeline mapping and the directory holding its stage files.
-    """
-    rng = random.Random(trial)
-    root.mkdir(parents=True, exist_ok=True)
-    count = rng.randint(2, 4)
-    ids = [f"s{index}" for index in range(count)]
-    steps: dict[str, Any] = {}
-    for index, sid in enumerate(ids):
-        steps[sid] = _make_step(rng, root, sid, ids, index, count)
-    pipe = {
-        "version": 1,
-        "run_dir": "rd",
-        "inputs": {"run_number": 1, "task": "t", "extra": "A"},
-        "start": ids[0],
-        "ends": list(_ENDS),
-        "steps": steps,
-    }
-    return pipe, root
-
-
-def _make_step(
-    rng: random.Random, root: Path, sid: str, ids: list[str], index: int, count: int
-) -> dict[str, Any]:
-    """Build one random step, with random bindings and random routing.
-
-    Args:
-        rng: The seeded generator.
-        root: The trial directory.
-        sid: This step's id.
-        ids: Every step id in the trial.
-        index: This step's position.
-        count: How many steps the trial has.
-
-    Returns:
-        The step definition.
-    """
-    refs: list[Any] = [{"output": other} for other in ids[:index]]
-    refs.append({"prev_output": True})
-    draw = rng.random()
-    if draw < 0.4:
-        bindings: dict[str, Any] = {"P": "const"}
-    elif draw < 0.7:
-        bindings = {"P": "{task}"}
-    else:
-        bindings = {"P": {"join": refs[:2]}}
-    if rng.random() < 0.3 and index > 0:
-        bindings["T"] = {"task": rng.choice(ids[:index])}
-    # A stage file declares exactly the placeholders its step binds, and its body
-    # uses exactly those. The format requires the two to agree in both directions,
-    # so the generator derives the stage from the step rather than guessing.
-    body = " ".join(f"{{{{{name}}}}}" for name in sorted(bindings))
-    (root / f"{sid}.md").write_text(_stage_file(sorted(bindings), body))
-    step: dict[str, Any] = {
-        "stage": f"{sid}.md",
-        "record_as": "R",
-        "bindings": bindings,
-    }
-    if rng.random() < 0.25 or index == count - 1:
-        step["end"] = rng.choice(_ENDS)
-        return step
-    step["when"] = {
-        f"SIG{n}": rng.choice([*ids, *_ENDS]) for n in range(rng.randint(1, 2))
-    }
-    if rng.random() < 0.4:
-        step["max_rounds"] = rng.randint(1, 3)
-        step["on_exhausted"] = rng.choice(_ENDS)
-    if rng.random() < 0.3:
-        step["require_file"] = "f.json"
-        if rng.random() < 0.5:
-            step["skip_when_empty"] = rng.choice([*ids, *_ENDS])
-    return step
-
-
-def _stage_file(placeholders: list[str], body: str) -> str:
-    """Return one generated stage file's text.
-
-    Args:
-        placeholders: The placeholder names the step binds.
-        body: The body text, already using those names.
-
-    Returns:
-        The stage file, declaring both fixture harnesses so rotation has a choice
-        to make.
-    """
-    declared = "".join(f"  {name}: desc\n" for name in placeholders)
-    return (
-        "---\n"
-        "name: fuzz\n"
-        f"harness: ['{_HARNESS}', '{_SECOND}']\n"
-        "harness_names:\n"
-        f"  '{_HARNESS}': 'Fuzz A'\n"
-        f"  '{_SECOND}': 'Fuzz B'\n"
-        f"placeholders:\n{declared}"
-        "---\n"
-        f"Body {body} on {{{{harness}}}}."
-    )
-
-
-def make_stub(rng: random.Random, steps: dict[str, Any]) -> Any:
-    """Build a stub harness that emits a randomly malformed signal.
-
-    Args:
-        rng: The seeded generator.
-        steps: The trial's steps, for the set of legal signal words.
-
-    Returns:
-        A callable matching the router's ``invoke`` signature.
-    """
-
-    def stub(
-        harness: str,
-        task_path: Path,
-        log_path: Path,
-        *,
-        nonce: str | None = None,
-        **_: Any,
-    ) -> tuple[str, dict[str, Any]]:
-        # Write a real run log, as a real harness would, so the router is
-        # exercised on the same shape it sees in production rather than on a bare
-        # return value.
-        log = f"ran {harness} on {task_path.name}\n"
-        draw = rng.random()
-        if draw < 0.08:
-            log_path.write_text(log + "garbage with no signal\n")
-            return log_path.read_text(), {}
-        if draw < 0.16:
-            log_path.write_text(log + "SOMETHING_BLOCKED: boom\n")
-            return log_path.read_text(), {}
-        keys: list[str] = []
-        for step in steps.values():
-            if "when" in step:
-                keys += list(step["when"])
-        signal = rng.choice(keys) if keys else "SIG0"
-        # Some harnesses prefix the signal with a timestamped log entry; the
-        # router must strip it.
-        if rng.random() < 0.25:
-            signal = "2026-09-18T02:48:45+05:30 " + signal
-        shape = rng.random()
-        if shape < 0.15:
-            signal = "| r1 | " + signal
-        # The live pipeline requires the per-invocation nonce on every non-BLOCKED
-        # signal. Usually comply, sometimes forget — and a forgotten nonce must
-        # stop the step rather than route it.
-        if nonce and rng.random() < 0.9:
-            signal += f" {nonce}"
-        if 0.15 <= shape < 0.25:
-            signal += "\ncleaned up, exiting"
-        log_path.write_text(log + signal + "\n")
-        return log_path.read_text(), {}
-
-    return stub
 
 
 def check_trial(trial: int, outcome: dict[str, Any], steps: dict[str, Any]) -> None:
@@ -239,7 +75,10 @@ def run_fuzz(trials: int) -> int:
         trials: How many trials to run.
 
     Returns:
-        ``0`` when every trial held, ``1`` otherwise.
+        ``0`` when at least one trial reached the router, ``1`` otherwise. A
+        trial that ended in a step failure still reached the router, so it
+        counts. A run that reached the router in no trial checked nothing, so
+        it fails instead of reporting success.
     """
     completed = 0
     step_failures = 0
@@ -265,7 +104,13 @@ def run_fuzz(trials: int) -> int:
                 )
             rng = random.Random(trial + 10_000)
             try:
-                outcome = drive(run, obj, make_stub(rng, pipe["steps"]))
+                outcome = drive(
+                    run, obj, make_stub(rng, pipe["steps"]), lookup=fixture_lookup
+                )
+            except HarnessUnavailable:
+                # Planning failed: the trial never reached the router, so this
+                # is not a step failure and the gate must not count it as one.
+                raise
             except Fail as err:
                 # A generated pipeline can demand something the stub never
                 # produces: a signal the step never declared, or a required
@@ -278,22 +123,38 @@ def run_fuzz(trials: int) -> int:
             assert outcome["state"] in [*_ENDS, "blocked"], (trial, outcome["state"])
             check_trial(trial, outcome, pipe["steps"])
             completed += 1
+    # A trial that ended in a step failure still reached the router: the router
+    # drove the step and refused to route it. So the trials that reached the
+    # router are the completed ones plus the step failures, and a run that
+    # reached the router in no trial checked nothing.
+    reached = completed + step_failures
+    ok = reached > 0
     print(
         json.dumps(
             {
                 "fuzz_trials": trials,
                 "completed": completed,
                 "step_failures": step_failures,
-                "ok": True,
+                "ok": ok,
             },
             indent=2,
         )
     )
-    return 0
+    return 0 if ok else 1
+
+
+# The failures the stub is responsible for: a signal the step never declared,
+# or a required artifact no stub writes. The planner's wording is not here.
+_STEP_FAILURE_MARKERS = ("missing expected signal", "signal received but")
 
 
 def _is_step_failure(message: str) -> bool:
     """Whether a router halt is a legitimate step failure rather than a bug.
+
+    A step failure happens inside a trial. The planner's halt happens before the
+    router runs, and its "missing from PATH" wording must never read as a step
+    failure: a host with no harness CLI would then pass the gate without
+    exercising the router once.
 
     Args:
         message: The failure message.
@@ -301,10 +162,7 @@ def _is_step_failure(message: str) -> bool:
     Returns:
         Whether the router refused for a reason the stub is responsible for.
     """
-    return any(
-        marker in message
-        for marker in ("missing expected signal", "signal received but", "missing")
-    )
+    return any(marker in message for marker in _STEP_FAILURE_MARKERS)
 
 
 def _pipe(pipe: dict[str, Any], root: Path) -> Any:
@@ -338,4 +196,4 @@ def _pipe(pipe: dict[str, Any], root: Path) -> Any:
     )
 
 
-__all__ = ["build_trial", "check_trial", "make_stub", "run_fuzz"]
+__all__ = ["build_trial", "check_trial", "fixture_lookup", "make_stub", "run_fuzz"]

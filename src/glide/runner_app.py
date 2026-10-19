@@ -5,9 +5,9 @@
 This is the order of operations for one ``glide run``, and the order is the design.
 
 1. **Ledger maintenance**, if asked for, before anything else touches the run.
-2. **The harness plan is decided before the job starts.** A step with nothing
-   installed, or a plan the operator declines, must stop the run *before* the
-   ``pre_run`` hook has run — so nothing has been claimed, synced, or notified.
+2. **The harness plan is decided before the job starts.** A plan this run
+   cannot honour must stop it before the ``pre_run`` hook has claimed,
+   synced, or notified anything.
 3. **The plan is written to disk before the first harness starts.** The plan names
    the model for every stage; an unsaved plan must not start a job.
 4. **The ``pre_run`` hook gates the run.** A host's claim, its sync, its policy
@@ -33,14 +33,24 @@ from glide.cliparse import (
     note,
 )
 from glide.errors import Aborted, Fail
-from glide.harness.registry import default_lookup, ensure_harness_path
+from glide.harness.registry import harness_lookup
 from glide.markdone import mark_done
 from glide.migration import audit, migrate
-from glide.outcomerecord import write_outcome
-from glide.plan import plan_harnesses, render_plan, save_plan
+from glide.outcomerecord import write_failed_outcome, write_outcome
+from glide.plan import decide_plan, plan_harnesses, render_plan
+from glide.plankeep import preserve_owner_edit, repair_staged_plan, restore_staged_plan
 from glide.planprompt import prompt_plan
+from glide.planstore import (
+    PLAN_FILENAME,
+    checked_plan,
+    create_plan,
+    load_driver_plan,
+    load_plan,
+    plan_path,
+    save_plan,
+)
+from glide.preview import preview
 from glide.recovery import REPAIR_PENDING
-from glide.render import render_task
 from glide.router import drive
 from glide.run import Run
 from glide.runprep import (
@@ -97,113 +107,32 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_INTERRUPTED
     except Fail as err:
         on_interrupt(run, best_effort=True)
-        _write_failed_outcome(run, err)
+        write_failed_outcome(run, err)
         emit(config_error_payload(err))
         return EXIT_CONFIG
 
 
-def _write_failed_outcome(run: Run, err: Fail) -> None:
-    """Best-effort stable ``failed`` record when the engine itself fails.
+def _hold_saved_map(run: Run) -> None:
+    """Load the saved map for ``--mark-done``, holding the last good on a bad read.
+
+    An unreadable map warns once and holds the last good harness — the entry
+    the driver last read, else the sidecar snapshot — and never falls back to
+    a rotation-derived harness: the ledger must not record a harness nobody
+    chose.
 
     Args:
-        run: The run that failed.
-        err: The failure.
+        run: The run being advanced.
     """
-    from glide.jsonio import write_json_atomic
-    from glide.outcomerecord import RESULT_FILENAME, failed_record
-
     try:
-        write_json_atomic(run.run_dir / RESULT_FILENAME, failed_record(str(err)))
-    except Exception:  # noqa: BLE001 - a failure record must not mask the error
+        saved = load_plan(run.run_dir)
+    except Fail as err:
+        note(f"plan: {err}; holding the last good harness")
+        saved = None
+    if saved is not None:
+        run.plan = saved
         return
-
-
-def preview(run: Run, args: Any) -> int:
-    """Validate a pipeline and print every rendered prompt, invoking nothing.
-
-    A preview shows the same harness map a live run would use, and optionally
-    prompts for it, but saves nothing: a previewed choice is not kept.
-
-    The report is operator prose on stderr and the payload is JSON on stdout, so
-    the output contract holds here as it does for every other command: a CI job
-    that previews a pipeline parses stdout exactly as it parses a finished run.
-
-    The payload names no run and no file, because a preview writes nothing: the
-    step rows carry the plan, and the task path is reported in the prose for the
-    person who is about to run the pipeline for real.
-
-    Args:
-        run: The run to preview.
-        args: The parsed command-line arguments.
-
-    Returns:
-        ``0`` when the pipeline validates and every step renders.
-    """
-    # A preview has no completions, so prior-step context cannot come from a
-    # ledger. Turning this off stops a preview demanding authority it has no way
-    # to have.
-    run.require_authoritative = False
-    plan, _changed = plan_harnesses(
-        run, fresh=getattr(args, "fresh", False), lookup=_lookup()
-    )
-    if getattr(args, "customize_harness", False):
-        prompt_plan(run, plan, run.display_any)
-    run.plan = plan
-    if run.overlay_path is not None:
-        note(f"harness overlay: {run.overlay_path}")
-    note(render_plan(plan) + "\n  (dry run: nothing saved)")
-    steps = [_preview_step(run, step_id, plan, args) for step_id in run.steps]
-    note("dry-run ok: pipeline validates, all steps render")
-    emit({"state": "dry_run", "steps": steps})
-    return EXIT_OK
-
-
-def _preview_step(
-    run: Run, step_id: str, plan: dict[str, Any], args: Any
-) -> dict[str, Any]:
-    """Report one step's preview as prose, and return its payload row.
-
-    Args:
-        run: The run being previewed.
-        step_id: The step to preview.
-        plan: The run's harness plan.
-        args: The parsed command-line arguments.
-
-    Returns:
-        The step's row for the preview payload. The row describes the plan; the
-        rendered prompt itself is only ever displayed. ``--show-prompts`` is a
-        display flag, so it must not change the payload's shape.
-    """
-    entry = plan["steps"][step_id]
-    prompt = render_task(run, step_id, harness_name=entry["display"])
-    options = [option["harness"] for option in entry["options"]]
-    task_file = f"{run.run_dir}/{step_id}-task-r1.md"
-    lines = [
-        f"===== step {step_id} =====",
-        f"harness: {options}",
-        f"planned: {entry['harness']} ({entry['display']})",
-    ]
-    if entry["skipped"]:
-        lines.append(
-            "  skipped (CLI binary not on PATH): "
-            + ", ".join(
-                f"{item['harness']} ({item['missing_binary']})"
-                for item in entry["skipped"]
-            )
-        )
-    lines.append(f"prompt: {len(prompt.encode())} bytes -> {task_file}")
-    note("\n".join(lines))
-    row: dict[str, Any] = {
-        "step": step_id,
-        "planned": entry["harness"],
-        "display": entry["display"],
-        "options": options,
-        "skipped": entry["skipped"],
-        "prompt_bytes": len(prompt.encode()),
-    }
-    if getattr(args, "show_prompts", False):
-        note(prompt)
-    return row
+    if run.plan is None:
+        run.plan = load_driver_plan(run.run_dir)
 
 
 def recover(run: Run, args: Any) -> int:
@@ -214,9 +143,10 @@ def recover(run: Run, args: Any) -> int:
         args: The parsed command-line arguments.
 
     Returns:
-        ``0`` when the step advanced or reached a terminal state, ``1`` otherwise.
+        ``0`` when the step advanced, else ``1``.
     """
     step_id, signal = args.mark_done
+    _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
     write_result(run, outcome)
     if outcome["state"] != BLOCKED:
@@ -238,41 +168,68 @@ def live(run: Run, args: Any) -> int:
         The process exit code.
 
     Raises:
-        Fail: The run already finished, a resume target is unproven, or the
-            driver itself failed.
+        Fail: The run already finished, or the driver failed.
     """
     guard_finished(run, getattr(args, "fresh", False))
     resumed = load_resume(run, args)
-    # Deciding the map before the pre_run hook is deliberate: a plan this run
-    # cannot honour must stop it having claimed anything.
-    plan, changed = plan_harnesses(
-        run,
-        fresh=getattr(args, "fresh", False),
-        offsets=plan_offsets(run, resumed),
-        lookup=_lookup(),
-    )
-    if getattr(args, "customize_harness", False):
+    # Deciding the map before the pre_run hook stops it claiming anything.
+    fresh = bool(getattr(args, "fresh", False))
+    replan = bool(getattr(args, "replan", False))
+    customize = bool(getattr(args, "customize_harness", False))
+    had_saved = _plan_file_exists(run)
+    preserved = preserve_owner_edit(run.run_dir, fresh)
+    if preserved is None and resumed is not None and not replan:
+        # A plain resume after a crash between the --fresh archive and the
+        # save finds a staged copy: repair from it instead of steering the
+        # operator into --replan, which would discard the edit.
+        preserved = repair_staged_plan(run.run_dir)
+    _check_resumed_map(run, resumed, replan)
+    if preserved is not None:
+        plan = _decide_preserved(run, preserved, resumed)
+    else:
+        plan, _changed = plan_harnesses(
+            run,
+            fresh=fresh or replan,
+            offsets=plan_offsets(run, resumed),
+            lookup=_lookup(),
+        )
+    if customize:
         prompt_plan(run, plan, run.display_any)
     run.plan = plan
 
-    archive_fresh(run, getattr(args, "fresh", False))
+    archive_fresh(run, fresh)
     run.run_dir.mkdir(parents=True, exist_ok=True)
-    if changed:
+    if preserved is not None and not _plan_file_exists(run):
+        # The fresh-keep path restores the staged bytes here; the crash-repair
+        # path has already restored them, so the map exists and this is a
+        # no-op.
+        restore_staged_plan(run.run_dir)
+    # The driver writes the map only where the rules allow: a new map, an
+    # explicit --customize-harness, or a --fresh decision. A saved map is never
+    # replaced, so an owner edit survives the run untouched.
+    if preserved is not None or fresh or replan or customize:
         save_plan(run.run_dir, plan)
+    elif not had_saved and not create_plan(run.run_dir, plan):
+        # Another process won the O_EXCL create: re-read the winner and use it
+        # rather than replacing it.
+        plan, _changed = plan_harnesses(
+            run, offsets=plan_offsets(run, resumed), lookup=_lookup()
+        )
+        run.plan = plan
     if run.overlay_path is not None:
         note(f"harness overlay: {run.overlay_path}")
-    note(render_plan(plan, run.run_dir / "harnesses.json"))
+    note(render_plan(plan, run.run_dir / PLAN_FILENAME))
+    run.mark_plan_stat()
     run.hook("pre_run", state="starting")
 
     from glide.invoke import invoke
 
-    outcome = drive(run, run.pipe, invoke, resumed)
+    outcome = drive(run, run.pipe, invoke, resumed, lookup=_lookup())
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
         # A repair tick launched nothing and finished nothing, but the caller
-        # needs a durable, stable outcome: write result.json and keep the resume
-        # state. No run.json terminal marker is written, so the run stays open
-        # and the next tick re-proves the repair and advances.
+        # needs a durable, stable outcome: write result.json, keep the resume
+        # state, and leave no run.json marker so the next tick re-proves it.
         write_outcome(run, outcome)
         emit(outcome)
         return EXIT_OK
@@ -285,17 +242,95 @@ def live(run: Run, args: Any) -> int:
     return EXIT_OK if state == "completed" else EXIT_TERMINAL
 
 
-def _lookup() -> Any:
-    """Return the real PATH lookup, after extending PATH for harness installs.
+def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -> None:
+    """Stop a resume whose harness map is missing, rather than re-deciding.
 
-    The availability check and the invocation must see the same PATH, or a skip
-    could be decided against a PATH the harness would not have run under.
+    A resuming run had a map, and silently deciding a new one would switch a
+    stage's model after part of the run went. ``--replan`` re-decides anyway.
+
+    Args:
+        run: The run about to start.
+        resumed: The resume snapshot, when the run is continuing.
+        replan: Whether the operator asked to re-decide the map.
+
+    Raises:
+        Fail: Resuming, map missing, and no ``--replan``.
+    """
+    if resumed is None or replan:
+        return
+    path = plan_path(run.run_dir)
+    if path is not None and not path.is_file():
+        raise Fail(
+            f"plan: fix {path}: harness map is missing; add --replan to re-decide"
+        )
+
+
+def _plan_file_exists(run: Run) -> bool:
+    """Whether a saved plan file exists, as a fast path before planning.
+
+    The guarantee is the ``O_EXCL`` create: a process that loses the create
+    re-reads the winner instead of replacing it.
+
+    Args:
+        run: The run about to start.
+
+    Returns:
+        Whether the plan file exists.
+    """
+    path = plan_path(run.run_dir)
+    return path is not None and path.is_file()
+
+
+def _decide_preserved(
+    run: Run, preserved: bytes, resumed: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Re-decide a preserved owner map, filling only missing fields.
+
+    The kept map's harness strings and present step entries stay; missing
+    derived fields are filled, which is fill-gaps rather than never-re-decide.
+
+    Args:
+        run: The run being started over.
+        preserved: The owner-edited map's bytes, staged before the archive.
+        resumed: The resume snapshot, when continuing.
+
+    Returns:
+        The plan.
+
+    Raises:
+        Fail: The preserved bytes do not parse or have an unusable shape.
+    """
+    path = plan_path(run.run_dir)
+    if path is None:
+        raise Fail("plan: the run has no run directory to keep a harness map in")
+    try:
+        saved = checked_plan(json.loads(preserved), path)
+    except ValueError as err:
+        raise Fail(
+            f"plan: fix {path}: the kept harness map does not parse ({err})"
+        ) from err
+    # The sidecar snapshot still describes the map the driver last wrote, so it
+    # holds the last good harness here exactly as it does on a plain resume:
+    # a typo'd owner edit warns once and is held, never re-decided.
+    return decide_plan(
+        run,
+        saved=saved,
+        offsets=plan_offsets(run, resumed),
+        lookup=_lookup(),
+        driver=load_driver_plan(run.run_dir),
+    )
+
+
+def _lookup() -> Any:
+    """Return the engine's PATH lookup, after extending PATH for harness installs.
+
+    The name stays because the suite patches it; the lookup itself lives in the
+    harness registry, so there is one PATH-aware lookup, not two.
 
     Returns:
         The ``which`` callable.
     """
-    ensure_harness_path()
-    return default_lookup
+    return harness_lookup
 
 
 def payload(value: Any) -> str:

@@ -193,6 +193,23 @@ def default_lookup(name: str) -> str | None:
     return shutil.which(name)
 
 
+def harness_lookup(name: str) -> str | None:
+    """The PATH lookup every availability check uses.
+
+    The install directories are prepended to PATH first, so the check sees the
+    same PATH the harness would run under: a skip can never be decided against
+    a PATH the harness would not have run under.
+
+    Args:
+        name: The executable name.
+
+    Returns:
+        Its absolute path, or ``None``.
+    """
+    ensure_harness_path()
+    return default_lookup(name)
+
+
 __all__ = [
     "EFFORTS",
     "HARNESS_RE",
@@ -201,6 +218,7 @@ __all__ = [
     "binary_for",
     "default_lookup",
     "ensure_harness_path",
+    "harness_lookup",
     "is_harness_available",
     "parse_harness",
     "validate_harness",

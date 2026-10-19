@@ -26,7 +26,7 @@ from glide.plan import (
     render_plan,
     save_plan,
 )
-from glide.planentry import plan_entry, planned_entry, usable_counts
+from glide.planentry import plan_entry, planned_entry
 from glide.planprompt import apply_choice, prompt_plan, resolve_answer
 from planfix import always, options
 
@@ -68,8 +68,13 @@ class TestPlanEntries:
             plan_entry("s", options(HARNESS_A, HARNESS_B), 0, always(None))
 
 
-class TestPlanEntryTrust:
-    """When a saved entry's counters may be reused."""
+class TestSavedHarnessAuthority:
+    """The saved ``harness`` string is the authority for its step.
+
+    Source: planentry.py, "The saved ``harness`` is the authority. The recorded
+    ``index``, ``display``, and counters are evidence for the derivation, never
+    gates on the edit."
+    """
 
     def test_a_faithful_record_is_trusted(self) -> None:
         """A resume must not change models."""
@@ -79,47 +84,49 @@ class TestPlanEntryTrust:
             HARNESS_A
         )
 
-    def test_a_vanished_binary_is_re_decided(self) -> None:
-        """A recorded ``available`` flag must never authorise a missing CLI.
-
-        Source: planentry.py, "Availability in the record is always refreshed from
-        the live PATH rather than trusted, so a recorded ``available: true`` cannot
-        invoke a CLI that has since been uninstalled."
-        """
+    def test_a_stale_index_is_ignored(self) -> None:
+        """A harness-only edit leaves the old index behind; it is re-derived."""
         opts = options(HARNESS_A, HARNESS_B)
         recorded = plan_entry("s", opts, 0, always("opencode"))
-        redecided = planned_entry("s", opts, 0, recorded, always("agy"))
-        assert redecided["harness"] == HARNESS_B
+        recorded["harness"] = HARNESS_B
+        entry = planned_entry("s", opts, 0, recorded, always("agy"))
+        assert (entry["harness"], entry["index"]) == (HARNESS_B, 1)
 
-    def test_a_dropped_id_is_re_decided(self) -> None:
-        """A pipeline edit that removed the id must not resurrect it."""
+    def test_a_vanished_binary_stops_with_the_install_fix(self) -> None:
+        """The saved choice won, so its missing binary is a stop, not a skip."""
         opts = options(HARNESS_A, HARNESS_B)
         recorded = plan_entry("s", opts, 0, always("opencode"))
-        assert (
-            planned_entry("s", options(HARNESS_B), 0, recorded, always("agy"))[
-                "harness"
-            ]
-            == HARNESS_B
+        with pytest.raises(Fail, match="install opencode"):
+            planned_entry("s", opts, 0, recorded, always("agy"))
+
+    def test_a_dropped_id_still_runs_with_a_derived_option(self) -> None:
+        """A pipeline edit that dropped the id must not drop the saved choice."""
+        recorded = plan_entry("s", options(HARNESS_A, HARNESS_B), 0, always("opencode"))
+        entry = planned_entry(
+            "s", options(HARNESS_B), 0, recorded, lambda name: f"/stub/{name}"
         )
+        assert entry["harness"] == HARNESS_A
+        assert [o["harness"] for o in entry["options"]] == [HARNESS_B, HARNESS_A]
 
     @pytest.mark.parametrize(
         "recorded",
         [
-            {"index": True, "next_count": 1, "harness": HARNESS_A, "skipped": []},
-            {"index": 0, "next_count": "1", "harness": HARNESS_A, "skipped": []},
-            {"index": 9, "next_count": 1, "harness": HARNESS_A, "skipped": []},
-            {"index": -1, "next_count": 1, "harness": HARNESS_A, "skipped": []},
-            {"index": 0, "next_count": 1, "harness": "other", "skipped": []},
-            {"index": 0, "next_count": 1, "harness": HARNESS_A, "skipped": "no"},
+            {"index": True, "harness": HARNESS_A},
+            {"index": 0, "next_count": "1", "harness": HARNESS_A},
+            {"index": 0, "harness": HARNESS_A, "skipped": "no"},
+            {"index": 0, "offset": True, "harness": HARNESS_A},
         ],
     )
-    def test_untrustworthy_counts_are_rejected(self, recorded: dict[str, Any]) -> None:
-        """Each of these would make the plan invoke the wrong slot.
+    def test_damaged_counters_stop(self, recorded: dict[str, Any]) -> None:
+        """A wrongly typed counter field is corruption, not a stale value.
 
         ``index: True`` is the bool-as-int case: it would be used as ``1`` and
         silently select the second option.
         """
-        assert not usable_counts(recorded, options(HARNESS_A, HARNESS_B))
+        with pytest.raises(Fail, match="counters are unusable"):
+            planned_entry(
+                "s", options(HARNESS_A, HARNESS_B), 0, recorded, always("opencode")
+            )
 
 
 class TestPlanPersistence:
@@ -157,7 +164,7 @@ class TestPlanPersistence:
         (tmp_path / "harnesses.json").write_text(
             json.dumps({"version": PLAN_VERSION + 1, "steps": {}})
         )
-        with pytest.raises(Fail, match="unusable shape"):
+        with pytest.raises(Fail, match="expected version 1 and a steps mapping"):
             load_plan(tmp_path)
 
     def test_render_names_every_skip(self) -> None:

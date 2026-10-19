@@ -62,6 +62,8 @@ def drive(
     pipe: Any,
     invoke: Callable[..., tuple[str, dict[str, Any]]],
     resumed: dict[str, Any] | None = None,
+    *,
+    lookup: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Execute the routing loop to a terminal state.
 
@@ -71,6 +73,8 @@ def drive(
         invoke: Callable launching one harness; returns the log text and an info
             mapping.
         resumed: A resume snapshot, when continuing an earlier attempt.
+        lookup: The ``which`` implementation the availability checks use.
+            Defaults to the engine's PATH lookup.
 
     Returns:
         A result carrying the run id, the terminal state, the transcript, the
@@ -96,13 +100,16 @@ def drive(
     # The harness map is decided once for the whole run, before the first
     # invocation, so a step with nothing installed halts before any task, log,
     # ledger, or resume file exists.
-    run.ensure_plan()
+    run.ensure_plan(lookup=lookup)
     reframe = resumed is not None and getattr(run, "reframe", True)
 
     while True:
         if len(events) >= STEP_GUARD:
             raise Fail(f"routing loop exceeded {STEP_GUARD} steps (uncapped cycle?)")
         step = run.steps[current]
+        # An owner edit of the map takes effect here, at the step boundary:
+        # the entry for this invocation is re-read from the file if it changed.
+        run.refresh_plan(current, lookup=lookup)
         harness, skipped, used_index, next_count = run.select_harness(current)
         run.harness_use[current] = used_index
         run.visits[current] = run.visits.get(current, 0) + 1

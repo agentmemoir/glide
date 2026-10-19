@@ -1,28 +1,22 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""The per-run harness plan: one model per stage, decided before the job starts.
+"""The per-run harness plan: one model per stage, held per invocation.
 
-A stage that declares several harness ids rotates across them, but **within one
-run the choice is fixed**. Every round of a loop step, every retry, and every
-rendered prompt names the same model. Two reasons:
+A stage that declares several harness ids rotates across them, but within one
+invocation the choice is fixed: every retry and every rendered prompt names the
+same model, because a retry that switched models would make the run log and the
+completion record disagree about who did the work.
 
-* A run is a conversation between steps. Step two reading a context written by one
-  model and being run by another invites exactly the "the model changed mid-review"
-  finding that rotation exists to prevent.
-* A retry that silently switched models would make the run log and the completion
-  record disagree about who did the work.
+The map lives in ``<run_dir>/harnesses.json``. The saved ``harness`` string is
+the authority: an owner edit is honored at the next step boundary, with every
+other entry field derived from it. An unknown id warns once and holds the last
+good harness; with no last good harness at all, it stops with one exact line.
+Bad JSON, a wrong shape, or a missing chosen binary stops the run
+with one exact fix line, because replanning would switch a stage's model after
+part of it already ran.
 
-So the whole map is decided once, before the first harness starts, and written to
-``<run_dir>/harnesses.json``. Two producers, one outcome: the engine decides it
-alone from the rotation order, or the operator picks each stage's slot. Downstream
-nothing can tell the difference.
-
-The plan is **fail-closed**. A plan that is present but unreadable stops the run
-rather than being silently replaced, because replanning mid-run would switch a
-stage's model after part of that stage has already run on another.
-
-:mod:`glide.planentry` decides one step's entry. :mod:`glide.planprompt` owns the
-interactive choice.
+:mod:`glide.planentry` decides one step's entry. :mod:`glide.planstore` owns
+the file. :mod:`glide.planprompt` owns the interactive choice.
 """
 
 from __future__ import annotations
@@ -34,16 +28,21 @@ from typing import Any, Protocol, cast
 
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
-from glide.harness.registry import binary_for, is_harness_available
-from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
-from glide.planentry import planned_entry, usable_counts, validate_saved_harnesses
-
-# The plan file, inside the run directory.
-PLAN_FILENAME = "harnesses.json"
-
-# Plan format version. Bumped when the entry shape changes incompatibly, so an
-# old plan is refused rather than half-understood.
-PLAN_VERSION = 1
+from glide.harness.registry import (
+    binary_for,
+    is_harness_available,
+    validate_harness,
+)
+from glide.jsonio import as_record, maybe_record
+from glide.planentry import _warn_once, planned_entry  # noqa: PLC2701 - shared once-only warnings
+from glide.planstore import (  # noqa: F401 - re-exported for callers of glide.plan
+    PLAN_FILENAME,
+    PLAN_VERSION,
+    load_driver_plan,
+    load_plan,
+    plan_path,
+    save_plan,
+)
 
 # The top-level plan keys compared to decide whether a save is needed.
 COMPARED_KEYS = ("steps", "source", "rotation_key", "pipeline", "harness_overlay")
@@ -96,25 +95,13 @@ class StepSource(Protocol):
         ...
 
 
-def plan_path(run_dir: Path | None) -> Path | None:
-    """Where a run's plan lives.
-
-    Args:
-        run_dir: The run directory, or ``None`` when the run has none yet.
-
-    Returns:
-        The plan path, or ``None``. A caller driving a run entirely in memory
-        keeps its plan in memory and writes nothing.
-    """
-    return None if run_dir is None else Path(run_dir) / PLAN_FILENAME
-
-
 def decide_plan(
     run: StepSource,
     *,
     saved: dict[str, Any] | None = None,
     offsets: dict[str, int] | None = None,
     lookup: Callable[[str], str | None],
+    driver: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the run's whole harness map from the stage files.
 
@@ -126,24 +113,34 @@ def decide_plan(
         saved: The plan already on disk, whose steps win wherever they hold.
         offsets: Rotation offsets for the steps that need a decision.
         lookup: The ``which`` implementation to use.
+        driver: The sidecar snapshot of the map the driver last wrote, whose
+            entries hold the last good harness when a saved id turns out not
+            to be a known id.
 
     Returns:
         The plan.
 
     Raises:
-        Fail: The saved plan's ``steps`` block is present but not a mapping.
+        Fail: The saved plan's ``steps`` block is present but not a mapping, or
+            ``harness_overlay`` is present but not ``true`` or ``false``.
     """
     # Fail closed on corrupt saved state: absent steps mean a fresh plan, but a
     # present wrong-shape block must raise rather than silently replan.
     recorded = as_record((saved or {}).get("steps"), "saved plan steps") or {}
-    if saved and "harness_overlay" in saved and saved["harness_overlay"] is not True:
-        raise Fail("plan: saved harness_overlay must be true when present")
-    overlay_plan = (
-        run.overlay is not None or (saved or {}).get("harness_overlay") is True
-    )
-    if overlay_plan:
-        validate_saved_harnesses(recorded, run.steps, plan_path(run.run_dir))
+    flag = (saved or {}).get("harness_overlay")
+    if flag is not None and not isinstance(flag, bool):
+        raise Fail(
+            f"plan: fix {plan_path(run.run_dir) or PLAN_FILENAME}: "
+            "harness_overlay must be true or false"
+        )
+    # An active overlay always makes the map an overlay plan; a saved false
+    # flag only removes the saved marker when no overlay is active.
+    overlay_plan = run.overlay is not None or flag is True
     offsets = offsets or {}
+    saved_path = str(plan_path(run.run_dir)) if saved else None
+    hold_steps: dict[str, Any] = {}
+    if saved is not None and driver is not None:
+        hold_steps = maybe_record(driver.get("steps")) or {}
     plan = {
         "version": PLAN_VERSION,
         "run_id": run.run_id,
@@ -154,10 +151,12 @@ def decide_plan(
         "steps": {
             sid: planned_entry(
                 sid,
-                _options(run, sid, recorded, lookup, overlay_plan),
+                saved_options(run, sid, recorded, lookup, overlay_plan),
                 int(offsets.get(sid, 0)),
                 recorded.get(sid),
                 lookup,
+                label=saved_path,
+                hold=hold_steps.get(sid),
             )
             for sid in run.steps
         },
@@ -167,24 +166,50 @@ def decide_plan(
     return plan
 
 
-def _options(
+def saved_options(
     run: StepSource,
     step_id: str,
     recorded: dict[str, Any],
     lookup: Callable[[str], str | None],
     use_saved: bool,
 ) -> list[dict[str, Any]]:
-    """Keep saved overlay choices while refreshing their live availability."""
+    """Keep saved overlay choices while refreshing their live availability.
+
+    Only the option that matches the saved harness is trusted further by the
+    derivation; an unused option that fails harness validation is warned once
+    and dropped, so one typo'd saved entry cannot stop a run that does not
+    need it. A harness-only edit may remove the option list entirely; the
+    stage's own list then feeds the derivation.
+
+    Args:
+        run: The run to plan for.
+        step_id: The step being planned.
+        recorded: The saved plan's steps block.
+        lookup: The ``which`` implementation to use.
+        use_saved: Whether this step's saved options should feed the derivation.
+
+    Returns:
+        One option mapping per kept harness id.
+
+    Raises:
+        Fail: A saved entry is not an object, or an option is present but
+            lacks harness and display strings, or the saved options list is
+            present but empty.
+    """
     if not use_saved or step_id not in recorded:
         return run.options(step_id, lookup)
+    saved_path = plan_path(run.run_dir)
+    prefix = f"plan: fix {saved_path}: " if saved_path else "plan: "
     entry = maybe_record(recorded[step_id])
     if entry is None:
-        raise Fail(f"plan: saved {step_id} must be an object")
+        raise Fail(f"{prefix}saved {step_id} must be an object")
     options = entry.get("options")
+    if options is None:
+        return run.options(step_id, lookup)
     if not isinstance(options, list) or not options:
-        raise Fail(f"plan: saved {step_id} options must be a nonempty list")
-    saved_path = plan_path(run.run_dir)
+        raise Fail(f"{prefix}saved {step_id} options must be a nonempty list")
     label = f"{saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
+    chosen = entry.get("harness")
     result: list[dict[str, Any]] = []
     for item in cast("list[object]", options):
         option = maybe_record(item)
@@ -193,6 +218,17 @@ def _options(
         ):
             raise Fail(f"plan: {label} option needs harness and display strings")
         harness = str(option["harness"])
+        try:
+            validate_harness(harness, f"plan: {label} option")
+        except Fail as err:
+            # The chosen id is handled by the derivation: it warns once and
+            # holds the last good harness instead of failing the run.
+            if harness != chosen:
+                _warn_once(
+                    f"plan: {label}: saved option {harness!r} failed validation "
+                    f"({err}); dropping it"
+                )
+            continue
         result.append(
             {
                 "harness": harness,
@@ -201,9 +237,31 @@ def _options(
                 "available": is_harness_available(harness, lookup),
             }
         )
-    if not usable_counts(entry, result):
-        raise Fail(f"plan: saved {step_id} counters or harness are unusable")
     return result
+
+
+def saved_harness(run_dir: Path | None, step_id: str) -> str | None:
+    """Return a step's saved harness string, for readers that need only that.
+
+    A post-run tool or estimate reader reads the same saved map the driver
+    used and never re-decides from rotation. A missing map or step yields
+    ``None``; an unusable map raises the same one line a driver read raises.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step id.
+
+    Returns:
+        The saved harness id, or ``None`` when there is none.
+    """
+    saved = load_plan(run_dir)
+    if saved is None:
+        return None
+    steps = maybe_record(saved.get("steps"))
+    entry = maybe_record(steps.get(step_id)) if steps is not None else None
+    if entry is None or not isinstance(entry.get("harness"), str):
+        return None
+    return str(entry["harness"])
 
 
 def plan_harnesses(
@@ -230,67 +288,12 @@ def plan_harnesses(
         The plan, and whether it differs from what was saved.
     """
     saved = None if fresh else load_plan(run.run_dir)
-    plan = decide_plan(run, saved=saved, offsets=offsets, lookup=lookup)
+    driver = None if saved is None else load_driver_plan(run.run_dir)
+    plan = decide_plan(run, saved=saved, offsets=offsets, lookup=lookup, driver=driver)
     changed = saved is None or any(
         saved.get(key) != plan.get(key) for key in COMPARED_KEYS
     )
     return plan, changed
-
-
-def load_plan(run_dir: Path | None) -> dict[str, Any] | None:
-    """Read a run's saved plan, failing closed on anything unusable.
-
-    Args:
-        run_dir: The run directory, or ``None`` for an in-memory run.
-
-    Returns:
-        The saved plan, or ``None`` when there is none.
-
-    Raises:
-        Fail: The file exists but is unreadable, unparseable, or the wrong
-            version. Replanning instead would switch a stage's model after part
-            of that stage already ran.
-    """
-    path = plan_path(run_dir)
-    if path is None:
-        return None
-    data = read_json(path)
-    if data is None:
-        return None
-    record = maybe_record(data)
-    if (
-        record is None
-        or record.get("version") != PLAN_VERSION
-        or not isinstance(record.get("steps"), dict)
-    ):
-        raise Fail(
-            f"plan: {PLAN_FILENAME} has an unusable shape (expected version "
-            f"{PLAN_VERSION} and a steps mapping); delete it to replan this run"
-        )
-    return record
-
-
-def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
-    """Persist a run's plan.
-
-    A write failure fails the run: the plan names the model for every stage, so
-    an unsaved plan must not start the job.
-
-    Args:
-        run_dir: The run directory, or ``None`` for an in-memory run.
-        plan: The plan to write.
-
-    Raises:
-        Fail: The run has no directory, or the file could not be written.
-    """
-    path = plan_path(run_dir)
-    if path is None:
-        raise Fail("plan: the run has no run directory to save the harness map into")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(path, plan)
-    except (Fail, OSError) as err:
-        raise Fail(f"plan: cannot write {PLAN_FILENAME} ({err})") from err
 
 
 def render_plan(plan: dict[str, Any], path: Path | None = None) -> str:
@@ -341,5 +344,7 @@ __all__ = [
     "plan_harnesses",
     "plan_path",
     "render_plan",
+    "saved_harness",
+    "saved_options",
     "save_plan",
 ]

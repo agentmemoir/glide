@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from builders import HARNESS_B
 from glide.errors import Fail
 from glide.harness.overlay import (
     Overlay,
@@ -18,6 +20,14 @@ from glide.harness.overlay import (
     resolve_overlay,
 )
 from glide.pipeline import Pipeline
+from glide.plan import plan_harnesses, save_plan
+from steps import one_step
+from test_authority import build_run
+
+
+def found(name: str) -> str:
+    """Report every stub binary as installed."""
+    return f"/stub/{name}"
 
 
 @pytest.mark.parametrize("suffix", [".yaml", ".yml"])
@@ -113,3 +123,48 @@ def test_broken_sibling_link_is_not_ignored(tmp_path: Path) -> None:
     assert resolve_overlay(tmp_path / "flow.yaml") == path
     with pytest.raises(Fail, match=".flow.json.*missing"):
         load_overlay(path, [])
+
+
+class TestOverlayFlag:
+    """``harness_overlay`` accepts true and false; anything else stops."""
+
+    def _saved(self, build: Any, tmp_path: Path) -> Any:
+        """Return a run with an overlay plan saved, and its saved record."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        run.overlay = Overlay(stages={"s": [HARNESS_B]})
+        plan, _ = plan_harnesses(run, lookup=found)
+        save_plan(run.run_dir, plan)
+        saved = json.loads((run.run_dir / "harnesses.json").read_text())
+        return run, saved
+
+    def test_a_false_flag_without_an_overlay_drops_the_marker(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A false saved flag removes the marker only when no overlay is active."""
+        run, saved = self._saved(build, tmp_path)
+        saved["harness_overlay"] = False
+        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
+        run.overlay = None
+        resumed, _changed = plan_harnesses(run, lookup=found)
+        assert "harness_overlay" not in resumed
+        assert resumed["steps"]["s"]["harness"] == HARNESS_B
+
+    def test_an_active_overlay_overrides_a_false_flag(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """An active overlay always makes the map an overlay plan."""
+        run, saved = self._saved(build, tmp_path)
+        saved["harness_overlay"] = False
+        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
+        resumed, _changed = plan_harnesses(run, lookup=found)
+        assert resumed["harness_overlay"] is True
+
+    def test_a_non_boolean_flag_stops_with_the_fix_line(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A string, number, or null flag is corruption, named with its fix."""
+        run, saved = self._saved(build, tmp_path)
+        saved["harness_overlay"] = "yes"
+        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
+        with pytest.raises(Fail, match="harness_overlay must be true or false"):
+            plan_harnesses(run, lookup=found)

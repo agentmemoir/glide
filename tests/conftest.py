@@ -16,7 +16,8 @@ remembered per test:
 * **Temporary storage the host will execute.** Hook and stub tests run real shell
   scripts out of ``tmp_path``, so pytest's base temp directory is pointed at a
   directory :mod:`exec_tempdir` proved executable, rather than assuming the
-  default temporary directory runs files.
+  default temporary directory runs files. ``GLIDE_PYTEST_TMP_ROOT`` names one
+  instead, and skips the probe.
 
 The text those helpers generate lives in ``tests/builders.py``; this module is only
 the fixtures and the constants.
@@ -24,9 +25,11 @@ the fixtures and the constants.
 
 from __future__ import annotations
 
+import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -47,6 +50,52 @@ from builders import (
     write_stage,
 )
 from exec_tempdir import make_exec_dir
+from glide.pipeline import load
+from glide.run import Run
+
+#: The environment variable that names the temporary root pytest must use. When
+#: it is set, the probe is skipped and this directory is the temp root.
+TMP_ROOT_ENV = "GLIDE_PYTEST_TMP_ROOT"
+
+
+def _invoke(seen: list[str]) -> Any:
+    """Build an invoke stub that records each harness it ran, then signals."""
+    base = stub_invoke({"s": "S_DONE"})
+
+    def invoke(harness: str, *args: Any, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        seen.append(harness)
+        return base(harness, *args, **kwargs)
+
+    return invoke
+
+
+def run_for(path: Path) -> Run:
+    """Return a run over the built pipeline, with its own run directory."""
+    pipe = load(path)
+    root = path.parent
+    run_dir = root / "rd"
+    run_dir.mkdir(exist_ok=True)
+    return Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+
+
+def run_args(**overrides: Any) -> SimpleNamespace:
+    """Return the CLI arguments one execute tick reads."""
+    return SimpleNamespace(
+        fresh=overrides.pop("fresh", False), customize_harness=False, **overrides
+    )
+
+
+def stub_engine(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stub the PATH lookup and the harness invocation, and return the recorder."""
+
+    def stub_lookup(name: str) -> str:
+        """Report every stub binary as installed."""
+        return f"/stub/{name}"
+
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: stub_lookup)
+    seen: list[str] = []
+    monkeypatch.setattr("glide.invoke.invoke", _invoke(seen))
+    return seen
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -60,7 +109,17 @@ def pytest_configure(config: pytest.Config) -> None:
     does and use it. When none can, pytest's own default is left in place and the
     failure is visible, instead of hidden behind a location that happens to work
     on this host.
+
+    ``GLIDE_PYTEST_TMP_ROOT`` overrides the probe. It names the temp root to
+    use, and the probe is then skipped, so a run can be pinned to a directory
+    whose filesystem is known in advance. This is how CI runs the suite with its
+    temp root on a ``noexec`` mount. Unset, the behaviour is the probe alone.
     """
+    named = os.environ.get(TMP_ROOT_ENV)
+    if named:
+        Path(named).mkdir(parents=True, exist_ok=True)
+        config.option.basetemp = named
+        return
     executable = make_exec_dir()
     if executable:
         config.option.basetemp = executable

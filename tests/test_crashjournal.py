@@ -15,9 +15,10 @@ from typing import Any
 
 import pytest
 
-from builders import HARNESS_A, stub_invoke
+from builders import HARNESS_A, ledger_of, resume_of, stub_invoke
 from glide.commit import COMMIT_VERSION, clear_pending, read_pending, write_pending
 from glide.errors import Fail
+from glide.recovery import already_completed
 from glide.router import drive
 from steps import one_step
 from test_authority import build_run
@@ -114,3 +115,84 @@ class TestCrashJournal:
         flat = " ".join(seen["output"].split())
         assert "S_DONE" in flat
         assert seen["task_file"] == "s-task-r1.md"
+
+
+class TestRoundAwareRecovery:
+    """A ledger entry proves its own round, not a later one.
+
+    Source: recovery.py, "A ledger entry from an earlier round proves that
+    round, not this one, so a count mismatch leaves the step to run instead of
+    routing to the old round's target." The entry already records ``visits``
+    (ledger.py), so the round needs no schema change.
+    """
+
+    def test_an_entry_from_a_different_round_does_not_route(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A later round re-runs; the matching round still routes."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        drive(run, run.pipe, stub_invoke())
+        entry = ledger_of(run.run_dir)["steps"]["s"]
+        assert entry["visits"] == 1
+        run.visits["s"] = 2
+        assert already_completed(run, "s", 2) is None
+        assert already_completed(run, "s", 1) is not None
+
+    def test_an_unprovable_entry_still_re_runs(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """An entry whose output no longer matches is never trusted."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        drive(run, run.pipe, stub_invoke())
+        run.outputs["s"] = "rewritten after the fact"
+        assert already_completed(run, "s", 1) is None
+
+    def test_a_crash_during_round_two_resumes_at_round_two(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """The earlier round's entry must not route the run to its old target."""
+        steps = {
+            "approver": {
+                "record_as": "A",
+                "bindings": {"X": "work"},
+                "max_rounds": 4,
+                "on_exhausted": "rejected",
+                "when": {"A_DONE": "reviewer"},
+            },
+            "reviewer": {
+                "record_as": "R",
+                "bindings": {"X": "work"},
+                "max_rounds": 4,
+                "on_exhausted": "rejected",
+                "when": {"R_DONE": "approver"},
+            },
+        }
+        run = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
+        base = stub_invoke({"approver": "A_DONE", "reviewer": "R_DONE"})
+        attempts: dict[str, int] = {"approver": 0, "reviewer": 0}
+
+        def invoke(
+            harness: str,
+            task_path: Path,
+            log_path: Path,
+            *,
+            sid: str | None = None,
+            nonce: str | None = None,
+            **kwargs: Any,
+        ) -> tuple[str, dict[str, Any]]:
+            step = str(sid)
+            attempts[step] = attempts.get(step, 0) + 1
+            if step == "approver" and attempts[step] == 2:
+                # Round two crashed mid-run: the log never signals.
+                log_path.write_text("round two crashed mid-write\n")
+                return log_path.read_text(), {}
+            return base(harness, task_path, log_path, sid=sid, nonce=nonce, **kwargs)
+
+        with pytest.raises(Fail, match="missing expected signal"):
+            drive(run, run.pipe, invoke)
+        snapshot = resume_of(run.run_dir)
+        assert snapshot["current"] == "approver"
+
+        outcome = drive(run, run.pipe, invoke, snapshot)
+        # The resumed run re-enters approver, not the old round's reviewer.
+        assert outcome["events"][0]["step"] == "approver"

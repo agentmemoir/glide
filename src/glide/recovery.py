@@ -22,7 +22,7 @@ the harness twice.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from glide.authority import load_ledger, output_matches
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
@@ -112,7 +112,7 @@ def restore(
     if retry is not None and retry in run.steps:
         current = retry
 
-    completed = already_completed(run, current)
+    completed = already_completed(run, current, run.visits.get(current))
     if completed is not None:
         clear_marker(run)
         verify_ledger(run, run.outputs, current)
@@ -189,17 +189,24 @@ def replay(
     return str(after.get("current", run.pipe.start))
 
 
-def already_completed(run: Any, step_id: str) -> dict[str, Any] | None:
+def already_completed(
+    run: Any, step_id: str, visits: int | None = None
+) -> dict[str, Any] | None:
     """Return a step's entry when its output already proves it completed.
 
     Args:
         run: The run being driven.
         step_id: The step to check.
+        visits: The step's visit count this resume is at. A ledger entry from
+            an earlier round proves that round, not this one, so a count
+            mismatch leaves the step to run instead of routing to the old
+            round's target.
 
     Returns:
-        The ledger entry when it proves completion, else ``None``. An unprovable
-        entry is treated as "not completed", which is the safe direction: the
-        step re-runs rather than advancing on a record that cannot be trusted.
+        The ledger entry when it proves completion of *this* round, else
+        ``None``. An unprovable entry is treated as "not completed", which is
+        the safe direction: the step re-runs rather than advancing on a record
+        that cannot be trusted.
     """
     try:
         attempt = run.prove_authority(step_id)
@@ -207,7 +214,17 @@ def already_completed(run: Any, step_id: str) -> dict[str, Any] | None:
         return None
     if attempt is None or step_id not in run.outputs:
         return None
-    return attempt if output_matches(attempt, run.outputs[step_id]) else None
+    if not output_matches(attempt, run.outputs[step_id]):
+        return None
+    recorded = attempt.get("visits")
+    if (
+        visits is not None
+        and isinstance(recorded, int)
+        and not isinstance(recorded, bool)
+        and recorded != visits
+    ):
+        return None
+    return cast("dict[str, Any]", attempt)
 
 
 def _note(run: Any, *args: Any, **kwargs: Any) -> None:

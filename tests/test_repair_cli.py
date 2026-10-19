@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from glide.outcomerecord import RESULT_FILENAME
+from glide.plan import save_plan
 from glide.recovery import REPAIR_PENDING
 from glide.runner_app import execute
 from steps import one_step
@@ -48,6 +49,7 @@ class TestRepairTickAtTheCli:
         _finished(run, "s", "S_DONE")
         snapshot = _snapshot("s")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        save_plan(run.run_dir, plan)
 
         def unchanged_plan(*_: Any, **__: Any) -> tuple[dict[str, Any], bool]:
             return plan, False
@@ -75,6 +77,7 @@ class TestRepairTickAtTheCli:
         _finished(run, "s", "S_DONE")
         snapshot = _snapshot("s")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        save_plan(run.run_dir, plan)
 
         def unchanged_plan(*_: Any, **__: Any) -> tuple[dict[str, Any], bool]:
             return plan, False

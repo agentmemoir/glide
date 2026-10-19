@@ -86,3 +86,82 @@ jobs:
           name: coverage-html
           path: htmlcov/
           if-no-files-found: error
+
+  noexec:
+    name: noexec temp root
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Mount temporary storage
+        run: |
+          sudo mkdir -p /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /mnt/noexec
+          sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
+          echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --locked
+      # The suite writes executables into its temp root and runs them, so a
+      # noexec temp root refuses them. This job pins what that looks like: the
+      # mount must refuse execution, the suite must fail, and it must fail on
+      # exactly the tests that need an executable temp root. One Python
+      # version, because the property under test is the filesystem, not the
+      # interpreter. The list below is the measured set; a new test that
+      # refuses to run on noexec is a new line here, not a silent change.
+      - name: Prove the mount refuses execution
+        run: |
+          printf '#!/bin/sh\nexit 0\n' > /mnt/noexec/probe.sh
+          chmod +x /mnt/noexec/probe.sh
+          set +e
+          /mnt/noexec/probe.sh
+          status=$?
+          set -e
+          rm -f /mnt/noexec/probe.sh
+          if [ "$status" -ne 126 ]; then
+            echo "the mount did not refuse execution: exit $status, expected 126" >&2
+            exit 1
+          fi
+      - name: Run the suite on the noexec temp root
+        env:
+          GLIDE_PYTEST_TMP_ROOT: /mnt/noexec/pytest
+          EXPECTED_FAILURES: |
+            tests/test_hookrecord.py::TestRecording::test_the_source_is_recorded
+            tests/test_hookrun.py::TestContext::test_context_travels_in_the_environment
+            tests/test_hookrun.py::TestContext::test_the_hook_point_is_always_named
+            tests/test_hookrun.py::TestInterruptHook::test_a_failure_never_raises
+            tests/test_hookrun.py::TestInterruptHook::test_it_runs_and_is_recorded
+            tests/test_hookrun.py::TestInterruptHook::test_it_runs_in_the_working_directory
+            tests/test_hookrun.py::TestRunning::test_a_gating_failure_stops_the_run
+            tests/test_hookrun.py::TestRunning::test_a_recorded_failure_does_not_raise
+            tests/test_hookrun.py::TestRunning::test_a_zero_exit_proceeds
+            tests/test_stdout_contract.py::TestDryRunOutput::test_a_previewed_prompt_is_displayed_not_payloaded
+            tests/test_stdout_contract.py::TestDryRunOutput::test_stdout_is_a_json_payload
+            tests/test_stdout_contract.py::TestDryRunOutput::test_the_payload_names_no_run_and_no_file
+            tests/test_stdout_contract.py::TestDryRunOutput::test_the_payload_shape_does_not_change_with_a_display_flag
+            tests/test_stdout_contract.py::TestDryRunOutput::test_the_report_is_prose_on_stderr
+            tests/test_stdout_contract.py::TestLiveRunStreams::test_a_real_run_writes_one_json_document
+            tests/test_usage_integration.py::TestOpencodeDirectoryFilter::test_other_directory_sessions_are_ignored
+        run: |
+          set +e
+          uv run pytest -q > "$RUNNER_TEMP/noexec-suite.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/noexec-suite.log"
+          if [ "$status" -ne 1 ]; then
+            echo "pytest exited $status, expected 1" >&2
+            exit 1
+          fi
+          if ! ls -A /mnt/noexec/pytest | grep -q .; then
+            echo "the suite did not use the noexec root as its temp root" >&2
+            exit 1
+          fi
+          printf '%s' "$EXPECTED_FAILURES" | LC_ALL=C sort > "$RUNNER_TEMP/expected.txt"
+          sed -n 's/^FAILED \([^ ]*\).*/\1/p' "$RUNNER_TEMP/noexec-suite.log" \
+            | LC_ALL=C sort > "$RUNNER_TEMP/actual.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
