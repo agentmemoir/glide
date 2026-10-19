@@ -73,9 +73,9 @@ A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: 
 
 A step runs until it signals. There is no timeout, because only the operator stops a step. But silence is ambiguous—“still working” and “finished and never wrote the signal” look the same from outside—so:
 
-- After a quiet interval the engine writes the **exact** command to write the signal to the run's `reminders.log`, not a description of it. The line sits in the run directory rather than on the terminal, because a coding agent owns that terminal and a plain line painted over its screen cannot be read or selected. A person who has to reconstruct the quoting will get it wrong, and a wrong signal line is worse than none.
-- That line **leads with a liveness check, not with the command.** A silent screen is not evidence of a finished agent: a TUI can sit through a long thinking block emitting nothing at all, with no progress indicator. Compare the console capture size twice, 30 s apart, and treat a growing capture as an agent still working.
-- On the pty path it also types a short reminder into the harness's own input. The reminder can never complete a step: its text carries no nonce and no token ending in `BLOCKED`, it is only ever sent to a CLI whose permissions are already auto-approved, it is skipped when the console tail looks like a confirmation prompt or still shows turn markers, and a recent operator keystroke holds it off for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the engine presses Enter again—see the caveat below.
+- After a quiet interval the engine writes the **exact** command to write the signal to the run's `reminders.log`, not a description of it. The quiet interval means no progress in the step's run log. The line waits while the current screen shows work that is still happening, so busy work is not called idle. The line sits in the run directory rather than on the terminal, because a coding agent owns that terminal and a plain line painted over its screen cannot be read or selected. A person who has to reconstruct the quoting will get it wrong, and a wrong signal line is worse than none.
+- That line **leads with a liveness check, not with the command.** A silent screen is not evidence of a finished agent: a TUI can sit through a long thinking block emitting nothing at all, with no progress indicator. Compare the console capture size twice, 30 s apart, and treat a growing capture as an agent still working. The engine checks the same thing on its own: it reads the text of the current screen, which is the text after the last clear-screen or cursor-home escape, or the last three lines when the console never repainted. A busy marker counts only while the console is still growing, so a frozen screen that shows one is a stall, and the stall is still reported.
+- On the pty path it also types a short reminder into the harness's own input. The reminder can never complete a step: its text carries no nonce and no token ending in `BLOCKED`, it is only ever sent to a CLI whose permissions are already auto-approved, it is skipped when the console tail looks like a confirmation prompt, or when the current screen shows turn markers on a console that is still growing, and a recent operator keystroke holds it off for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the engine presses Enter again—see the caveat below.
 
 ### The Reminder Is Best-Effort, and the Audit Says Why
 
@@ -86,7 +86,8 @@ A step runs until it signals. There is no timeout, because only the operator sto
 | `no-input` | the harness has not started, so there is no input channel |
 | `disabled` | this CLI can prompt the operator, so it is never typed into |
 | `operator-hold` | someone typed recently; the grace window has not passed |
-| `busy-tail` | the console still shows turn markers, so the agent is mid-thought |
+| `busy-tail` | the current screen shows turn markers on a console that is still growing, so the agent is mid-thought |
+| `busy-screen` | the quiet-interval recovery line waited, because the current screen showed work that is still happening |
 | `prompt-shaped-tail` | the console tail looks like a dialog |
 | `quiet-period-cap` | the allowance for this quiet period is spent |
 | `invocation-cap` | the allowance for this whole invocation is spent |
@@ -119,7 +120,7 @@ The values live in `src/glide/reminder.py` as module constants. No configuration
 
 | setting | default | meaning |
 | --- | --- | --- |
-| `IDLE_REMIND_S` | 300 s | Quiet time before the first reminder. |
+| `IDLE_REMIND_S` | 300 s | Quiet time before the first reminder. It measures no progress in the step's run log, and the reminder waits while the current screen shows a busy marker. |
 | `IDLE_REMIND_BACKOFF` | 2.0 | Each later reminder waits this much longer than the one before it. |
 | `IDLE_REMIND_MAX` | 3 | Reminders allowed per uninterrupted quiet period. |
 | `IDLE_REMIND_TOTAL_MAX` | 12 | Reminders allowed per invocation, however many quiet periods it has. |
@@ -139,6 +140,7 @@ The alternatives, and what each one does not fix, so the next change is chosen a
 | Skip only when the input box holds text | never overwrites a human's draft | needs TUI-specific parsing no generic engine can do |
 | Re-send Enter while the agent logs no progress (chosen) | a TUI that drops the Enter | a CLI that ignores typed input entirely |
 | Refill the allowance on real output (chosen) | a long step no longer spends its budget early | nothing on its own |
+| Read the current screen instead of the console tail (chosen) | a full-screen agent's status line is seen, so a busy turn is not called idle | a screen that repaints by diffing still falls back to the last three lines; a marker word inside the agent's own text can hold the reminder off while the console grows |
 | Type the text but never press Enter | cannot submit a human's fragment | the message is never delivered at all |
 | Deliver out of band, through the CLI's own API | immune to TUI submission state | needs a per-CLI sender; `nudge.deliver` is the seam |
 
