@@ -77,6 +77,7 @@ class State:
         self.last_key: tuple[int, int] = (-1, -1)
         self.last_log_size = -1
         self.last_change = time.time()
+        self.last_console = time.time()
         self.next_nudge = self.last_change + QUIET_S
         self.plan = reminder or reminder_mod.default_plan()
         self.remind_sent = 0
@@ -84,6 +85,7 @@ class State:
         self.resubmit_at: float | None = None
         self.resubmit_left = 0
         self.last_gate = ""
+        self.last_hold = ""
         self.last_operator = 0.0
         self.submit_base = file_size(log_path)
         self.submit_next = time.time() + SUBMIT_FIRST_S if autosubmit else None
@@ -158,6 +160,13 @@ def pump(
             state.remind_sent = 0
             nudge_mod.touch_activity(state.log_path)
         mirror = clean_mirror(state.mirror)
+        # The current screen, not the end of the stream, says whether a turn is
+        # running: a full-screen program writes its status line at the start of
+        # every frame. A marker counts only while the console still grows, so a
+        # frozen screen that shows one is a stall and is still reported.
+        now = time.time()
+        alive = now - state.last_console < QUIET_S
+        busy = nudge_mod.screen_busy(state.mirror, alive=alive)
         # The run log and the console use different scanners, but each is the
         # same predicate the router applies to that channel, so a session the
         # engine would close is a session it can route.
@@ -182,9 +191,13 @@ def pump(
             returncode = proc.poll()
         if returncode is not None:
             return
-        pumpreminder.service(master, state, mirror, log_size, done)
-        now = time.time()
-        if returncode is None and not done and now >= state.next_nudge:
+        pumpreminder.service(master, state, mirror, busy, log_size, done)
+        if (
+            returncode is None
+            and not done
+            and now >= state.next_nudge
+            and not pumpreminder.hold_recovery(state, busy)
+        ):
             nudge_log(state.log_path, wanted, state.nonce, now - state.last_change)
             state.next_nudge = now + QUIET_S
 
@@ -237,6 +250,9 @@ def forward_console(master: int, out_fd: int, state: State) -> None:
         chunk = b""
     if not chunk:
         return
+    # The console grew, so the screen is alive. A busy marker on a screen that
+    # stopped changing is a stall, and a stall must still be reported.
+    state.last_console = time.time()
     with contextlib.suppress(OSError):
         os.write(out_fd, chunk)
     if state.capture is not None:

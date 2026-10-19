@@ -28,6 +28,8 @@ from pathlib import Path
 import pytest
 
 from glide import ptypump
+from glide.harness.launch import TASK_POINTER
+from glide.nudge import current_screen, screen_busy
 from glide.ptypump import State, pump
 
 NONCE = "a1b2c3d4"
@@ -80,6 +82,47 @@ while time.time() < deadline:
 # this is a failure to deliver, not a slow pass.
 DELIVER_WITHIN_S = 10.0
 
+# A full-screen harness. It writes one run-log line, then paints a frame that
+# starts with a clear escape: the status line carries a busy marker, so the
+# screen shows work while the run log says nothing. "loop" repaints the frame
+# forever, so the console keeps growing; "once" paints a single frame, so the
+# screen freezes with the marker still on it.
+FRAME_HARNESS = """
+import os, select, sys, time, tty
+
+log, seen, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+tty.setraw(0)
+with open(log, "a") as handle:
+    handle.write("working\\n")
+buf = b""
+painted = False
+deadline = time.time() + 20.0
+while time.time() < deadline:
+    ready, _, _ = select.select([0], [], [], 0.05)
+    if ready:
+        char = os.read(0, 1)
+        if not char:
+            break
+        if char in (b"\\r", b"\\n"):
+            with open(seen, "w") as handle:
+                handle.write(buf.decode("utf-8", "replace"))
+            buf = b""
+            continue
+        buf += char
+    if mode == "loop" or not painted:
+        sys.stdout.write("\\x1b[2J\\x1b[Hworking (esc to interrupt)\\nbody\\n> ")
+        sys.stdout.flush()
+        painted = True
+"""
+
+# The quiet interval the case runs with. Long enough that a growing console is
+# still alive, short enough that the recovery line lands inside the window.
+SHORT_QUIET_S = 0.4
+
+# The window every case waits out. A line that must not arrive can only be
+# shown missing by waiting for it.
+WINDOW_S = 4.0
+
 
 def test_console_repaints_do_not_hold_the_reminder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -128,3 +171,161 @@ def test_console_repaints_do_not_hold_the_reminder(
         os.close(master)
         os.close(devnull)
         os.close(operator)
+
+
+def _drive_frame_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> tuple[str, str]:
+    """Run the real forwarding loop against a full-screen harness.
+
+    Args:
+        tmp_path: The per-test temporary directory.
+        monkeypatch: The patch fixture, used to shorten the quiet interval.
+        mode: ``"loop"`` to repaint the frame forever, ``"once"`` to paint one
+            frame and then stop, so the screen freezes.
+
+    Returns:
+        What the harness received on its input, and the run's sidecar text.
+    """
+    monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
+    monkeypatch.setattr(ptypump, "QUIET_S", SHORT_QUIET_S)
+    log = tmp_path / "step-task-r1.log"
+    seen = tmp_path / "seen.txt"
+    tui = tmp_path / "step-task-r1.tui.log"
+    script = tmp_path / "harness.py"
+    script.write_text(FRAME_HARNESS)
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
+        [sys.executable, str(script), str(log), str(seen), mode],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    os.close(slave)
+    state = State(log, tui, [SIGNAL], NONCE, False, dict(FAST))
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    operator = os.open(os.devnull, os.O_RDONLY)
+
+    def drive() -> None:
+        with tui.open("wb") as capture:
+            state.capture = capture
+            pump(proc, master, operator, devnull, state)
+
+    thread = threading.Thread(target=drive, daemon=True)
+    thread.start()
+    try:
+        # A line that must not arrive can only be shown missing by waiting for
+        # it, so the wait is a fixed window and not a signal.
+        time.sleep(WINDOW_S)
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(master)
+        os.close(devnull)
+        os.close(operator)
+    sidecar = tmp_path / "reminders.log"
+    return (
+        seen.read_text() if seen.exists() else "",
+        sidecar.read_text() if sidecar.is_file() else "",
+    )
+
+
+def test_a_busy_screen_holds_the_reminder_and_the_recovery_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A working full-screen agent gets neither line, and the wait is recorded.
+
+    The status line is written at the start of every frame, so it never reaches
+    the end of the console stream, while it is current on screen. The engine
+    read the end of the stream, called busy work idle, and both the reminder
+    and the recovery line fired while five subagents were still running.
+
+    Source: ptypump.py, "A live TUI repaints its console forever", and
+    pumpreminder.py, "A console still showing turn markers belongs to an agent
+    that is mid-thought".
+    """
+    typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop")
+    assert "REMINDER" not in typed
+    assert "reminder #" not in sidecar
+    assert "still no completion signal" not in sidecar
+    assert "busy-tail" in sidecar
+    assert "busy-screen" in sidecar
+
+
+def test_a_frozen_busy_screen_still_gets_the_recovery_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A screen that stopped changing is a stall, and a stall must be reported.
+
+    The busy marker is still on the frozen screen, but the console is not
+    growing, so the marker no longer counts as work. The recovery line is the
+    operator's way back, so it must arrive.
+
+    Source: the Argus philosophy, belief 4, "never buy quiet with a wrong
+    action", and ptypump.py, "a finished-but-silent step sat there for hours".
+    """
+    _typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "once")
+    assert "still no completion signal" in sidecar
+
+
+def test_a_marker_from_an_older_frame_does_not_count() -> None:
+    """A marker that scrolled off the screen is history, not the current state.
+
+    Two frames: the first shows a busy marker, the second does not. The current
+    screen is the last frame, so the marker does not count.
+
+    Source: test_reminder_gates.py, "A turn marker scrolled well up is
+    history, not the current state."
+    """
+    busy_frame = "\x1b[2J\x1b[Hworking (esc to interrupt)\nbody\n> "
+    capture = busy_frame + "\x1b[2J\x1b[Hall done\n> "
+    assert not screen_busy(capture, alive=True)
+
+
+def test_the_screen_window_is_the_text_after_the_last_clear() -> None:
+    """The screen is the last repaint, and a console with no repaint is a tail.
+
+    A full-screen program writes its status line at the start of every frame,
+    so the end of the stream is the bottom of the frame, while the status line
+    is current on screen. A console that never repaints is line-oriented, so
+    the last three lines are its screen.
+
+    Source: ptypump.py, "The measure of idleness is the absence of run-log
+    progress, not a still screen", and nudge.py, "A console still showing turn
+    markers belongs to an agent that is mid-thought".
+    """
+    capture = "old\nesc to interrupt\n\x1b[2J\x1b[Hnew\n> "
+    assert current_screen(capture) == "new\n> "
+    assert screen_busy("tool call: bash\nreading x\nall done", alive=True)
+    assert not screen_busy("tool call: bash\n" + "step\n" * 5 + "all done", alive=True)
+
+
+def test_the_task_pointer_on_the_screen_is_not_a_turn_marker() -> None:
+    """The console holds the agent's own text, and that text is not a marker.
+
+    The engine hands the agent a pointer to its task file and the agent's
+    program echoes it. A word that only looked like a turn marker would hold
+    the reminder off for as long as the console kept growing, which is the
+    failure this change exists to stop.
+
+    Source: launch.py, "The harness never receives prompt text — only a short
+    pointer to its task file, which it reads first."
+    """
+    pointer = TASK_POINTER.format(path="/run/step-task-r1.md")
+    frame = "\x1b[2J\x1b[H" + pointer + "\n> "
+    assert not screen_busy(frame, alive=True)
+
+
+def test_the_screen_window_survives_a_hostile_console() -> None:
+    """The console is written by another program, so its bytes are untrusted.
+
+    Bytes that do not decode, and an escape cut in half, must both leave the
+    engine able to read the screen.
+
+    Source: SECURITY.md, "Treat it as data, never as instructions."
+    """
+    assert current_screen(b"\xff\xfe") is None
+    assert current_screen("\x1b[2") is None
+    assert not screen_busy(b"\x00\x1b[2J\x1b[H\xff", alive=True)

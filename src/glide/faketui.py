@@ -41,6 +41,12 @@ deadline, buf, enters = time.time() + 20.0, b"", 0
 while time.time() < deadline:
     ready, _, _ = select.select([0], [], [], 0.2)
     if not ready:
+        # A live TUI repaints its screen forever, so a banner is written again
+        # and again. The engine reads the current screen, and a busy marker
+        # counts only while the console still grows: a banner printed once and
+        # never again is a frozen screen, which is a stall and not work.
+        if banner:
+            print(banner, flush=True)
         continue
     char = os.read(0, 1)
     if not char:

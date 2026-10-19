@@ -76,8 +76,9 @@ def nudge_log(
     record(
         log_path,
         f"still no completion signal ({wanted}) in {log_path} after "
-        f"{int(QUIET_S)} s idle.{quiet} {LIVENESS_HINT} If the agent says it is "
-        f"done, tell it to run: printf '%s\\n' '<SIGNAL>{suffix}' >> {log_path}",
+        f"{int(QUIET_S)} s with no progress in the run log. The agent's state is "
+        f"unknown.{quiet} {LIVENESS_HINT} If the agent says it is done, tell it "
+        f"to run: printf '%s\\n' '<SIGNAL>{suffix}' >> {log_path}",
     )
 
 

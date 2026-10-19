@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 
 from glide.reminder import REMINDER_LOG_NAME
+from glide.signals import clean_mirror
 
 # The marker whose mtime means "the harness produced output". A host watchdog
 # stats this rather than the session log, which the engine itself keeps writing.
@@ -55,6 +56,11 @@ BUSY_TAIL_RE = (
 )
 
 _BUSY_RE = re.compile(BUSY_TAIL_RE, re.IGNORECASE)
+
+# The escapes that begin a new frame on a screen: an erase of the display, and a
+# cursor-home. A cursor moved anywhere else is a partial redraw, not a new
+# screen, so it does not start a frame.
+_FRAME_RESET_RE = re.compile(rb"\x1b\[[0-9]*[23]J|\x1b\[(?:[01];[01])?H")
 
 
 def _replace_atomically(target: Path, text: str) -> None:
@@ -154,6 +160,50 @@ def looks_busy(mirror: str) -> bool:
     return _BUSY_RE.search(" ".join(lines[-3:])) is not None
 
 
+# The current screen is read, not the end of the stream: a full-screen program
+# repaints the whole screen, so its status line is written at the start of each
+# frame and never reaches the end. A busy marker counts only while the console
+# still grows: a frozen screen that shows one is a stall, and must be reported.
+def current_screen(capture: bytes | bytearray | str) -> str | None:
+    """The text of the screen that is on the terminal right now.
+
+    Args:
+        capture: The raw console capture.
+
+    Returns:
+        The text after the last clear-screen or cursor-home escape, or ``None``
+        when the console never repainted.
+    """
+    raw = (
+        capture.encode("utf-8", "replace")
+        if isinstance(capture, str)
+        else bytes(capture)
+    )
+    resets = list(_FRAME_RESET_RE.finditer(raw))
+    if not resets:
+        return None
+    return clean_mirror(raw[resets[-1].end() :])
+
+
+def screen_busy(capture: bytes | bytearray | str, *, alive: bool) -> bool:
+    """Whether the current screen shows a turn in progress.
+
+    Args:
+        capture: The raw console capture.
+        alive: Whether the console is still growing. A busy marker on a screen
+            that stopped changing is a stall, not work, so it does not count.
+
+    Returns:
+        Whether the screen shows work that is still happening.
+    """
+    if not alive:
+        return False
+    frame = current_screen(capture)
+    if frame is None:
+        return looks_busy(clean_mirror(capture))
+    return _BUSY_RE.search(frame) is not None
+
+
 # The agent's full-screen program owns this terminal. A plain write from here
 # lands in the middle of that screen, cannot be selected with the mouse, and
 # stays there until the agent repaints, so the operator reads it as part of the
@@ -222,11 +272,13 @@ def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:
 __all__ = [
     "ACTIVITY_NAME",
     "BUSY_TAIL_RE",
+    "current_screen",
     "decide",
     "deliver",
     "looks_busy",
     "record",
     "report",
+    "screen_busy",
     "submit",
     "touch_activity",
 ]
