@@ -109,6 +109,24 @@ class TestTwoTickRepair:
         assert invoked == ["adversary"]
         assert ledger_of(run.run_dir)["steps"]["developer"]["via"] == "auto-repair"
 
+    def test_a_crash_before_clearing_the_repair_record_still_advances(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A pending record left after the ledger write is cleaned on the next tick."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        first = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+        assert first["state"] == REPAIR_PENDING
+        (run.run_dir / REPAIR_FILENAME).write_text(
+            json.dumps({"status": "pending", "step": "s"})
+        )
+
+        second = drive(run, run.pipe, _forbid_harness, resumed=resume_of(run.run_dir))
+        assert second["state"] == "completed"
+        assert not (run.run_dir / REPAIR_FILENAME).exists()
+
 
 class TestRepairTickAtTheCli:
     """A repair tick is a normal no-launch tick, not a finished run."""
