@@ -21,7 +21,8 @@ import pytest
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
 from glide.cliparse import EXIT_CONFIG, EXIT_OK, EXIT_TERMINAL
 from glide.pipeline import load
-from glide.planstore import DRIVER_FILENAME, preserve_owner_edit, staged_path
+from glide.plankeep import preserve_owner_edit, staged_path
+from glide.planstore import DRIVER_FILENAME
 from glide.run import Run
 from glide.runner_app import execute
 from steps import one_step
@@ -117,6 +118,43 @@ class TestMissingMapOnResume:
             "harness map is missing" in payload
             and "add --replan to re-decide" in payload
         )
+
+    def test_a_plain_resume_after_a_crash_repairs_from_the_staged_copy(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The staged edit is restored instead of steering into --replan."""
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        assert execute(run, _args()) == EXIT_OK
+        plan_file = run.run_dir / "harnesses.json"
+        edited = json.loads(plan_file.read_text())
+        edited["steps"]["s"].pop("display")
+        edited["steps"]["s"]["harness"] = HARNESS_B
+        plan_file.write_text(json.dumps(edited))
+        # The fresh keep staged the owner bytes; the process then crashed
+        # between the archive and the save, leaving a bare run directory.
+        assert preserve_owner_edit(run.run_dir, fresh=True) is not None
+        import shutil
+
+        shutil.rmtree(run.run_dir)
+        run.run_dir.mkdir()
+        (run.run_dir / "resume.json").write_text(self._snapshot())
+
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(resume=True)) == EXIT_OK
+
+        kept = json.loads((run.run_dir / "harnesses.json").read_text())
+        assert kept["steps"]["s"]["harness"] == HARNESS_B
+        assert kept["steps"]["s"]["display"] == "Beta Two"
+        assert seen == [HARNESS_B]
+        assert not staged_path(run.run_dir).exists()
 
     def test_replan_re_decides_a_missing_map(
         self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

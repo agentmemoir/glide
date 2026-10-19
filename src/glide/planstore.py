@@ -36,10 +36,6 @@ DRIVER_FILENAME = "harnesses.driver.json"
 # old plan is refused rather than half-understood.
 PLAN_VERSION = 1
 
-# Where a terminal retry stages owner-edited bytes: beside the run directory,
-# so they survive archive_fresh, which moves the whole run directory.
-STAGED_SUFFIX = ".harnesses.staged.json"
-
 # How often a present-but-unusable plan file is read before stopping.
 _READ_ATTEMPTS = 3
 
@@ -70,18 +66,6 @@ def driver_path(run_dir: Path | None) -> Path | None:
         The snapshot path, or ``None``.
     """
     return None if run_dir is None else Path(run_dir) / DRIVER_FILENAME
-
-
-def staged_path(run_dir: Path) -> Path:
-    """Where a terminal retry stages owner bytes, beside the run directory.
-
-    Args:
-        run_dir: The run directory about to be archived.
-
-    Returns:
-        The staging path.
-    """
-    return Path(f"{Path(run_dir)}{STAGED_SUFFIX}")
 
 
 def checked_plan(data: object, path: Path) -> dict[str, Any]:
@@ -258,80 +242,6 @@ def create_plan(run_dir: Path | None, plan: dict[str, Any]) -> bool:
     return True
 
 
-def preserve_owner_edit(run_dir: Path | None, fresh: bool) -> bytes | None:
-    """Stage an owner-edited map before a ``--fresh`` archive, and return it.
-
-    The map is an owner edit when its bytes differ from the sidecar snapshot of
-    the map the driver last wrote — including when no snapshot exists, because
-    an unproven map is kept rather than re-decided over. The bytes are staged
-    beside the run directory so they survive the archive; a crash between the
-    archive and the restore is repaired from the staged copy. An unedited map
-    keeps today's re-decide behavior.
-
-    Args:
-        run_dir: The run directory, or ``None``.
-        fresh: Whether the operator asked to start over.
-
-    Returns:
-        The owner-edited bytes to restore into the new run directory, or
-        ``None`` when there is nothing to preserve.
-
-    Raises:
-        Fail: The bytes could not be staged.
-    """
-    if not fresh or run_dir is None:
-        return None
-    path = plan_path(run_dir)
-    if path is None:
-        return None
-    stage = staged_path(run_dir)
-    try:
-        current = path.read_bytes()
-    except OSError:
-        current = None
-    if current is None:
-        try:
-            return stage.read_bytes()
-        except OSError:
-            return None
-    driver = driver_path(run_dir)
-    snapshot: bytes | None = None
-    if driver is not None:
-        try:
-            snapshot = driver.read_bytes()
-        except OSError:
-            snapshot = None
-    if current == snapshot:
-        return None
-    try:
-        stage.write_bytes(current)
-    except OSError as err:
-        raise Fail(
-            f"plan: cannot stage {PLAN_FILENAME} beside the run directory ({err})"
-        ) from err
-    return current
-
-
-def restore_staged_plan(run_dir: Path) -> None:
-    """Write the staged owner bytes into the new run directory.
-
-    Args:
-        run_dir: The new run directory.
-
-    Raises:
-        Fail: The staged bytes could not be read or written.
-    """
-    stage = staged_path(run_dir)
-    path = plan_path(run_dir)
-    if path is None:
-        raise Fail("plan: the run has no run directory to restore the harness map into")
-    try:
-        path.write_bytes(stage.read_bytes())
-        stage.unlink()
-    except OSError as err:
-        raise Fail(f"plan: cannot restore {PLAN_FILENAME} ({err})") from err
-
-
 __all__ = [
     "DRIVER_FILENAME",
     "PLAN_FILENAME",
@@ -342,9 +252,6 @@ __all__ = [
     "load_driver_plan",
     "load_plan",
     "plan_path",
-    "preserve_owner_edit",
-    "restore_staged_plan",
     "save_plan",
     "snapshot_plan",
-    "staged_path",
 ]

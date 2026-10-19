@@ -38,6 +38,7 @@ from glide.markdone import mark_done
 from glide.migration import audit, migrate
 from glide.outcomerecord import write_failed_outcome, write_outcome
 from glide.plan import decide_plan, plan_harnesses, render_plan
+from glide.plankeep import preserve_owner_edit, repair_staged_plan, restore_staged_plan
 from glide.planprompt import prompt_plan
 from glide.planstore import (
     PLAN_FILENAME,
@@ -46,8 +47,6 @@ from glide.planstore import (
     load_driver_plan,
     load_plan,
     plan_path,
-    preserve_owner_edit,
-    restore_staged_plan,
     save_plan,
 )
 from glide.preview import preview
@@ -181,6 +180,11 @@ def live(run: Run, args: Any) -> int:
     customize = bool(getattr(args, "customize_harness", False))
     had_saved = _plan_file_exists(run)
     preserved = preserve_owner_edit(run.run_dir, fresh)
+    if preserved is None and resumed is not None and not replan:
+        # A plain resume after a crash between the --fresh archive and the
+        # save finds no map but a staged copy: repair from the copy instead of
+        # steering the operator into --replan, which would discard the edit.
+        preserved = repair_staged_plan(run.run_dir)
     _check_resumed_map(run, resumed, replan)
     if preserved is not None:
         plan = _decide_preserved(run, preserved, resumed)
@@ -197,7 +201,10 @@ def live(run: Run, args: Any) -> int:
 
     archive_fresh(run, fresh)
     run.run_dir.mkdir(parents=True, exist_ok=True)
-    if preserved is not None:
+    if preserved is not None and not _plan_file_exists(run):
+        # The fresh-keep path restores the staged bytes here; the crash-repair
+        # path has already restored them, so the map exists and this is a
+        # no-op.
         restore_staged_plan(run.run_dir)
     # The driver writes the map only where the rules allow: a new map, an
     # explicit --customize-harness, or a --fresh decision. A saved map is never
