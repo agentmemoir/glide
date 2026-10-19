@@ -34,7 +34,7 @@ from glide.attach import (
     terminate,
 )
 from glide.ptysession import set_winsize
-from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
+from glide.quiet import QUIET_S, nudge_log, wanted_signal
 from glide.runlog import log_text
 from glide.signals import clean_mirror, find_console_signal, log_done
 
@@ -185,7 +185,7 @@ def pump(
         pumpreminder.service(master, state, mirror, log_size, done)
         now = time.time()
         if returncode is None and not done and now >= state.next_nudge:
-            nudge_stderr(state.log_path, wanted, state.nonce, now - state.last_change)
+            nudge_log(state.log_path, wanted, state.nonce, now - state.last_change)
             state.next_nudge = now + QUIET_S
 
 

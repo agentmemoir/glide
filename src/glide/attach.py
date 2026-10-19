@@ -39,7 +39,7 @@ from typing import Any
 
 from glide.errors import Fail
 from glide.nudge import touch_activity
-from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
+from glide.quiet import QUIET_S, nudge_log, wanted_signal
 from glide.runlog import log_text, read_log
 from glide.signals import log_done
 
@@ -209,7 +209,7 @@ def poll_loop(
                 terminate(proc)
             now = time.time()
             if proc.poll() is None and now >= next_nudge and not done:
-                nudge_stderr(log_path, wanted, nonce, now - last_change)
+                nudge_log(log_path, wanted, nonce, now - last_change)
                 next_nudge = now + IDLE_NUDGE_S
     except KeyboardInterrupt:
         terminate(proc)

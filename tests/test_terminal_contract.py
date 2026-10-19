@@ -8,9 +8,11 @@ middle of the harness's own output, and asked for nothing. The line was
 diagnostic evidence and it was being printed as news.
 
 This pins the whole stderr contract of one real step, not just the one function
-that changed. The rule is *a line you can act on goes to stderr; a line that only
-records something the engine did not do stays in the sidecar*, and a test of one
-function cannot tell whether some other writer breaks it.
+that changed. The rule is *no engine line reaches the terminal*, because a
+full-screen coding agent owns that terminal and a plain line painted over its
+screen cannot be read or selected. Every engine line goes to the run's log file
+instead, and a test of one function cannot tell whether some other writer breaks
+it.
 
 ## Does not own
 
@@ -50,6 +52,7 @@ def _pump_once(
     operator: bytes = b"",
     *,
     grace: float = 0.0,
+    quiet_s: float | None = None,
 ) -> tuple[str, str]:
     """Run the real forwarding loop and return what it wrote where.
 
@@ -62,15 +65,19 @@ def _pump_once(
         plan: The reminder schedule to run with.
         operator: Bytes to write into the operator side of the pty first.
         grace: Seconds to wait before writing the operator bytes.
+        quiet_s: The quiet interval the loop uses, in seconds. ``None`` keeps the
+            production value, which is far longer than a test may run.
 
     Returns:
         The engine's stderr, and the run's ``reminders.log``.
     """
     root = tmp_path / "run"
     root.mkdir()
+    quiet = "" if quiet_s is None else f"ptypump.QUIET_S = {quiet_s!r}"
     script = f"""
 import os, pty, subprocess, sys, threading, time
 from pathlib import Path
+import glide.ptypump as ptypump
 from glide.ptypump import State, pump
 from glide import reminder as reminder_mod
 
@@ -88,6 +95,7 @@ proc = subprocess.Popen(
 )
 os.close(slave)
 plan = {plan!r}
+{quiet}
 state = State(log, tui, ["STEP_DONE"], "a1b2c3d4", False, plan)
 devnull = os.open(os.devnull, os.O_WRONLY)
 
@@ -119,9 +127,9 @@ os.close(saved)
 os.close(err_fd)
 sidecar = root / "reminders.log"
 out = sys.stdout
-out.write("===STDERR===" + "\\n")
+out.write("===STDERR===")
 out.write((root / "engine-stderr.log").read_text())
-out.write("===SIDECAR===" + "\\n")
+out.write("===SIDECAR===")
 out.write(sidecar.read_text() if sidecar.is_file() else "")
 out.flush()
 """
@@ -174,15 +182,36 @@ class TestTerminalContract:
         assert "reminder suppressed" not in err
         assert "reminder suppressed" in sidecar
 
-    def test_a_delivered_reminder_is_on_the_terminal(self, tmp_path: Path) -> None:
+    def test_a_delivered_reminder_stays_off_the_terminal(self, tmp_path: Path) -> None:
         """A reminder the engine typed changes what the agent does next.
 
-        Paired with the assertion above on one run, this is what stops the first
-        test from being satisfied by muting the engine outright.
+        Its line is evidence, so it goes to the run's log file. Paired with the
+        assertion above on one run, this is what stops the first test from being
+        satisfied by muting the engine outright.
         """
         err, sidecar = _pump_once(tmp_path, _plan(operator_grace_s=0.0))
-        assert "reminder #" in err
+        assert "reminder #" not in err
         assert "reminder #" in sidecar
+
+    def test_no_engine_line_reaches_the_terminal(self, tmp_path: Path) -> None:
+        """Not one engine line reaches the terminal the agent's program owns.
+
+        A full-screen coding agent owns that terminal. A plain line painted over
+        its screen lands at an arbitrary point, cannot be selected with the
+        mouse, and disappears only when the agent repaints, so the operator
+        reads it as part of the agent's own text. Every engine line belongs in
+        the run's log file.
+
+        This runs the real loop over a real pty and captures the engine's stderr
+        to a file, because a capture inside the process under test cannot show
+        that a line would land on the agent's screen. The quiet interval is
+        shortened so the recovery line and the delivery land in the same run,
+        which is what proves the engine was not muted.
+        """
+        err, sidecar = _pump_once(tmp_path, _plan(operator_grace_s=0.0), quiet_s=0.3)
+        assert err == ""
+        assert "reminder #" in sidecar
+        assert "still no completion signal" in sidecar
 
     def test_a_non_actionable_line_is_not_announced(self, tmp_path: Path) -> None:
         """A fixed line on the screen is noise even when it is accurate.

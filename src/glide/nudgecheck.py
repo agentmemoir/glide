@@ -18,10 +18,10 @@ timeout, so a reminder that never arrives fails as a bounded failure rather than
 as a hung command.
 
 Each case also captures the engine's stderr, because what the operator is shown
-is part of the behaviour under test. A gate line is evidence for a later
-question and must not reach the terminal; a delivered reminder must. Both rules
-are applied to every case by :meth:`Case.holds`, so a case cannot pass by muting
-the engine or by leaving the capture empty.
+is part of the behaviour under test. No engine line may reach the terminal the
+agent's own program owns, and a delivered reminder must be in the run's log file.
+Both rules are applied to every case by :meth:`Case.holds`, so a case cannot pass
+by muting the engine or by leaving the capture empty.
 
 ## Does not own
 
@@ -93,8 +93,8 @@ class Case:
         operator: Bytes typed into the operator side of the pty first.
         wait_s: How long to let the loop run before judging.
         delivered: Whether this case expects a reminder to be delivered, which is
-            what makes its delivery line's presence on the terminal required
-            rather than optional.
+            what makes its delivery line's presence in the run's log file
+            required rather than optional.
     """
 
     name: str
@@ -110,9 +110,10 @@ class Case:
         """Judge the case, including the rules that apply to every case.
 
         The shared rules are here rather than in each expectation so that a new
-        case cannot forget them. A suppression must never reach the operator's
-        terminal, and a case that delivered must show it, so the fix cannot be
-        reintroduced by muting the engine or by making the capture vacuous.
+        case cannot forget them. No engine line may reach the terminal the
+        agent's program owns, and a case that delivered must show the delivery
+        in the run's log file, so the fix cannot be reintroduced by muting the
+        engine or by making the capture vacuous.
 
         Args:
             seen: The case's observations.
@@ -120,9 +121,9 @@ class Case:
         Returns:
             Whether the case held.
         """
-        if not nudgeexpect.no_suppression_reached_the_terminal(seen):
+        if not nudgeexpect.no_engine_line_reached_the_terminal(seen):
             return False
-        if self.delivered and not nudgeexpect.a_delivery_reached_the_terminal(seen):
+        if self.delivered and not nudgeexpect.the_delivery_is_in_the_log_file(seen):
             return False
         return self.expect(seen)
 

@@ -14,9 +14,9 @@ Three jobs, all about the reminder rather than about its schedule:
   suppressed is the interesting one, because "no message appeared" is ambiguous
   until you know which gate stopped it. :func:`decide` writes the gate's name to
   the run-level ``reminders.log``, so the next incident is answerable from a file
-  instead of from reading code. A suppression goes to that file only: it is
-  evidence for a later question, and the operator cannot act on it, so printing
-  it would only put an unanswered question's answer on their screen.
+  instead of from reading code. Every line goes to that file only, and never to
+  the terminal: a coding agent's program owns that terminal, and a plain line
+  painted over its screen cannot be read or selected.
 * **Publish liveness separately from engine chatter.** A host watchdog measuring
   "did anything get written" is defeated by the engine's own recovery lines,
   which keep arriving forever while an agent is stuck. :func:`touch_activity`
@@ -26,8 +26,8 @@ Three jobs, all about the reminder rather than about its schedule:
 ## Does not own
 
 The *schedule* — when a reminder is due — which is :mod:`glide.reminder`. The
-recovery line printed for the operator, which is :mod:`glide.quiet`. The timing
-loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
+recovery line written to the run's log file, which is :mod:`glide.quiet`. The
+timing loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -155,24 +154,24 @@ def looks_busy(mirror: str) -> bool:
     return _BUSY_RE.search(" ".join(lines[-3:])) is not None
 
 
-def record(log_path: Path, what: str, *, visible: bool = True) -> None:
+# The agent's full-screen program owns this terminal. A plain write from here
+# lands in the middle of that screen, cannot be selected with the mouse, and
+# stays there until the agent repaints, so the operator reads it as part of the
+# agent's own text. Every engine line belongs in the run's log file, never on
+# this terminal. See glide issue #70.
+def record(log_path: Path, what: str) -> None:
     """Append one audit line for this run.
 
-    Goes to the sidecar and, for a line the operator can act on, to stderr. Never
-    to the run log: the run log is what the router scans for a completion signal.
+    Goes to the sidecar only, never to stderr and never to the run log: the run
+    log is what the router scans for a completion signal, and the terminal
+    belongs to the agent's own program.
 
     Args:
         log_path: The step's run log.
         what: The line to record.
-        visible: Whether to also print it to stderr. False for the lines that
-            describe something the engine did *not* do, which are evidence rather
-            than news — see :func:`decide`.
     """
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     line = f"{stamp} {Path(log_path).name}: {what}"
-    if visible:
-        with contextlib.suppress(Exception):
-            print(f"glide: {line}", file=sys.stderr, flush=True)
     sidecar = Path(log_path).parent / REMINDER_LOG_NAME
     with contextlib.suppress(OSError), sidecar.open("a") as handle:
         handle.write(line + "\n")
@@ -198,15 +197,15 @@ def decide(log_path: Path, gate: str, detail: str = "") -> None:
     line = f"reminder suppressed by {gate}"
     if detail:
         line += f" ({detail})"
-    record(log_path, line, visible=False)
+    record(log_path, line)
 
 
 def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:
     """Audit one delivered reminder.
 
     Best-effort throughout: a failed report must never disturb a running step.
-    The text goes to a run-level sidecar and to stderr, and **never** to the run
-    log, because the run log is what the router scans for a completion signal.
+    The text goes to a run-level sidecar and **never** to the run log, because
+    the run log is what the router scans for a completion signal.
 
     Args:
         log_path: The step's run log, used to find the run directory and name.
