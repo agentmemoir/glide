@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
-from glide.cliparse import EXIT_OK
+from glide.cliparse import EXIT_CONFIG, EXIT_OK
 from glide.pipeline import load
 from glide.planstore import DRIVER_FILENAME, preserve_owner_edit, staged_path
 from glide.run import Run
@@ -79,6 +79,63 @@ class TestNoWriteBack:
         (run.run_dir / "run.json").unlink()
         assert execute(run, _args()) == EXIT_OK
         assert (run.run_dir / "harnesses.json").read_bytes() == saved
+
+
+class TestMissingMapOnResume:
+    """A resume whose map vanished stops; absence without a resume is a new run."""
+
+    def _snapshot(self) -> str:
+        """Return a minimal valid resume snapshot."""
+        return json.dumps(
+            {
+                "current": "s",
+                "outputs": {},
+                "visits": {},
+                "harness_use": {},
+                "prev_step": None,
+                "transcript": [],
+                "events": [],
+            }
+        )
+
+    def test_a_resume_with_a_missing_map_stops_with_the_fix_line(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The map cannot silently be re-decided after part of the run went."""
+        run = _run(build({"s": one_step()}))
+        (run.run_dir / "resume.json").write_text(self._snapshot())
+        assert execute(run, _args(resume=True)) == EXIT_CONFIG
+        payload = capsys.readouterr().out
+        assert (
+            "harness map is missing" in payload
+            and "add --replan to re-decide" in payload
+        )
+
+    def test_replan_re_decides_a_missing_map(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``--replan`` is the documented way past the missing-map stop."""
+        path = build({"s": one_step()})
+        run = _run(path)
+        (run.run_dir / "resume.json").write_text(self._snapshot())
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(resume=True, replan=True)) == EXIT_OK
+        assert (run.run_dir / "harnesses.json").exists()
+        assert seen == [HARNESS_A]
+
+    def test_a_missing_map_without_a_resume_is_a_new_run(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Nothing to resume means the run plans and creates its own map."""
+        seen = _stub_engine(monkeypatch)
+        run = _run(build({"s": one_step()}))
+        assert execute(run, _args()) == EXIT_OK
+        assert (run.run_dir / "harnesses.json").exists()
+        assert seen == [HARNESS_A]
 
 
 class TestFreshKeepsOwnerEdit:

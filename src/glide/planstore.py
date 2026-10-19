@@ -170,6 +170,31 @@ def _read_with_retry(path: Path) -> object | None:
     raise AssertionError("unreachable")
 
 
+def load_driver_plan(run_dir: Path | None) -> dict[str, Any] | None:
+    """Read the sidecar snapshot of the map the driver last wrote, best-effort.
+
+    The snapshot is evidence, not authority: it is consulted to hold the last
+    good harness when a saved id turns out not to be a known id. A missing or
+    broken snapshot only costs that hold, so it never stops a run.
+
+    Args:
+        run_dir: The run directory, or ``None``.
+
+    Returns:
+        The snapshot record, or ``None`` when there is none or it is unusable.
+    """
+    path = driver_path(run_dir)
+    if path is None:
+        return None
+    try:
+        data = read_json(path)
+    except Fail:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), dict):
+        return None
+    return data
+
+
 def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
     """Persist a run's plan, and snapshot the bytes beside it.
 
@@ -323,6 +348,7 @@ __all__ = [
     "checked_plan",
     "create_plan",
     "driver_path",
+    "load_driver_plan",
     "load_plan",
     "plan_path",
     "preserve_owner_edit",

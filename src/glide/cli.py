@@ -146,6 +146,11 @@ def _add_pipeline_flags(parser: argparse.ArgumentParser) -> None:
         "--fresh", action="store_true", help="archive the run directory and start over"
     )
     parser.add_argument(
+        "--replan",
+        action="store_true",
+        help="re-decide the harness map from the rotation order",
+    )
+    parser.add_argument(
         "--customize-harness",
         action="store_true",
         help="choose each stage's harness before the job starts",

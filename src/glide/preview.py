@@ -46,7 +46,9 @@ def preview(run: Run, args: Any) -> int:
     from glide.runner_app import _lookup  # noqa: PLC0415 - app glue, avoids the cycle
 
     plan, _changed = plan_harnesses(
-        run, fresh=getattr(args, "fresh", False), lookup=_lookup()
+        run,
+        fresh=getattr(args, "fresh", False) or getattr(args, "replan", False),
+        lookup=_lookup(),
     )
     if getattr(args, "customize_harness", False):
         prompt_plan(run, plan, run.display_any)

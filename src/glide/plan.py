@@ -34,12 +34,17 @@ from typing import Any, Protocol, cast
 
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
-from glide.harness.registry import binary_for, is_harness_available
+from glide.harness.registry import (
+    binary_for,
+    is_harness_available,
+    validate_harness,
+)
 from glide.jsonio import as_record, maybe_record
-from glide.planentry import planned_entry, validate_saved_harnesses
+from glide.planentry import _warn_once, planned_entry  # noqa: PLC2701 - shared once-only warnings
 from glide.planstore import (  # noqa: F401 - re-exported for callers of glide.plan
     PLAN_FILENAME,
     PLAN_VERSION,
+    load_driver_plan,
     load_plan,
     plan_path,
     save_plan,
@@ -102,6 +107,7 @@ def decide_plan(
     saved: dict[str, Any] | None = None,
     offsets: dict[str, int] | None = None,
     lookup: Callable[[str], str | None],
+    driver: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the run's whole harness map from the stage files.
 
@@ -113,25 +119,34 @@ def decide_plan(
         saved: The plan already on disk, whose steps win wherever they hold.
         offsets: Rotation offsets for the steps that need a decision.
         lookup: The ``which`` implementation to use.
+        driver: The sidecar snapshot of the map the driver last wrote, whose
+            entries hold the last good harness when a saved id turns out not
+            to be a known id.
 
     Returns:
         The plan.
 
     Raises:
-        Fail: The saved plan's ``steps`` block is present but not a mapping.
+        Fail: The saved plan's ``steps`` block is present but not a mapping, or
+            ``harness_overlay`` is present but not ``true`` or ``false``.
     """
     # Fail closed on corrupt saved state: absent steps mean a fresh plan, but a
     # present wrong-shape block must raise rather than silently replan.
     recorded = as_record((saved or {}).get("steps"), "saved plan steps") or {}
-    if saved and "harness_overlay" in saved and saved["harness_overlay"] is not True:
-        raise Fail("plan: saved harness_overlay must be true when present")
-    overlay_plan = (
-        run.overlay is not None or (saved or {}).get("harness_overlay") is True
-    )
-    if overlay_plan:
-        validate_saved_harnesses(recorded, run.steps, plan_path(run.run_dir))
+    flag = (saved or {}).get("harness_overlay")
+    if flag is not None and not isinstance(flag, bool):
+        raise Fail(
+            f"plan: fix {plan_path(run.run_dir) or PLAN_FILENAME}: "
+            "harness_overlay must be true or false"
+        )
+    # An active overlay always makes the map an overlay plan; a saved false
+    # flag only removes the saved marker when no overlay is active.
+    overlay_plan = run.overlay is not None or flag is True
     offsets = offsets or {}
     saved_path = str(plan_path(run.run_dir)) if saved else None
+    hold_steps: dict[str, Any] = {}
+    if saved is not None and driver is not None:
+        hold_steps = maybe_record(driver.get("steps")) or {}
     plan = {
         "version": PLAN_VERSION,
         "run_id": run.run_id,
@@ -147,6 +162,7 @@ def decide_plan(
                 recorded.get(sid),
                 lookup,
                 label=saved_path,
+                hold=hold_steps.get(sid),
             )
             for sid in run.steps
         },
@@ -163,17 +179,42 @@ def _options(
     lookup: Callable[[str], str | None],
     use_saved: bool,
 ) -> list[dict[str, Any]]:
-    """Keep saved overlay choices while refreshing their live availability."""
+    """Keep saved overlay choices while refreshing their live availability.
+
+    Only the option that matches the saved harness is trusted further by the
+    derivation; an unused option that fails harness validation is warned once
+    and dropped, so one typo'd saved entry cannot stop a run that does not
+    need it. A harness-only edit may remove the option list entirely; the
+    stage's own list then feeds the derivation.
+
+    Args:
+        run: The run to plan for.
+        step_id: The step being planned.
+        recorded: The saved plan's steps block.
+        lookup: The ``which`` implementation to use.
+        use_saved: Whether this step's saved options should feed the derivation.
+
+    Returns:
+        One option mapping per kept harness id.
+
+    Raises:
+        Fail: A saved entry is not an object, or an option is present but
+            lacks harness and display strings, or the saved options list is
+            present but empty.
+    """
     if not use_saved or step_id not in recorded:
         return run.options(step_id, lookup)
     entry = maybe_record(recorded[step_id])
     if entry is None:
         raise Fail(f"plan: saved {step_id} must be an object")
     options = entry.get("options")
+    if options is None:
+        return run.options(step_id, lookup)
     if not isinstance(options, list) or not options:
         raise Fail(f"plan: saved {step_id} options must be a nonempty list")
     saved_path = plan_path(run.run_dir)
     label = f"{saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
+    chosen = entry.get("harness")
     result: list[dict[str, Any]] = []
     for item in cast("list[object]", options):
         option = maybe_record(item)
@@ -182,6 +223,17 @@ def _options(
         ):
             raise Fail(f"plan: {label} option needs harness and display strings")
         harness = str(option["harness"])
+        try:
+            validate_harness(harness, f"plan: {label} option")
+        except Fail as err:
+            # The chosen id is handled by the derivation: it warns once and
+            # holds the last good harness instead of failing the run.
+            if harness != chosen:
+                _warn_once(
+                    f"plan: {label}: saved option {harness!r} failed validation "
+                    f"({err}); dropping it"
+                )
+            continue
         result.append(
             {
                 "harness": harness,
@@ -217,7 +269,8 @@ def plan_harnesses(
         The plan, and whether it differs from what was saved.
     """
     saved = None if fresh else load_plan(run.run_dir)
-    plan = decide_plan(run, saved=saved, offsets=offsets, lookup=lookup)
+    driver = None if saved is None else load_driver_plan(run.run_dir)
+    plan = decide_plan(run, saved=saved, offsets=offsets, lookup=lookup, driver=driver)
     changed = saved is None or any(
         saved.get(key) != plan.get(key) for key in COMPARED_KEYS
     )
