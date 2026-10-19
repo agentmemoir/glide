@@ -125,9 +125,9 @@ def restore(
         if isinstance(routed, str) and routed in run.steps:
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
+    verify_ledger(run, run.outputs, current)
     if repair_from_evidence(run, current):
         return result(run, REPAIR_PENDING, transcript, events)
-    verify_ledger(run, run.outputs, current)
     return current
 
 
@@ -227,14 +227,13 @@ def repair_from_evidence(run: Any, step_id: str) -> bool:
             via="auto-repair",
             repaired_at=now,
         )
-    except Fail as err:
+        _rewind_resume(run, step_id)
+        record.update(status="ok", error=None, attempted_at=_utc_now())
+        write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
+        (run.run_dir / REPAIR_FILENAME).unlink(missing_ok=True)
+    except (Fail, OSError) as err:
         record.update(status="failed", error=str(err), attempted_at=_utc_now())
         write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
-        return True
-    _rewind_resume(run, step_id)
-    record.update(status="ok", error=None, attempted_at=_utc_now())
-    write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
-    (run.run_dir / REPAIR_FILENAME).unlink(missing_ok=True)
     return True
 
 
