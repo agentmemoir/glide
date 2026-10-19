@@ -5,15 +5,19 @@
 Split out of :class:`glide.run.Run` because it is a self-contained question with
 its own traps, all of which have bitten before:
 
-* **One harness per step, for the whole run.** The plan is read, never re-decided,
-  at invoke time. A retry or a later round of a loop must not switch models.
+* **One harness per step, for the whole invocation.** The saved map is read,
+  never re-decided, at invoke time. A retry or a later round of a loop must not
+  switch models on its own — but an owner's edit of the map takes effect at the
+  next step boundary: :meth:`refresh_plan` re-reads the entry for the step
+  about to run when the file changed, and the process never writes it back.
 * **A preview never depends on live availability.** A dry run on a machine missing
   a CLI still has to render the real prompt.
 * **The plan's skips are reported, not silently applied.** An operator seeing a
   stage run a model that is not the head of its list needs to know which entries
   were walked over and why.
-* **Rotation advances only on acceptance.** :meth:`harness_for` peeks without
-  consuming, so attributing already-finished work never shifts the counter.
+* **Rotation advances only on acceptance.** Nothing consumes a slot before the
+  invocation is accepted, so attributing already-finished work never shifts the
+  counter, and a retry always re-runs the same model.
 
 The attributes this mixin reads are declared here rather than reached for with
 ``getattr``. That is what lets a type checker verify the lookups, and it keeps the
