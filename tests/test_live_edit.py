@@ -312,6 +312,41 @@ class TestFreshKeepsOwnerEdit:
         assert kept["steps"]["s"]["harness"] == HARNESS_B
         assert seen == [HARNESS_B]
 
+    def test_a_fresh_keep_holds_the_last_good_harness_on_an_unknown_id(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A typo'd owner edit on the keep path warns once and holds it.
+
+        The keep path is where an owner edit meets a terminal retry, so the
+        sidecar hold from C3 applies here exactly as on a plain resume.
+        """
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        assert execute(run, _args()) == EXIT_OK
+        plan_file = run.run_dir / "harnesses.json"
+        edited = json.loads(plan_file.read_text())
+        edited["steps"]["s"]["harness"] = "nosuchcli:ghost/model"
+        plan_file.write_text(json.dumps(edited))
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(fresh=True)) == EXIT_OK
+        kept = json.loads((run.run_dir / "harnesses.json").read_text())
+        assert kept["steps"]["s"]["harness"] == HARNESS_A
+        assert seen == [HARNESS_A]
+        err = capsys.readouterr().err
+        assert err.count("not a known harness id") == 1
+        assert "nosuchcli:ghost/model" in err
+
     def test_an_unedited_map_still_re_decides(
         self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

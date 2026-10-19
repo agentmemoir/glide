@@ -308,8 +308,15 @@ def _decide_preserved(
         saved = checked_plan(json.loads(preserved), path)
     except ValueError as err:
         raise Fail(f"plan: the kept harness map does not parse ({err})") from err
+    # The sidecar snapshot still describes the map the driver last wrote, so it
+    # holds the last good harness here exactly as it does on a plain resume:
+    # a typo'd owner edit warns once and is held, never re-decided.
     return decide_plan(
-        run, saved=saved, offsets=plan_offsets(run, resumed), lookup=_lookup()
+        run,
+        saved=saved,
+        offsets=plan_offsets(run, resumed),
+        lookup=_lookup(),
+        driver=load_driver_plan(run.run_dir),
     )
 
 
