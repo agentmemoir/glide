@@ -38,6 +38,7 @@ Start with the [project README](../README.md) for what glide is, then [install.m
 ## Contributing and Policy
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — the toolchain and the local gate.
+- [philosophy.md](philosophy.md) — the beliefs glide must follow, held in the Argus repository.
 - [SECURITY.md](../SECURITY.md) — how to report a vulnerability.
 - [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — the community standard.
 - [CHANGELOG.md](../CHANGELOG.md) — notable changes.
