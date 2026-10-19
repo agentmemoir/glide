@@ -28,7 +28,7 @@ from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.harness.providers import provider_for
 from glide.harness.registry import binary_for
 from glide.pipeline import Pipeline
-from glide.plan import decide_plan, load_plan, plan_path
+from glide.plan import load_plan, plan_harnesses, plan_path
 from glide.run import Run
 from glide.staticcheck import check_launch_shapes
 
@@ -216,8 +216,9 @@ def _saved_overlay_harnesses(run: Run) -> dict[str, list[str]] | None:
     saved = load_plan(run.run_dir)
     if saved is None or saved.get("harness_overlay") is not True:
         return None
-    # Match resume's validation and option precedence without probing PATH.
-    plan = decide_plan(run, saved=saved, lookup=lambda binary: f"/saved/{binary}")
+    # The same tolerant derivation the live path uses, without probing PATH:
+    # a harness-only edit is reported here, never failed as a config error.
+    plan, _changed = plan_harnesses(run, lookup=lambda binary: f"/saved/{binary}")
     return {
         step_id: [option["harness"] for option in plan["steps"][step_id]["options"]]
         for step_id in run.steps

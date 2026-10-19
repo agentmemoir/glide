@@ -252,6 +252,54 @@ def test_selftest_checks_saved_overlay_options(
     assert report["harness_overlay"] == {"source": "saved plan"}
 
 
+def test_selftest_reports_a_saved_harness_only_edit(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> None:
+    """A harness-only edit in the saved plan is reported, not failed as config."""
+
+    def which(binary: str) -> str | None:
+        return "/stub/opencode" if binary == "opencode" else "/stub/agy"
+
+    def model_check(harness: str) -> dict[str, Any]:
+        model_checks.append(harness)
+        return {"check": harness, "ok": True}
+
+    monkeypatch.setattr("glide.selftest.shutil.which", which)
+    monkeypatch.setattr("glide.selftest._model_check", model_check)
+    model_checks: list[str] = []
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    overlay = pipe.with_name(".pipeline.json")
+    overlay.write_text(json.dumps({"stages": {"s": [HARNESS_B]}}))
+    args = build_parser().parse_args(
+        ["selftest", "--pipeline", str(pipe), "--repo", str(tmp_path)]
+    )
+    initial_run = build_run(args)
+    assert initial_run is not None
+    saved_plan, _ = plan_harnesses(initial_run, lookup=lambda binary: f"/stub/{binary}")
+    save_plan(initial_run.run_dir, saved_plan)
+    # The operator edits only the harness id; no index or display edit.
+    plan_file = initial_run.run_dir / "harnesses.json"
+    edited = json.loads(plan_file.read_text())
+    edited["steps"]["s"]["harness"] = LOCAL
+    plan_file.write_text(json.dumps(edited))
+
+    bound_run = build_run(args)
+    assert bound_run is not None
+    assert run_selftest(bound_run) == 0
+
+    report = json.loads(capsys.readouterr().out)
+    names = [item["check"] for item in report["checks"]]
+    # The saved option list keeps the old alternative and gains the edited id:
+    # both are reported, and neither fails the command.
+    assert f"{LOCAL} binary" in names
+    assert f"{HARNESS_B} binary" in names
+    assert model_checks == [HARNESS_B, LOCAL]
+    assert report["harness_overlay"] == {"source": "saved plan"}
+
+
 def test_doctor_without_overlay_has_original_payload(
     build: Any,
     monkeypatch: pytest.MonkeyPatch,
