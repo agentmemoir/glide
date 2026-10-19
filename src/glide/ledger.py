@@ -11,9 +11,10 @@ deleted, because they are the forensic record of a step that was retried.
 Two design choices are load-bearing.
 
 **Re-proving, not re-reading.** On resume every entry is re-proven against the
-current state: outputs, task snapshots, and artifact hashes must still match, and
-a commit that moved invalidates the proofs. A ledger that is only read is a ledger
-that cannot detect a doctored run directory.
+current state: outputs, task snapshots, and artifact hashes must still match. The
+recorded commit is advisory evidence only: a commit that moved never stops a
+resume. A ledger that is only read is a ledger that cannot detect a doctored run
+directory.
 
 **Deliberate exemptions.** Two cases are exempt, and each for a stated reason. A
 file a later step *intentionally* rewrites — a snapshot's ``from``, which the
@@ -201,8 +202,9 @@ def verify_ledger(
     """Re-prove every ledger entry against the current state.
 
     Raises:
-        Fail: An entry names an unknown step, has lost its output, has a changed
-            output or artifact, or the commit moved since it completed.
+        Fail: An entry names an unknown step, has lost its output, or has a
+            changed output or artifact. The recorded commit is advisory: a moved
+            commit is reported by the audit, never raised here.
     """
     run_dir = Path(run.run_dir)
     path = run_dir / LEDGER_FILENAME
@@ -221,7 +223,6 @@ def verify_ledger(
         origin = source.get("from")
         if origin is not None:
             mutable.add(str(origin))
-    head_now = git_head(run.repo)
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
@@ -239,13 +240,6 @@ def verify_ledger(
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
         _verify_artifacts(run_dir, sid, entry, mutable)
-        if entry.get("git_head") and head_now and entry["git_head"] != head_now:
-            raise Fail(
-                f"ledger: git HEAD moved since step {sid} completed "
-                f"({entry['git_head'][:8]} -> {head_now[:8]}). "
-                f"If the move is your own commit, re-point the ledger and "
-                f"resume: --repin-head --repin-reason <why HEAD moved>"
-            )
 
 
 def _verify_artifacts(

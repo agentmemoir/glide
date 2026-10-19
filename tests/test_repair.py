@@ -1,0 +1,227 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for the two-tick repair of a missing completion record.
+
+Source: ``glide/recovery.py`` and ``glide/ledger.py``.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from builders import ledger_of, resume_of, stub_invoke
+from glide import recovery
+from glide.errors import Fail
+from glide.recovery import REPAIR_FILENAME, REPAIR_PENDING
+from glide.router import drive
+from glide.runner_app import execute
+from steps import edge_step, one_step
+from test_authority import build_run
+
+
+def _snapshot(current: str, **extra: Any) -> dict[str, Any]:
+    """Build a minimal typed resume snapshot with no saved output."""
+    snap: dict[str, Any] = {
+        "current": current,
+        "outputs": {},
+        "visits": {current: 1},
+        "harness_use": {current: 0},
+        "prev_step": None,
+        "transcript": [],
+        "events": [],
+    }
+    snap.update(extra)
+    return snap
+
+
+def _finished(run: Any, step_id: str, signal: str) -> None:
+    """Write the task snapshot and run log a finished, unsignalled attempt leaves."""
+    (run.run_dir / f"{step_id}-task-r1.md").write_text("Do the work.\n")
+    (run.run_dir / f"{step_id}-task-r1.log").write_text(f"work\n{signal}\n")
+
+
+def _forbid_harness(*_: Any, **__: Any) -> tuple[str, dict[str, Any]]:
+    """Fail the test if any harness is launched."""
+    raise AssertionError("the repair tick must not launch a harness")
+
+
+class TestTwoTickRepair:
+    """A step with evidence is repaired on one tick and proven on the next."""
+
+    def test_repair_tick_writes_output_and_ledger_without_a_harness(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """The first tick writes the output and ledger, then pauses."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        outcome = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+
+        assert outcome["state"] == REPAIR_PENDING
+        resumed = resume_of(run.run_dir)
+        assert resumed["current"] == "s"
+        assert resumed["outputs"]["s"] == "work\nS_DONE\n"
+        entry = ledger_of(run.run_dir)["steps"]["s"]
+        assert entry["via"] == "auto-repair"
+        assert entry["repaired_at"]
+        assert not (run.run_dir / REPAIR_FILENAME).exists()
+
+    def test_next_tick_proves_the_repair_and_advances(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """The next tick re-proves the entry and starts the routed step."""
+        steps = {
+            "developer": edge_step(DEVELOPER_DONE="adversary"),
+            "adversary": one_step(),
+        }
+        run = build_run(build, steps, tmp_path)
+        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        snapshot = _snapshot("developer")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        first = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+        assert first["state"] == REPAIR_PENDING
+
+        invoked: list[str] = []
+
+        def invoke(
+            harness: str,
+            task_path: Path,
+            log_path: Path,
+            *,
+            sid: str | None = None,
+            nonce: str | None = None,
+            **_: Any,
+        ) -> tuple[str, dict[str, Any]]:
+            invoked.append(str(sid))
+            log_path.write_text(f"done\nADVERSARY_DONE {nonce}\n")
+            return log_path.read_text(), {}
+
+        second = drive(run, run.pipe, invoke, resumed=resume_of(run.run_dir))
+        assert second["state"] == "completed"
+        assert invoked == ["adversary"]
+        assert ledger_of(run.run_dir)["steps"]["developer"]["via"] == "auto-repair"
+
+
+class TestRepairTickAtTheCli:
+    """A repair tick is a normal no-launch tick, not a finished run."""
+
+    def test_repair_pending_keeps_the_resume_state(
+        self, build: Any, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """No terminal marker and no cleared resume state on the repair tick."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        monkeypatch.setattr("glide.runner_app._lookup", lambda: _lookup)
+        monkeypatch.setattr(
+            "glide.runner_app.plan_harnesses", lambda *args, **kwargs: (run.plan, False)
+        )
+        monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
+        args = SimpleNamespace(fresh=False, customize_harness=False, resume=True)
+
+        assert execute(run, args) == 0
+        assert not (run.run_dir / "run.json").exists()
+        assert (run.run_dir / "resume.json").is_file()
+
+
+def _lookup(name: str) -> str:
+    """Resolve every harness to a stub path."""
+    return f"/stub/{name}"
+
+
+class TestFailedRepair:
+    """A failed repair leaves a record, retries, and never halts."""
+
+    def test_failure_leaves_repair_json_and_retries(
+        self, build: Any, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """The tick reports repair_pending while the record explains the failure."""
+        steps = {
+            "developer": edge_step(DEVELOPER_DONE="adversary"),
+            "adversary": one_step(),
+        }
+        run = build_run(build, steps, tmp_path)
+        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        snapshot = _snapshot("developer")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        real_mark_done = recovery.mark_done
+        attempts = 0
+
+        def flaky(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise Fail("transient repair failure")
+            return real_mark_done(*args, **kwargs)
+
+        monkeypatch.setattr(recovery, "mark_done", flaky)
+
+        first = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+        assert first["state"] == REPAIR_PENDING
+        record = json.loads((run.run_dir / REPAIR_FILENAME).read_text())
+        assert record["status"] == "failed"
+        assert "transient repair failure" in record["error"]
+        assert resume_of(run.run_dir)["current"] == "developer"
+        assert not (run.run_dir / "ledger.json").exists()
+
+        second = drive(run, run.pipe, _forbid_harness, resumed=resume_of(run.run_dir))
+        assert second["state"] == REPAIR_PENDING
+        assert attempts == 2
+        assert not (run.run_dir / REPAIR_FILENAME).exists()
+        assert ledger_of(run.run_dir)["steps"]["developer"]["via"] == "auto-repair"
+
+
+class TestNoEvidence:
+    """Without evidence the existing re-run behaviour stays."""
+
+    def test_no_log_still_reruns_the_step(self, build: Any, tmp_path: Path) -> None:
+        """An empty run directory is not proof that the step finished."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        invoked = stub_invoke()
+        seen: list[str] = []
+
+        def invoke(*args: Any, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+            seen.append(str(kwargs.get("sid")))
+            return invoked(*args, **kwargs)
+
+        outcome = drive(run, run.pipe, invoke, resumed=snapshot)
+        assert outcome["state"] == "completed"
+        assert seen == ["s"]
+        assert not (run.run_dir / REPAIR_FILENAME).exists()
+
+
+def test_a_blocked_signal_is_not_repair_evidence(build: Any, tmp_path: Path) -> None:
+    """A blocked step did not finish, so the repair must not advance it."""
+    run = build_run(build, {"s": one_step()}, tmp_path)
+    _finished(run, "s", "S_BLOCKED because")
+    snapshot = _snapshot("s")
+    (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+    seen: list[str] = []
+
+    def invoke(
+        harness: str,
+        task_path: Path,
+        log_path: Path,
+        *,
+        sid: str | None = None,
+        **_: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        seen.append(str(sid))
+        return "nothing", {}
+
+    with pytest.raises(Fail, match="missing expected signal"):
+        drive(run, run.pipe, invoke, resumed=snapshot)
+    assert seen == ["s"]

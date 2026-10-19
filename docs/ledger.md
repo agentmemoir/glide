@@ -16,9 +16,10 @@ Each entry names the attempt that finished, proves it, and pins what it produced
 | `artifacts` | `{path: {bytes, sha256}}` for the required file and the snapshot backup |
 | `task_file` / `task_sha256` | the exact prompt the agent saw, and its hash |
 | `stage_sha256` | the stage file that rendered the task |
-| `git_head` | the commit checked out when the step completed |
+| `git_head` | the commit checked out when the step completed (advisory) |
 | `superseded_task_files` | earlier attempts, kept for forensics |
 | `via` / `routed_to` | how the step was reached, and where it routed |
+| `repaired_at` | when an automatic repair wrote the entry, when one did |
 
 Older attempts are **superseded**, never deleted: they are the forensic record of a step that was retried.
 
@@ -32,12 +33,21 @@ Every read is **fail-closed**: a missing, malformed, tampered, or out-of-tree en
 
 ## Re-Proving on Resume
 
-On resume every entry is re-proven against the current state. Outputs, task snapshots, and artifact hashes must still match, and a commit that moved invalidates the proofs. A ledger that is only read cannot detect a doctored run directory.
+On resume every entry is re-proven against the current state. Outputs, task snapshots, and artifact hashes must still match. The recorded commit is advisory evidence: a commit that moved never stops a resume. A ledger that is only read cannot detect a doctored run directory.
 
 Two exemptions are deliberate, each for a stated reason:
 
 - A file a later step *intentionally* rewrites—a snapshot's `from`, which the reviser edits in place—is exempt from the artifact pin, because its history is versioned by the snapshot's `to` backup instead.
 - The step being resumed is exempt from the output pin, because its saved output is the interrupted attempt and it is about to re-run.
+
+## Automatic Repair
+
+A resume can find no completion record for the current step while the step's own evidence says it finished: a signal line in its run log, the task snapshot, and the required artifact. The repair takes two ticks.
+
+1. The first tick writes `repair.json` with `status: pending`, then writes the step's log text as its output and records the completion through the same crash journal as any other signal. The ledger entry carries `via: auto-repair` and `repaired_at`. The tick launches nothing and returns `state: repair_pending`; the resume state still names the repaired step.
+2. The next tick re-proves the entry, routes from it, and starts the next step.
+
+A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick retries. A crash between the writes leaves `status: pending`, which also retries. Without evidence, the step re-runs as before.
 
 ## The Crash Journal
 
@@ -69,7 +79,7 @@ glide run --pipeline pipeline.yaml --input ... --repin-head --repin-reason "merg
 
 **`--migrate-ledger`** backfills entries that predate attempt authority, and writes `migration-report.json` beside the ledger when it changes something. It fills in only what history determines—the recorded visit count names a task file that exists, or exactly one candidate exists. Anything else fails closed with the exact recovery command, because guessing which attempt completed is the one error the ledger exists to prevent: a wrong guess is worse than no answer, because it looks authoritative.
 
-**`--repin-head`** re-points every entry's `git_head` at the current commit, and records the move in a `head_repin` key together with the required reason. A commit that moved otherwise makes a resumable run unresumable—a legitimate operator action like merging a baseline would otherwise strand it. Re-pinning asserts exactly one thing—the recorded commit moved—and never touches an output or artifact hash.
+**`--repin-head`** re-points every entry's `git_head` at the current commit, and records the move in a `head_repin` key together with the required reason. A moved commit never stops a resume; re-pinning keeps the audit trail accurate. It asserts exactly one thing—the recorded commit moved—and never touches an output or artifact hash.
 
 ## See Also
 

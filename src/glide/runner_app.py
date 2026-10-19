@@ -38,6 +38,7 @@ from glide.markdone import mark_done
 from glide.migration import audit, migrate
 from glide.plan import plan_harnesses, render_plan, save_plan
 from glide.planprompt import prompt_plan
+from glide.recovery import REPAIR_PENDING
 from glide.render import render_task
 from glide.router import drive
 from glide.run import Run
@@ -249,6 +250,11 @@ def live(run: Run, args: Any) -> int:
 
     outcome = drive(run, run.pipe, invoke, resumed)
     state = str(outcome["state"])
+    if state == REPAIR_PENDING:
+        # A repair tick writes only durable state: no step finished now, so no
+        # terminal marker and no cleared resume state. The next tick advances.
+        emit(outcome)
+        return EXIT_OK
     run.hook("post_run" if state != BLOCKED else "on_blocked", state=state)
     write_result(run, outcome)
     if state != BLOCKED:

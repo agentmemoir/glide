@@ -88,9 +88,11 @@ def mark_done(
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)
 
-    append_signal(log_path, line)
+    when = list(step["when"]) if "when" in step else None
+    if find_signal(log_text(log_path.read_bytes()), when) is None:
+        append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
-    if find_signal(text, list(step["when"]) if "when" in step else None) is None:
+    if find_signal(text, when) is None:
         raise Fail(
             f"--mark-done: appended signal is not parseable from {log_path}; "
             "refusing to advance"
