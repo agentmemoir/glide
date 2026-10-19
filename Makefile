@@ -21,8 +21,8 @@ LINE_LIMIT  := 350
 
 help: ## Show this help
 	@printf 'glide developer commands\n\n'
-	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@awk '/^[a-zA-Z_-]+:.*## / { n = index($$0, ":"); d = index($$0, "## "); \
+		printf "  \033[36m%-18s\033[0m %s\n", substr($$0, 1, n - 1), substr($$0, d + 3) }' $(MAKEFILE_LIST)
 	@printf '\nLine limit: %s lines per Python file. Full gate: make check\n' '$(LINE_LIMIT)'
 
 # ---------------------------------------------------------------- setup ----
@@ -82,12 +82,17 @@ coverage-html: ## Run the suite and write an HTML report to htmlcov/
 
 # ---------------------------------------------------------------- gates ----
 
+# Count each file on its own. A multi-file run of `wc` adds a summary row, and
+# its label differs between implementations, so the row cannot be recognised
+# safely. One file at a time gives a plain number on every host.
 lines: ## Enforce the per-file line limit (AGENTS.md)
 	@printf 'checking every Python file against the %s-line limit\n' '$(LINE_LIMIT)'
 	@files=$$(find $(PY_SRC) $(TESTS) -name '*.py' -type f 2>/dev/null); \
 	if [ -z "$$files" ]; then printf 'no Python files found\n'; exit 1; fi; \
-	printf '%s\n' "$$files" | xargs wc -l | awk -v lim=$(LINE_LIMIT) \
-		'$$NF == "total" { next } $$1 > lim { over = over $$0 "\n"; n++ } \
+	printf '%s\n' "$$files" | while IFS= read -r f; do \
+		printf '%s %s\n' "$$(wc -l < "$$f")" "$$f"; \
+	done | awk -v lim=$(LINE_LIMIT) \
+		'$$1 > lim { over = over $$0 "\n"; n++ } \
 		 END { if (n) { printf "OVER LIMIT:\n%s", over; \
 		 printf "%d file(s) exceed the %s-line limit. Split before adding.\n", n, lim; \
 		 exit 1 } \
