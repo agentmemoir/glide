@@ -19,6 +19,11 @@ Four invariants, checked per trial:
 A failure is a step failure, not a router bug: the stub deliberately emits
 garbage, forgets the nonce, and prefixes timestamps, and every one of those must
 stop the step rather than route it.
+
+A trial drives the router with a stub, so no harness CLI is ever launched. The
+run still answers the engine's availability check with its own lookup, which
+reports the fixture's own harnesses as installed, so a host with no harness CLI
+still reaches the router. The gate fails when no trial reached the router.
 """
 
 from __future__ import annotations
@@ -29,8 +34,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from glide.errors import Fail
-from glide.fuzzgen import _ENDS, build_trial, make_stub
+from glide.errors import Fail, HarnessUnavailable
+from glide.fuzzgen import _ENDS, build_trial, fixture_lookup, make_stub
 from glide.pipeline import validate
 from glide.router import drive
 from glide.run import Run
@@ -70,7 +75,10 @@ def run_fuzz(trials: int) -> int:
         trials: How many trials to run.
 
     Returns:
-        ``0`` when every trial held, ``1`` otherwise.
+        ``0`` when at least one trial reached the router, ``1`` otherwise. A
+        trial that ended in a step failure still reached the router, so it
+        counts. A run that reached the router in no trial checked nothing, so
+        it fails instead of reporting success.
     """
     completed = 0
     step_failures = 0
@@ -96,7 +104,13 @@ def run_fuzz(trials: int) -> int:
                 )
             rng = random.Random(trial + 10_000)
             try:
-                outcome = drive(run, obj, make_stub(rng, pipe["steps"]))
+                outcome = drive(
+                    run, obj, make_stub(rng, pipe["steps"]), lookup=fixture_lookup
+                )
+            except HarnessUnavailable:
+                # Planning failed: the trial never reached the router, so this
+                # is not a step failure and the gate must not count it as one.
+                raise
             except Fail as err:
                 # A generated pipeline can demand something the stub never
                 # produces: a signal the step never declared, or a required
@@ -109,22 +123,38 @@ def run_fuzz(trials: int) -> int:
             assert outcome["state"] in [*_ENDS, "blocked"], (trial, outcome["state"])
             check_trial(trial, outcome, pipe["steps"])
             completed += 1
+    # A trial that ended in a step failure still reached the router: the router
+    # drove the step and refused to route it. So the trials that reached the
+    # router are the completed ones plus the step failures, and a run that
+    # reached the router in no trial checked nothing.
+    reached = completed + step_failures
+    ok = reached > 0
     print(
         json.dumps(
             {
                 "fuzz_trials": trials,
                 "completed": completed,
                 "step_failures": step_failures,
-                "ok": True,
+                "ok": ok,
             },
             indent=2,
         )
     )
-    return 0
+    return 0 if ok else 1
+
+
+# The failures the stub is responsible for: a signal the step never declared,
+# or a required artifact no stub writes. The planner's wording is not here.
+_STEP_FAILURE_MARKERS = ("missing expected signal", "signal received but")
 
 
 def _is_step_failure(message: str) -> bool:
     """Whether a router halt is a legitimate step failure rather than a bug.
+
+    A step failure happens inside a trial. The planner's halt happens before the
+    router runs, and its "missing from PATH" wording must never read as a step
+    failure: a host with no harness CLI would then pass the gate without
+    exercising the router once.
 
     Args:
         message: The failure message.
@@ -132,10 +162,7 @@ def _is_step_failure(message: str) -> bool:
     Returns:
         Whether the router refused for a reason the stub is responsible for.
     """
-    return any(
-        marker in message
-        for marker in ("missing expected signal", "signal received but", "missing")
-    )
+    return any(marker in message for marker in _STEP_FAILURE_MARKERS)
 
 
 def _pipe(pipe: dict[str, Any], root: Path) -> Any:
@@ -169,4 +196,4 @@ def _pipe(pipe: dict[str, Any], root: Path) -> Any:
     )
 
 
-__all__ = ["build_trial", "check_trial", "make_stub", "run_fuzz"]
+__all__ = ["build_trial", "check_trial", "fixture_lookup", "make_stub", "run_fuzz"]

@@ -23,13 +23,39 @@ import random
 from pathlib import Path
 from typing import Any
 
-# The two harness ids the fixtures declare. Availability is never consulted,
-# because every trial drives the router with a stub, not a real CLI.
+from glide.harness.registry import binary_for
+
+# The two harness ids the fixtures declare. Every trial drives the router with a
+# stub, so no real CLI is ever launched; the lookup below only decides whether
+# a trial may start.
 _HARNESS = "opencode:go/fuzz-model@high"
 _SECOND = "opencode:together/fuzz-model@high"
+HARNESSES = (_HARNESS, _SECOND)
+
+# The executables the fixture's own harnesses need. The fuzz run never launches
+# them, so the paths are fiction: they only answer the availability check.
+_FIXTURE_BINARIES = frozenset(binary_for(harness) for harness in HARNESSES)
 
 # Names used in generated pipelines. Kept boring so a failure message is readable.
 _ENDS = ["completed", "rejected"]
+
+
+def fixture_lookup(name: str) -> str | None:
+    """Report the fixture's own harness CLIs as installed.
+
+    A trial drives the router with a stub, so no real CLI is launched and
+    availability never changes what a trial runs. It only decides whether the
+    trial may start, and the fixture's own harnesses must start on every host.
+
+    Args:
+        name: The executable name the engine asks about.
+
+    Returns:
+        A path for the fixture's own CLI, or ``None`` for every other CLI.
+    """
+    if name in _FIXTURE_BINARIES:
+        return f"/fuzz-fixture/{name}"
+    return None
 
 
 def build_trial(trial: int, root: Path) -> tuple[dict[str, Any], Path]:
@@ -194,4 +220,4 @@ def make_stub(rng: random.Random, steps: dict[str, Any]) -> Any:
     return stub
 
 
-__all__ = ["build_trial", "make_stub"]
+__all__ = ["HARNESSES", "build_trial", "fixture_lookup", "make_stub"]
