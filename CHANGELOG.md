@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- Every run writes a stable `<run_dir>/result.json` outcome record for a watcher: `state` (`done`, `failed`, `blocked`, `repair_pending`), `step`, `next`, `reason`, and `via`/`repaired_at`. A resume with no completion record repairs the step from its run log, nonce-matched to its task snapshot, and its required artifact instead of re-running it. The first tick writes the saved output and ledger entry and records `repair_pending`; the next tick re-proves the entry and advances. A failed repair retries without stopping the run, and a moved git commit no longer halts a resume. ([#64](https://github.com/agentmemoir/glide/pull/64))
 - `--harness-overlay` can set each machine’s harness list per stage in a sibling overlay file, while preserving the committed list for stages the overlay leaves unchanged. — https://github.com/agentmemoir/glide/pull/58
 
 - `glide run` renders a stage prompt, launches a coding-agent CLI attached, reads its final-line signal, and routes to the next stage.

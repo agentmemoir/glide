@@ -17,12 +17,40 @@ The payload answers one question: **what happened.** Its `state` says which shap
 | a terminal state name | the run reached an end | `run_id`, `transcript`, `events`, `hooks` |
 | `advanced` | `--mark-done` moved the run on | `run_id`, `advanced_to`, `transcript`, `events`, `hooks` |
 | `blocked` | a `*_BLOCKED` signal, or `--mark-done` at a blocked target | `run_id`, `transcript`, `events`, `hooks` |
+| `repair_pending` | a resume repaired a missing completion record and launched nothing | `run_id`, `transcript`, `events`, `hooks` |
 | `dry_run` | `--dry-run` validated and rendered | `steps` |
 | `config_error` | the run could not start | `error`, and `hook_point`/`hook_exit` on a hook failure |
 | `aborted` | the harness plan was declined | `reason` |
 | `interrupted` | the operator pressed Ctrl-C | `resume` |
 
 A terminal state name is whatever the pipeline's `ends` list declares. Two names carry engine meaning on top of that. `completed` is the one the engine reads as success, and it is what makes the exit code `0`. `blocked` is the resumable non-success, so its resume state is kept. Any other end name, such as `rejected`, is terminal without being a success, which is exit code `1`. A run that ended at `on_exhausted` carries that state's name too.
+
+`repair_pending` is a no-launch tick: no step finished now, so the resume state is kept and the exit code is `0`. The next tick re-proves the repair and advances.
+
+## The stable run outcome: `result.json`
+
+Watching a run by its stdout payload or its `run.json` marker ties a caller to the engine's own resume rules. Beside them, every run outcome writes `<run_dir>/result.json`, atomically, with one small, stable shape:
+
+```json
+{
+  "state": "repair_pending",
+  "step": "developer",
+  "next": "developer",
+  "reason": "repaired from evidence; advances on the next tick",
+  "via": "auto-repair",
+  "repaired_at": "2026-10-19T11:30:00Z"
+}
+```
+
+| field | meaning |
+|---|---|
+| `state` | `done`, `failed`, `blocked`, or `repair_pending` |
+| `step` | the step the outcome concerns, when one is known |
+| `next` | the end state for a terminal outcome, the step to resume for a resumable one |
+| `reason` | the completing signal, the blocked line, or the repair error |
+| `via` / `repaired_at` | the completion provenance, when a ledger entry has it |
+
+`done` is the engine's `completed` success. Any other terminal end, such as `rejected`, is `failed`. `blocked` and `repair_pending` are the resumable outcomes. An engine failure with no router result writes a `failed` record with the error text. This file is the contract a watcher reads; `run.json` and the stdout payload keep their own shapes.
 
 ## The run result
 
@@ -65,7 +93,7 @@ One entry per completion, holding the operator-facing audit record.
 | `duration_s` | How long the invocation took. |
 | `visits` | The attempt number. |
 | `signal` | The signal line that was accepted. |
-| `via` | Optional. How the step routed: `edge`, `end`, `skip`, `exhausted`, `blocked`, or `mark-done`. |
+| `via` | Optional. How the step routed: `edge`, `end`, `skip`, `exhausted`, `blocked`, `mark-done`, or `auto-repair`. |
 | `routed_to` | Optional. The step id or terminal state the run went to. |
 | `skipped` | Optional. The harnesses passed over for a missing binary, as `{"harness", "missing_binary"}`. |
 | `resume_file` | Optional. The resume prompt, when one was written. |

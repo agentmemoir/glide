@@ -3,15 +3,15 @@
 """Pinning the commit a completion happened at, and moving that pin deliberately.
 
 Each ledger entry records the repository commit that was checked out when the step
-completed. On resume, a commit that has moved invalidates every proof the run
-holds — so a legitimate operator action, like merging a baseline, would otherwise
-make a resumable run unresumable.
+completed. The commit is advisory evidence: a commit that moved never stops a
+resume, because a run's own outputs, task snapshots, and artifact hashes are its
+proofs.
 
-The fix is an explicit re-pin, never a silent one. Re-pinning asserts exactly one
-thing: *the recorded commit moved*. It does not re-verify that the old outputs
-still describe the new tree, and it never touches an output or artifact hash. The
-reason is required and stored, so the ledger always records which operator
-decision authorised the move.
+An explicit re-pin keeps the audit trail accurate after a legitimate move, such as
+merging a baseline. It asserts exactly one thing: *the recorded commit moved*. It
+does not re-verify that the old outputs still describe the new tree, and it never
+touches an output or artifact hash. The reason is required and stored, so the
+ledger always records which decision authorised the move.
 
 The ``head_repin`` key has always existed in the ledger for exactly this audit
 trail. Nothing read it: it looked like the mechanism and was only a note.

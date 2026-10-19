@@ -29,6 +29,13 @@ from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pendi
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
+from glide.repair import (
+    REPAIR_FILENAME,
+    REPAIR_PENDING,
+    clear_marker,
+    repair_from_evidence,
+    retry_step,
+)
 from glide.routelog import result, write_resume
 
 
@@ -50,7 +57,8 @@ def restore(
 
     Returns:
         The step to continue at, ``None`` to start at the pipeline's start step, or
-        a finished result when recovery completed the run.
+        a finished result when recovery completed the run. A result with state
+        ``repair_pending`` means the tick wrote a repair and launched nothing.
 
     Raises:
         Fail: The resume snapshot is corrupt, or the ledger no longer proves.
@@ -98,15 +106,29 @@ def restore(
     if pending is not None:
         return replay(run, pending, transcript, events)
 
+    # A pending or failed repair marker names the step the next tick must retry,
+    # even when a crash left the resume state pointing at the routed target.
+    retry = retry_step(run)
+    if retry is not None and retry in run.steps:
+        current = retry
+
     completed = already_completed(run, current)
     if completed is not None:
+        clear_marker(run)
+        verify_ledger(run, run.outputs, current)
         routed = completed.get("routed_to")
         if routed in pipe.ends:
             return result(run, str(routed), transcript, events)
         if isinstance(routed, str) and routed in run.steps:
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
+            return current
     verify_ledger(run, run.outputs, current)
+    record = repair_from_evidence(run, current)
+    if record is not None:
+        outcome = result(run, REPAIR_PENDING, transcript, events)
+        outcome["repair"] = record
+        return outcome
     return current
 
 
@@ -204,4 +226,11 @@ def _note(run: Any, *args: Any, **kwargs: Any) -> None:
     note_completion(run, *args, **kwargs)
 
 
-__all__ = ["already_completed", "replay", "restore"]
+__all__ = [
+    "REPAIR_FILENAME",
+    "REPAIR_PENDING",
+    "already_completed",
+    "replay",
+    "repair_from_evidence",
+    "restore",
+]

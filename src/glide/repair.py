@@ -1,0 +1,265 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The two-tick repair protocol for a step that finished without a record.
+
+A resume can find no completion record for the current step while the step's own
+durable evidence says it finished: a signal line in its run log, nonce-matched to
+its newest task snapshot, and its required artifact present. The repair takes two
+ticks.
+
+1. The first tick writes ``repair.json`` as ``pending``, then writes the step's
+   log text as its output and records the completion through the crash journal
+   (``via=auto-repair``, ``repaired_at``). It rewinds the resume state to the
+   repaired step, writes the marker ``ok``, and removes it. The caller returns a
+   non-halting ``repair_pending`` result and launches nothing.
+2. The next tick re-proves the entry, routes from it, and starts the next step.
+
+A failure at any boundary after the evidence is found records ``failed`` with the
+reason and still returns ``repair_pending``; the next tick reads the marker and
+retries the same step. A crash between the ledger write and the resume rewind is
+covered by reading ``pending`` or ``failed`` at the start of a resume. No
+evidence, or a corrupt marker, keeps the ordinary re-run behaviour.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from glide.authority import task_files
+from glide.errors import Fail
+from glide.jsonio import (
+    maybe_record,
+    read_json,
+    require_inside,
+    require_mapping,
+    sha_file,
+    write_json_atomic,
+)
+from glide.markdone import mark_done
+from glide.runlog import latest_run_log, log_text
+from glide.signals import find_signal, is_blocked, signal_head
+
+# The atomic repair record, beside the resume state.
+REPAIR_FILENAME = "repair.json"
+
+# The non-halting result of a tick that wrote a repair and launched nothing.
+REPAIR_PENDING = "repair_pending"
+
+# A marker in one of these states means the next tick retries the repair.
+RETRY_STATUSES = ("pending", "failed")
+
+# The per-invocation nonce token in a task file's footer.
+_NONCE_RE = re.compile(r"invocation: `([^`\s]+)`")
+
+
+def marker_path(run: Any) -> Path:
+    """Return the repair marker's path for a run."""
+    return Path(run.run_dir) / REPAIR_FILENAME
+
+
+def read_marker(run: Any) -> dict[str, Any] | None:
+    """Read the repair marker, tolerating a missing or unreadable file.
+
+    Args:
+        run: The run being driven.
+
+    Returns:
+        The record, or ``None`` when it is absent, unreadable, or not an object.
+    """
+    try:
+        decoded = read_json(marker_path(run))
+    except Fail:
+        return None
+    return maybe_record(decoded)
+
+
+def retry_step(run: Any) -> str | None:
+    """Return the step a pending or failed repair marker names, if any.
+
+    Args:
+        run: The run being driven.
+
+    Returns:
+        The step id, or ``None`` when no marker asks for a retry.
+    """
+    record = read_marker(run)
+    if record is None or record.get("status") not in RETRY_STATUSES:
+        return None
+    step = record.get("step")
+    return step if isinstance(step, str) and step else None
+
+
+def clear_marker(run: Any) -> None:
+    """Remove the repair marker, ignoring an absent file.
+
+    Args:
+        run: The run being driven.
+    """
+    with contextlib.suppress(OSError):
+        marker_path(run).unlink(missing_ok=True)
+
+
+def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
+    """Record a finished step from its durable evidence, then pause the tick.
+
+    The protocol is two ticks by design. This tick writes the step's output and
+    its ledger entry through the crash journal, then rewinds the resume state to
+    the same step, so no later step starts before the next tick re-proves the
+    entry. Every failure after evidence is found records ``failed`` and returns
+    the record; only a missing evidence set returns ``None``.
+
+    Args:
+        run: The run being driven.
+        step_id: The current step, which has no completion record.
+
+    Returns:
+        The repair record when a repair was attempted, or ``None`` when no
+        evidence exists and the caller should keep the re-run behaviour.
+    """
+    evidence = _evidence(run, step_id)
+    if evidence is None:
+        return None
+    record: dict[str, Any] = {
+        "status": "pending",
+        "step": step_id,
+        "evidence": evidence,
+        "attempted_at": _utc_now(),
+        "error": None,
+    }
+    try:
+        write_json_atomic(marker_path(run), record)
+        mark_done(
+            run,
+            step_id,
+            str(evidence["signal"]),
+            via="auto-repair",
+            repaired_at=record["attempted_at"],
+        )
+        _rewind_resume(run, step_id)
+        record.update(status="ok", error=None, attempted_at=_utc_now())
+        write_json_atomic(marker_path(run), record)
+        clear_marker(run)
+    except (Fail, OSError) as err:
+        record.update(status="failed", error=str(err), attempted_at=_utc_now())
+        # The ledger entry may already exist and the resume may already point at
+        # the next step, so pull it back before reporting. Both are best effort:
+        # the marker is the durable retry signal.
+        with contextlib.suppress(Fail, OSError):
+            _rewind_resume(run, step_id)
+        with contextlib.suppress(Fail, OSError):
+            write_json_atomic(marker_path(run), record)
+    return record
+
+
+def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
+    """Find durable proof that a step finished without a completion record.
+
+    Args:
+        run: The run being driven.
+        step_id: The step to look for.
+
+    Returns:
+        The signal, its log, the task snapshot, and the required artifact, or
+        ``None`` when the evidence is absent or unreadable. A blocked signal is
+        not completion, and a signal without the task snapshot's nonce is not
+        proof that the current attempt finished.
+    """
+    snapshot = _task_snapshot(run, step_id)
+    if snapshot is None:
+        return None
+    task_path, nonce = snapshot
+    log_path = latest_run_log(run.run_dir, step_id)
+    if log_path is None:
+        return None
+    try:
+        text = log_text(log_path.read_bytes())
+    except OSError:
+        return None
+    step = run.steps[step_id]
+    when = list(step["when"]) if "when" in step else None
+    signal = find_signal(text, when, nonce)
+    if signal is None or is_blocked(signal_head(signal)):
+        return None
+    required = step.get("require_file")
+    if isinstance(required, str) and required:
+        try:
+            candidate = require_inside(run.run_dir, required, "required artifact")
+        except Fail:
+            return None
+        if not candidate.is_file():
+            return None
+    return {
+        "signal": signal,
+        "log": log_path.name,
+        "task_file": task_path.name,
+        "task_sha256": sha_file(task_path),
+        "required_file": required,
+    }
+
+
+def _task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
+    """Return the newest task snapshot and its nonce, when it has one.
+
+    A legacy task file written before nonces existed has no footer; it returns
+    ``None`` for the nonce and the repair matches the signal without one.
+
+    Args:
+        run: The run being driven.
+        step_id: The step to look for.
+
+    Returns:
+        The path and nonce, or ``None`` when no readable task file exists.
+    """
+    names = task_files(run.run_dir, step_id)
+    if not names:
+        return None
+    path = run.run_dir / names[-1]
+    try:
+        text = path.read_text()
+    except OSError:
+        return None
+    match = _NONCE_RE.search(text)
+    return path, (match.group(1) if match else None)
+
+
+def _rewind_resume(run: Any, step_id: str) -> None:
+    """Point the resume state back at the repaired step.
+
+    ``mark_done`` advances the resume target. The repair must not start the next
+    step on this tick, so the target is restored while its output stays written.
+
+    Args:
+        run: The run being driven.
+        step_id: The repaired step.
+
+    Raises:
+        Fail: The resume state is missing or unreadable.
+    """
+    path = run.run_dir / "resume.json"
+    snapshot = require_mapping(
+        read_json(path), "resume.json", f"cannot read {path.name}"
+    )
+    if snapshot.get("current") == step_id:
+        return
+    write_json_atomic(path, dict(snapshot, current=step_id))
+
+
+def _utc_now() -> str:
+    """Return the current UTC time in the run's recorded format."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+__all__ = [
+    "REPAIR_FILENAME",
+    "REPAIR_PENDING",
+    "RETRY_STATUSES",
+    "clear_marker",
+    "marker_path",
+    "read_marker",
+    "repair_from_evidence",
+    "retry_step",
+]

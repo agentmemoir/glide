@@ -176,6 +176,7 @@ def commit(
     current_on_resume: str,
     target: str | None = None,
     terminal_state: str | None = None,
+    repaired_at: str | None = None,
 ) -> None:
     """Journal and apply one accepted completion.
 
@@ -199,6 +200,7 @@ def commit(
         current_on_resume: The step the resume state should point at.
         target: The next step, for an advance.
         terminal_state: The terminal state name, for a terminal commit.
+        repaired_at: When an automatic repair reached this completion, if one did.
 
     Returns:
         Nothing.
@@ -233,6 +235,8 @@ def commit(
         record["terminal_state"] = terminal_state
     if target is not None:
         record["next_current"] = target
+    if repaired_at is not None:
+        record["repaired_at"] = repaired_at
     write_pending(run.run_dir, record)
     apply_pending(run, record, note_completion, run.save_rotation)
     clear_pending(run.run_dir)

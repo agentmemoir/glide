@@ -33,17 +33,23 @@ from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
 from glide.jsonio import require_mapping
 from glide.ledger import verify_ledger
-from glide.routedecide import skip_target
+from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
 from glide.runlog import latest_run_log, log_text
-from glide.signals import END_TOKENS, find_signal, is_blocked, match_signal, signal_head
+from glide.signals import find_signal, is_blocked, signal_head
 
 # The resume state file.
 RESUME_FILENAME = "resume.json"
 
 
 def mark_done(
-    run: Any, step_id: str, signal: str, *, force: bool = False
+    run: Any,
+    step_id: str,
+    signal: str,
+    *,
+    force: bool = False,
+    via: str | None = None,
+    repaired_at: str | None = None,
 ) -> dict[str, Any]:
     """Record a finished-but-unsignalled step and advance past it.
 
@@ -52,6 +58,8 @@ def mark_done(
         step_id: The step that actually finished.
         signal: The signal the agent meant to write.
         force: Allow advancing past a ``max_rounds`` loop cap.
+        via: Override the recorded provenance, for an automatic repair.
+        repaired_at: When an automatic repair reached this completion.
 
     Returns:
         The run's result: an advance, or the terminal state it reached.
@@ -80,9 +88,11 @@ def mark_done(
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)
 
-    append_signal(log_path, line)
+    when = list(step["when"]) if "when" in step else None
+    if find_signal(log_text(log_path.read_bytes()), when) is None:
+        append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
-    if find_signal(text, list(step["when"]) if "when" in step else None) is None:
+    if find_signal(text, when) is None:
         raise Fail(
             f"--mark-done: appended signal is not parseable from {log_path}; "
             "refusing to advance"
@@ -100,7 +110,18 @@ def mark_done(
     transcript = list(resumed.get("transcript", []))
     events = list(resumed.get("events", []))
     transcript.append(transcript_row(step_id, harness, agent, line))
-    events.append(_event(run, step_id, harness, agent, line, log_path, task_path))
+    events.append(
+        _event(
+            run,
+            step_id,
+            harness,
+            agent,
+            line,
+            log_path,
+            task_path,
+            via=via or "mark-done",
+        )
+    )
     terminal = target in run.pipe.ends
     if blocked or terminal:
         commit(
@@ -110,7 +131,7 @@ def mark_done(
             harness,
             task_path,
             text,
-            via="blocked" if blocked else "end",
+            via=via or ("blocked" if blocked else "end"),
             routed_to="blocked" if blocked else str(target),
             next_count=run.harness_use.get(step_id, 0),
             kind=KIND_TERMINAL,
@@ -118,6 +139,7 @@ def mark_done(
             events=events,
             current_on_resume=step_id,
             terminal_state="blocked" if blocked else str(target),
+            repaired_at=repaired_at,
         )
         if not blocked:
             write_resume(run, step_id, transcript, events)
@@ -135,7 +157,7 @@ def mark_done(
         harness,
         task_path,
         text,
-        via="mark-done",
+        via=via or "mark-done",
         routed_to=str(target),
         next_count=run.harness_use.get(step_id, 0),
         kind=KIND_ADVANCE,
@@ -143,6 +165,7 @@ def mark_done(
         events=events,
         current_on_resume=str(target),
         target=str(target),
+        repaired_at=repaired_at,
     )
     return {
         "run_id": run.run_id,
@@ -152,38 +175,6 @@ def mark_done(
         "events": events,
         "hooks": run.hook_records(),
     }
-
-
-def route_target(step: dict[str, Any], line: str) -> str | None:
-    """Work out where the operator's signal would have routed.
-
-    Args:
-        step: The step's definition.
-        line: The signal line.
-
-    Returns:
-        The target, or ``None`` for a blocked signal.
-
-    Raises:
-        Fail: The signal matches none of the step's edges, and is not a terminal
-            token. Recovering with a signal the pipeline never declared would
-            advance the run on an invented route.
-    """
-    head = signal_head(line)
-    if is_blocked(head):
-        return None
-    if "when" in step:
-        key = match_signal(line, step["when"])
-        if key is None:
-            raise Fail(
-                f"--mark-done: signal {line!r} matches none of {sorted(step['when'])}"
-            )
-        return str(step["when"][key])
-    if not head.endswith(END_TOKENS):
-        raise Fail(
-            f"--mark-done: signal {line!r} is not a DONE/APPROVED/REJECTED signal"
-        )
-    return str(step["end"])
 
 
 def append_signal(log_path: Path, line: str) -> None:
@@ -301,6 +292,8 @@ def _event(
     line: str,
     log_path: Path,
     task_path: Path,
+    *,
+    via: str,
 ) -> dict[str, Any]:
     """Build the run event for a recovered step.
 
@@ -312,10 +305,11 @@ def _event(
         line: The signal line.
         log_path: The step's run log.
         task_path: The task file the ledger will name.
+        via: The recorded provenance.
 
     Returns:
-        The event, marked ``via: mark-done`` so the record shows the completion
-        was an operator recovery rather than a harness signal.
+        The event, marked with its provenance so the record shows the completion
+        was a recovery rather than a harness signal.
     """
     prompt = ""
     duration = 0.0
@@ -333,7 +327,7 @@ def _event(
         "duration_s": duration,
         "visits": run.visits.get(step_id, 0),
         "signal": line,
-        "via": "mark-done",
+        "via": via,
         "recovered_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

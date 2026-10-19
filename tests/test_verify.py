@@ -100,13 +100,12 @@ class TestVerification:
         drive(run, run.pipe, stub_invoke())
         verify_ledger(run, run.outputs, current="s")  # must not raise
 
-    def test_a_moved_commit_names_the_recovery(
+    def test_a_moved_commit_is_advisory(
         self, build: Any, tmp_path: Path, monkeypatch: Any
     ) -> None:
-        """A moved pin stops the run, and the error says how to recover.
+        """A moved pin is evidence, not a proof, so it never stops a resume.
 
-        Source: a live run that blocked on `git HEAD moved` with no pointer
-        to the repin command.
+        Source: decision 1.1. Content hashes prove a step; git history does not.
         """
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
@@ -118,5 +117,4 @@ class TestVerification:
             return "b" * 40
 
         monkeypatch.setattr("glide.ledger.git_head", fake_head)
-        with pytest.raises(Fail, match="--repin-head"):
-            verify_ledger(run, run.outputs)
+        verify_ledger(run, run.outputs)  # must not raise
