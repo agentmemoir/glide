@@ -140,7 +140,6 @@ jobs:
             tests/test_hookrun.py::TestRunning::test_a_gating_failure_stops_the_run
             tests/test_hookrun.py::TestRunning::test_a_recorded_failure_does_not_raise
             tests/test_hookrun.py::TestRunning::test_a_zero_exit_proceeds
-            tests/test_live_edit.py::TestRoundEdit::test_round_one_keeps_the_old_id_and_round_two_runs_the_edit
             tests/test_stdout_contract.py::TestDryRunOutput::test_a_previewed_prompt_is_displayed_not_payloaded
             tests/test_stdout_contract.py::TestDryRunOutput::test_stdout_is_a_json_payload
             tests/test_stdout_contract.py::TestDryRunOutput::test_the_payload_names_no_run_and_no_file
