@@ -191,6 +191,7 @@ def apply_pending(
         task_path=task_path,
         via=record.get("via"),
         routed_to=record.get("routed_to"),
+        repaired_at=record.get("repaired_at"),
     )
     if run.persist_rotation:
         if not run.rotation_key:

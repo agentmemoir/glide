@@ -27,7 +27,39 @@ from typing import Any
 
 from glide.errors import Fail
 from glide.ledger import artifact_is_empty
-from glide.signals import match_signal, signal_head
+from glide.signals import END_TOKENS, is_blocked, match_signal, signal_head
+
+
+def route_target(step: dict[str, Any], line: str) -> str | None:
+    """Work out where a recovery signal would have routed.
+
+    Args:
+        step: The step's definition.
+        line: The signal line.
+
+    Returns:
+        The target, or ``None`` for a blocked signal.
+
+    Raises:
+        Fail: The signal matches none of the step's edges, and is not a terminal
+            token. Recovering with a signal the pipeline never declared would
+            advance the run on an invented route.
+    """
+    head = signal_head(line)
+    if is_blocked(head):
+        return None
+    if "when" in step:
+        key = match_signal(line, step["when"])
+        if key is None:
+            raise Fail(
+                f"--mark-done: signal {line!r} matches none of {sorted(step['when'])}"
+            )
+        return str(step["when"][key])
+    if not head.endswith(END_TOKENS):
+        raise Fail(
+            f"--mark-done: signal {line!r} is not a DONE/APPROVED/REJECTED signal"
+        )
+    return str(step["end"])
 
 
 def decide(
@@ -151,4 +183,4 @@ def loop_exhausted(run: Any, step: dict[str, Any], step_id: str, target: str) ->
     )
 
 
-__all__ = ["decide", "loop_exhausted", "skip_target"]
+__all__ = ["decide", "loop_exhausted", "route_target", "skip_target"]

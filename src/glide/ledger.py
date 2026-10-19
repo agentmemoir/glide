@@ -95,6 +95,7 @@ def note_completion(
     via: str | None = None,
     routed_to: str | None = None,
     stage_sha: str | None = None,
+    repaired_at: str | None = None,
 ) -> None:
     """Record one authoritative completion proof for a step.
 
@@ -112,6 +113,7 @@ def note_completion(
             blocked signal.
         routed_to: Where the step routed to.
         stage_sha: Hash of the stage file that rendered the task.
+        repaired_at: When an automatic repair wrote this entry, if it did.
 
     Raises:
         Fail: The ledger is unreadable or malformed, or the task file is missing.
@@ -168,6 +170,8 @@ def note_completion(
         entry["via"] = via
     if routed_to is not None:
         entry["routed_to"] = routed_to
+    if repaired_at is not None:
+        entry["repaired_at"] = repaired_at
     ledger["steps"][step_id] = entry
     write_json_atomic(run_dir / LEDGER_FILENAME, ledger)
 
