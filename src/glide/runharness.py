@@ -150,6 +150,7 @@ class HarnessLookup:
             step_id: The step about to be invoked.
             lookup: The ``which`` implementation; defaults to the real PATH.
         """
+        from glide.harness.registry import default_lookup
         from glide.jsonio import maybe_record
         from glide.plan import saved_options
         from glide.planentry import planned_entry
@@ -169,17 +170,7 @@ class HarnessLookup:
         if saved is None:
             # The map vanished mid-run: keep the entry this step already ran.
             return
-        if lookup is None:
-            try:
-                from glide.runner_app import _lookup as _app_lookup
-
-                lk = _app_lookup()
-            except ImportError:  # pragma: no cover - import-cycle fallback
-                from glide.harness.registry import default_lookup
-
-                lk = default_lookup
-        else:
-            lk = lookup
+        lk = lookup or default_lookup
         saved_steps = maybe_record(saved.get("steps")) or {}
         overlay_plan = bool(self.plan.get("harness_overlay"))
         options = saved_options(self, step_id, saved_steps, lk, overlay_plan)
@@ -245,22 +236,14 @@ class HarnessLookup:
         Returns:
             The plan.
         """
+        from glide.harness.registry import default_lookup
         from glide.plan import plan_harnesses
 
-        if lookup is None:
-            try:
-                from glide.runner_app import _lookup as _app_lookup
-
-                _lk = _app_lookup()
-            except ImportError:  # pragma: no cover - import-cycle fallback
-                from glide.harness.registry import default_lookup
-
-                _lk = default_lookup
-        else:
-            _lk = lookup
         if self.plan is None:
             chosen = offsets if offsets is not None else dict(self.harness_use)
-            self.plan, _changed = plan_harnesses(self, offsets=chosen, lookup=_lk)
+            self.plan, _changed = plan_harnesses(
+                self, offsets=chosen, lookup=lookup or default_lookup
+            )
             self.mark_plan_stat()
         return self.plan
 
