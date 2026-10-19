@@ -22,7 +22,13 @@ from builders import HARNESS_A, HARNESS_B
 from glide import planentry
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
-from glide.plan import PLAN_VERSION, load_plan, plan_harnesses, save_plan
+from glide.plan import (
+    PLAN_VERSION,
+    load_plan,
+    plan_harnesses,
+    save_plan,
+    saved_harness,
+)
 from glide.planentry import (
     derive_saved_entry,
     plan_entry,
@@ -295,3 +301,47 @@ def test_the_replan_flag_is_a_documented_choice() -> None:
         ["run", "--pipeline", "p", "--repo", "r", "--replan"]
     )
     assert args.replan is True
+
+
+class TestSavedHarnessHelper:
+    """Readers that need only the harness string read the same saved map."""
+
+    def _run_with_plan(self, build: Any, tmp_path: Path, overlay: bool) -> Any:
+        """Return a run whose map is saved, with or without an overlay plan."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        if overlay:
+            run.overlay = Overlay(stages={"s": [HARNESS_B]})
+        plan, _ = plan_harnesses(run, lookup=FOUND)
+        save_plan(run.run_dir, plan)
+        return run
+
+    @pytest.mark.parametrize("overlay", [True, False], ids=["overlay", "plain"])
+    def test_it_reads_the_saved_map_only(
+        self, build: Any, tmp_path: Path, overlay: bool
+    ) -> None:
+        """The saved string is returned as the map holds it."""
+        run = self._run_with_plan(build, tmp_path, overlay)
+        expected = HARNESS_B if overlay else HARNESS_A
+        assert saved_harness(run.run_dir, "s") == expected
+
+    def test_a_stale_index_or_missing_display_changes_nothing(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """The helper reads the harness string, not the derived fields."""
+        run = self._run_with_plan(build, tmp_path, overlay=False)
+        plan_file = run.run_dir / "harnesses.json"
+        record = json.loads(plan_file.read_text())
+        record["steps"]["s"]["index"] = 9
+        record["steps"]["s"].pop("display", None)
+        plan_file.write_text(json.dumps(record))
+        assert saved_harness(run.run_dir, "s") == HARNESS_A
+
+    def test_a_missing_map_or_step_is_none(self, tmp_path: Path) -> None:
+        """Absence is ``None``; only a present-but-unusable map stops."""
+        assert saved_harness(tmp_path, "s") is None
+
+    def test_bad_json_stops_with_the_same_line(self, tmp_path: Path) -> None:
+        """Every read path fails closed on a damaged map."""
+        (tmp_path / "harnesses.json").write_text("{broken")
+        with pytest.raises(Fail, match="does not parse"):
+            saved_harness(tmp_path, "s")

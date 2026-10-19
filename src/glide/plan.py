@@ -1,28 +1,21 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""The per-run harness plan: one model per stage, decided before the job starts.
+"""The per-run harness plan: one model per stage, held per invocation.
 
-A stage that declares several harness ids rotates across them, but **within one
-run the choice is fixed**. Every round of a loop step, every retry, and every
-rendered prompt names the same model. Two reasons:
+A stage that declares several harness ids rotates across them, but within one
+invocation the choice is fixed: every retry and every rendered prompt names the
+same model, because a retry that switched models would make the run log and the
+completion record disagree about who did the work.
 
-* A run is a conversation between steps. Step two reading a context written by one
-  model and being run by another invites exactly the "the model changed mid-review"
-  finding that rotation exists to prevent.
-* A retry that silently switched models would make the run log and the completion
-  record disagree about who did the work.
+The map lives in ``<run_dir>/harnesses.json``. The saved ``harness`` string is
+the authority: an owner edit is honored at the next step boundary, with every
+other entry field derived from it. An unknown id warns once and holds the last
+good harness. Bad JSON, a wrong shape, or a missing chosen binary stops the run
+with one exact fix line, because replanning would switch a stage's model after
+part of it already ran.
 
-So the whole map is decided once, before the first harness starts, and written to
-``<run_dir>/harnesses.json``. Two producers, one outcome: the engine decides it
-alone from the rotation order, or the operator picks each stage's slot. Downstream
-nothing can tell the difference.
-
-The plan is **fail-closed**. A plan that is present but unreadable stops the run
-rather than being silently replaced, because replanning mid-run would switch a
-stage's model after part of that stage has already run on another.
-
-:mod:`glide.planentry` decides one step's entry. :mod:`glide.planprompt` owns the
-interactive choice.
+:mod:`glide.planentry` decides one step's entry. :mod:`glide.planstore` owns
+the file. :mod:`glide.planprompt` owns the interactive choice.
 """
 
 from __future__ import annotations
@@ -245,6 +238,32 @@ def saved_options(
     return result
 
 
+def saved_harness(run_dir: Path | None, step_id: str) -> str | None:
+    """Return a step's saved harness string, for readers that need only that.
+
+    A post-run tool or estimate reader reads the same saved map the driver
+    used and never re-decides from rotation. A missing map or step yields
+    ``None``; an unusable map raises the same one line a driver read raises.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step id.
+
+    Returns:
+        The saved harness id, or ``None`` when there is none.
+    """
+    saved = load_plan(run_dir)
+    if saved is None:
+        return None
+    steps = saved.get("steps")
+    if not isinstance(steps, dict):
+        return None
+    entry = maybe_record(steps.get(step_id))
+    if entry is None or not isinstance(entry.get("harness"), str):
+        return None
+    return str(entry["harness"])
+
+
 def plan_harnesses(
     run: StepSource,
     *,
@@ -325,6 +344,7 @@ __all__ = [
     "plan_harnesses",
     "plan_path",
     "render_plan",
+    "saved_harness",
     "saved_options",
     "save_plan",
 ]
