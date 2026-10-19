@@ -16,17 +16,19 @@ import pytest
 from test_no_host_leak import ALLOWLIST, HOST_POLICY, LAYOUT, ROOT, lines, rel
 
 
-def _git_ignores(relative: str) -> bool:
-    """Whether git ignores a path, which is the only set the leak scan reads.
+def _git_tracks(relative: str) -> bool:
+    """Whether git tracks a path, which is the only set the leak scan reads.
 
-    An allowlisted file is exempt because the scan reads it. A file git ignores is
-    never read on the git-backed path, so its content is not this repository's to
-    promise, and a check that read it would pass or fail by whose machine ran it.
-    When git cannot answer, the scan's tree-walk fallback reads every file, so the
+    An allowlisted file is exempt because the scan reads it. A file git does not
+    track is never read on the git-backed path, so its content is not this
+    repository's to promise, and a check that read it would pass or fail by whose
+    machine ran it. Tracking is a property of the index, not of the machine's
+    global configuration, so the answer is the same on every checkout. When git
+    cannot answer, the scan's tree-walk fallback reads every file, so the
     exemption stands there and the markers are still required.
     """
     completed = subprocess.run(
-        ["git", "check-ignore", "-q", "--", relative],
+        ["git", "ls-files", "--error-unmatch", "--", relative],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -90,15 +92,15 @@ class TestNoHostPolicyInCode:
         something nobody had written down.
 
         The allowlist names this repository's own ``AGENTS.md``, which is
-        machine-local and globally ignored rather than tracked. The scan reads
-        only what git would publish, so an ignored file can never fail the gate
-        and its content is not this repository's to promise: the test skips a
-        path git ignores and a path that is absent, and checks the rest.
+        machine-local and untracked rather than published. The scan reads only
+        what git would publish, so an untracked file can never fail the gate and
+        its content is not this repository's to promise: the test skips a path
+        git does not track and a path that is absent, and checks the rest.
         """
         path = ROOT / name
         if not path.is_file():
             pytest.skip(f"{name} is not present in this checkout")
-        if _git_ignores(name):
+        if not _git_tracks(name):
             pytest.skip(f"{name} is not published by git, so the scan never reads it")
         text = path.read_text()
         for marker in ("private/", "phase-", "token", "secret", "password"):
