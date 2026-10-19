@@ -254,15 +254,26 @@ def planned_entry(
         The plan entry to use for this run.
     """
     kept = maybe_record(recorded)
-    if kept is not None and kept.get("harness"):
-        derived = derive_saved_entry(step_id, kept, options, lookup, label)
-        if derived is not None:
-            return derived
-        held = maybe_record(hold)
-        if held is not None and held.get("harness") != kept.get("harness"):
-            derived = derive_saved_entry(step_id, held, options, lookup, label)
+    if kept is not None:
+        harness = kept.get("harness")
+        if isinstance(harness, str) and harness:
+            derived = derive_saved_entry(step_id, kept, options, lookup, label)
             if derived is not None:
                 return derived
+            held = maybe_record(hold)
+            if held is not None and held.get("harness") != harness:
+                derived = derive_saved_entry(step_id, held, options, lookup, label)
+                if derived is not None:
+                    return derived
+        else:
+            # A present entry stripped of its harness id is not an edit to
+            # honor: it re-decides, but loudly, so the operator sees why the
+            # model changed.
+            where = f"{label}: saved {step_id}" if label else f"saved {step_id}"
+            _warn_once(
+                f"plan: {where}: saved entry has no usable harness string; "
+                "re-deciding this step from the rotation order"
+            )
     return plan_entry(step_id, options, offset, lookup)
 
 

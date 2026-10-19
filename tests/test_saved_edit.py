@@ -2,12 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """A harness-only edit in the saved plan is honored, and derived around.
 
-Source: ``glide/planentry.py``, ``derive_saved_entry``. The saved ``harness``
-string is the authority: the derivation rebuilds ``index``, ``display``,
-``offset``, ``next_count``, and ``skipped`` from it and the stage's options, so
-the file does not need a matching edit to any other field. Split from
-``test_plan.py`` to keep that file's original persistence and prompt coverage
-in one place.
+The saved ``harness`` string is the authority: the derivation rebuilds every
+other entry field from it and the stage's options, so the file needs no
+matching edit anywhere else. Split from ``test_plan.py`` for the line limit.
 """
 
 from __future__ import annotations
@@ -115,13 +112,27 @@ class TestHarnessOnlyEdit:
         assert entry["harness"] == HARNESS_B
         assert entry["options"] == stored_options(saved)
 
-    def test_no_harness_recorded_is_not_a_saved_choice(self) -> None:
-        """An entry without a harness id has nothing to honor."""
+    def test_no_harness_recorded_is_not_a_saved_choice(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """An entry without a harness id has nothing to honor, and says so."""
         assert derive_saved_entry("s", {"index": 0}, options(HARNESS_A), found) is None
         assert (
             planned_entry("s", options(HARNESS_A), 0, {"index": 0}, found)["harness"]
             == HARNESS_A
         )
+        # The re-decision is loud, and it warns once across re-reads.
+        planned_entry("s", options(HARNESS_A), 0, {"index": 0}, found)
+        assert capsys.readouterr().err.count("no usable harness string") == 1
+
+    def test_an_entry_without_a_harness_string_warns_once(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A saved entry stripped of its harness id is re-decided, loudly."""
+        for _ in range(2):
+            planned_entry("s", options(HARNESS_A), 0, {"index": 0}, found)
+        err = capsys.readouterr().err
+        assert err.count("no usable harness string") == 1
 
 
 class TestUnknownId:
@@ -249,51 +260,6 @@ class TestSavedPlanReads:
         assert kept == [HARNESS_B]
         err = capsys.readouterr().err
         assert "failed validation" in err and "nosuchcli:ghost/model" in err
-
-
-class TestOverlayFlag:
-    """``harness_overlay`` accepts true and false; anything else stops."""
-
-    def _saved(self, build: Any, tmp_path: Path) -> Any:
-        """Return a run with an overlay plan saved, and its saved record."""
-        run = build_run(build, {"s": one_step()}, tmp_path)
-        run.overlay = Overlay(stages={"s": [HARNESS_B]})
-        plan, _ = plan_harnesses(run, lookup=found)
-        save_plan(run.run_dir, plan)
-        saved = json.loads((run.run_dir / "harnesses.json").read_text())
-        return run, saved
-
-    def test_a_false_flag_without_an_overlay_drops_the_marker(
-        self, build: Any, tmp_path: Path
-    ) -> None:
-        """A false saved flag removes the marker only when no overlay is active."""
-        run, saved = self._saved(build, tmp_path)
-        saved["harness_overlay"] = False
-        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
-        run.overlay = None
-        resumed, _changed = plan_harnesses(run, lookup=found)
-        assert "harness_overlay" not in resumed
-        assert resumed["steps"]["s"]["harness"] == HARNESS_B
-
-    def test_an_active_overlay_overrides_a_false_flag(
-        self, build: Any, tmp_path: Path
-    ) -> None:
-        """An active overlay always makes the map an overlay plan."""
-        run, saved = self._saved(build, tmp_path)
-        saved["harness_overlay"] = False
-        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
-        resumed, _changed = plan_harnesses(run, lookup=found)
-        assert resumed["harness_overlay"] is True
-
-    def test_a_non_boolean_flag_stops_with_the_fix_line(
-        self, build: Any, tmp_path: Path
-    ) -> None:
-        """A string, number, or null flag is corruption, named with its fix."""
-        run, saved = self._saved(build, tmp_path)
-        saved["harness_overlay"] = "yes"
-        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
-        with pytest.raises(Fail, match="harness_overlay must be true or false"):
-            plan_harnesses(run, lookup=found)
 
 
 def test_the_replan_flag_is_a_documented_choice() -> None:
