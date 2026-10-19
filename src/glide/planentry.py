@@ -238,11 +238,12 @@ def planned_entry(
     rebuilds the rest of the entry around it. The recorded index, display, and
     counters are evidence, not gates, so a harness-only edit is honored without
     touching any other field. When the saved harness is not a known id, the
-    caller's ``hold`` entry — the last good harness — is derived instead, and
-    the step is re-decided from the rotation offset only when there is no last
-    good harness either. Availability always comes from the live PATH rather
-    than the record, so a recorded ``available: true`` cannot invoke a CLI that
-    has since been uninstalled; a missing chosen binary is a stop, not a skip.
+    caller's ``hold`` entry — the last good harness — is derived instead. With
+    no last good harness at all, the run stops with one exact line: an unknown
+    id never re-decides from the rotation offset. Availability always comes
+    from the live PATH rather than the record, so a recorded
+    ``available: true`` cannot invoke a CLI that has since been uninstalled; a
+    missing chosen binary is a stop, not a skip.
 
     Args:
         step_id: The step being planned.
@@ -269,15 +270,24 @@ def planned_entry(
                 derived = derive_saved_entry(step_id, held, options, lookup, label)
                 if derived is not None:
                     return derived
-        else:
-            # A present entry stripped of its harness id is not an edit to
-            # honor: it re-decides, but loudly, so the operator sees why the
-            # model changed.
-            where = f"{label}: saved {step_id}" if label else f"saved {step_id}"
-            _warn_once(
-                f"plan: {where}: saved entry has no usable harness string; "
-                "re-deciding this step from the rotation order"
-            )
+            # C3 is absolute: an unknown chosen id never re-decides from the
+            # rotation order. With a last good harness the run holds it; with
+            # none — no earlier entry in this process and no sidecar — it
+            # stops with one exact line, like the other owned stops.
+            if label:
+                raise Fail(
+                    f"plan: fix {label}: unknown harness id {harness!r} "
+                    f"for step {step_id}"
+                )
+            raise Fail(f"plan: unknown harness id {harness!r} for step {step_id}")
+        # A present entry stripped of its harness id is not an edit to
+        # honor: it re-decides, but loudly, so the operator sees why the
+        # model changed.
+        where = f"{label}: saved {step_id}" if label else f"saved {step_id}"
+        _warn_once(
+            f"plan: {where}: saved entry has no usable harness string; "
+            "re-deciding this step from the rotation order"
+        )
     return plan_entry(step_id, options, offset, lookup)
 
 

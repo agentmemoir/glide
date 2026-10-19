@@ -10,7 +10,8 @@ completion record disagree about who did the work.
 The map lives in ``<run_dir>/harnesses.json``. The saved ``harness`` string is
 the authority: an owner edit is honored at the next step boundary, with every
 other entry field derived from it. An unknown id warns once and holds the last
-good harness. Bad JSON, a wrong shape, or a missing chosen binary stops the run
+good harness; with no last good harness at all, it stops with one exact line.
+Bad JSON, a wrong shape, or a missing chosen binary stops the run
 with one exact fix line, because replanning would switch a stage's model after
 part of it already ran.
 

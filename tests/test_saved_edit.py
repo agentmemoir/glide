@@ -155,6 +155,7 @@ class TestUnknownId:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """A later round re-reading the same bad id must not warn again."""
+        good = plan_entry("s", options(HARNESS_A), 0, always("opencode"))
         for _ in range(2):
             planned_entry(
                 "s",
@@ -162,17 +163,20 @@ class TestUnknownId:
                 0,
                 {"harness": "nosuchcli:ghost/model"},
                 found,
+                hold=good,
             )
         assert capsys.readouterr().err.count("not a known harness id") == 1
 
-    def test_an_unknown_id_without_a_last_good_re_decides(
+    def test_an_unknown_id_without_a_last_good_stops(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """With nothing to hold, the step re-decides — loudly, not silently."""
-        entry = planned_entry(
-            "s", options(HARNESS_A, HARNESS_B), 0, {"harness": "nosuch:x/y"}, found
-        )
-        assert entry["harness"] == HARNESS_A
+        """C3 is absolute: with no last good harness, the run stops."""
+        with pytest.raises(
+            Fail, match=r"plan: unknown harness id 'nosuch:x/y' for step s"
+        ):
+            planned_entry(
+                "s", options(HARNESS_A, HARNESS_B), 0, {"harness": "nosuch:x/y"}, found
+            )
         assert "not a known harness id" in capsys.readouterr().err
 
     def test_an_unknown_effort_warns_and_holds(
@@ -238,6 +242,23 @@ class TestSavedPlanReads:
         assert resumed["steps"]["s"]["harness"] == HARNESS_B
         err = capsys.readouterr().err
         assert "not a known harness id" in err and "nosuchcli:ghost/model" in err
+
+    def test_an_unknown_id_without_a_sidecar_stops_with_the_exact_line(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """With no sidecar to hold, the stop names the file, step, and id."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        saved = {
+            "version": PLAN_VERSION,
+            "steps": {"s": {"harness": "nosuchcli:ghost/model"}},
+        }
+        (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
+        with pytest.raises(
+            Fail,
+            match=r"plan: fix .*harnesses\.json: unknown harness id "
+            r"'nosuchcli:ghost/model' for step s",
+        ):
+            plan_harnesses(run, lookup=found)
 
     def test_an_unknown_unused_option_is_dropped_with_one_warning(
         self, build: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]

@@ -144,7 +144,7 @@ class HarnessLookup:
         invocation of the step derives its entry from the edited map, and this
         process never writes the file back. A bad re-read stops with the same
         one line a start-up read raises; an unknown id holds the entry this
-        step already ran with.
+        step already ran with, and stops when there is none.
 
         Args:
             step_id: The step about to be invoked.
