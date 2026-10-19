@@ -22,31 +22,21 @@ the harness twice.
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from glide.authority import load_ledger, output_matches
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
 from glide.errors import Fail
-from glide.jsonio import (
-    maybe_record,
-    read_json,
-    require_inside,
-    require_mapping,
-    sha_file,
-    write_json_atomic,
-)
+from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
-from glide.markdone import mark_done
+from glide.repair import (
+    REPAIR_FILENAME,
+    REPAIR_PENDING,
+    clear_marker,
+    repair_from_evidence,
+    retry_step,
+)
 from glide.routelog import result, write_resume
-from glide.runlog import latest_run_log, log_text
-from glide.signals import find_signal, is_blocked, signal_head
-
-# The atomic repair record, beside the resume state.
-REPAIR_FILENAME = "repair.json"
-
-# The non-halting result of a tick that wrote a repair and launched nothing.
-REPAIR_PENDING = "repair_pending"
 
 
 def restore(
@@ -116,18 +106,29 @@ def restore(
     if pending is not None:
         return replay(run, pending, transcript, events)
 
+    # A pending or failed repair marker names the step the next tick must retry,
+    # even when a crash left the resume state pointing at the routed target.
+    retry = retry_step(run)
+    if retry is not None and retry in run.steps:
+        current = retry
+
     completed = already_completed(run, current)
     if completed is not None:
-        (run.run_dir / REPAIR_FILENAME).unlink(missing_ok=True)
+        clear_marker(run)
+        verify_ledger(run, run.outputs, current)
         routed = completed.get("routed_to")
         if routed in pipe.ends:
             return result(run, str(routed), transcript, events)
         if isinstance(routed, str) and routed in run.steps:
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
+            return current
     verify_ledger(run, run.outputs, current)
-    if repair_from_evidence(run, current):
-        return result(run, REPAIR_PENDING, transcript, events)
+    record = repair_from_evidence(run, current)
+    if record is not None:
+        outcome = result(run, REPAIR_PENDING, transcript, events)
+        outcome["repair"] = record
+        return outcome
     return current
 
 
@@ -186,116 +187,6 @@ def replay(
             run, str(pending.get("terminal_state", "completed")), transcript, events
         )
     return str(after.get("current", run.pipe.start))
-
-
-def repair_from_evidence(run: Any, step_id: str) -> bool:
-    """Record a finished step from its durable evidence, then pause the tick.
-
-    The repair is two ticks by design. This tick writes the step's output and its
-    ledger entry through the crash journal, then rewinds the resume state to the
-    same step, so no later step starts before the next tick re-proves the entry.
-
-    Args:
-        run: The run being driven.
-        step_id: The current step, which has no completion record.
-
-    Returns:
-        Whether a repair was attempted. ``False`` means no evidence exists and the
-        caller should keep the ordinary re-run behaviour.
-
-    Raises:
-        Fail: The repair record or the resume state cannot be written. This is the
-            run's own state, so a failure here must stop rather than loop.
-    """
-    evidence = _evidence(run, step_id)
-    if evidence is None:
-        return False
-    now = _utc_now()
-    record: dict[str, Any] = {
-        "status": "pending",
-        "step": step_id,
-        "evidence": evidence,
-        "attempted_at": now,
-        "error": None,
-    }
-    write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
-    try:
-        mark_done(
-            run,
-            step_id,
-            str(evidence["signal"]),
-            via="auto-repair",
-            repaired_at=now,
-        )
-        _rewind_resume(run, step_id)
-        record.update(status="ok", error=None, attempted_at=_utc_now())
-        write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
-        (run.run_dir / REPAIR_FILENAME).unlink(missing_ok=True)
-    except (Fail, OSError) as err:
-        record.update(status="failed", error=str(err), attempted_at=_utc_now())
-        write_json_atomic(run.run_dir / REPAIR_FILENAME, record)
-    return True
-
-
-def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
-    """Find durable proof that a step finished without a completion record.
-
-    Args:
-        run: The run being driven.
-        step_id: The step to look for.
-
-    Returns:
-        The signal, log name, and required artifact, or ``None`` when the evidence
-        is absent or unreadable. A blocked signal is not completion.
-    """
-    log_path = latest_run_log(run.run_dir, step_id)
-    if log_path is None:
-        return None
-    try:
-        text = log_text(log_path.read_bytes())
-    except OSError:
-        return None
-    step = run.steps[step_id]
-    when = list(step["when"]) if "when" in step else None
-    signal = find_signal(text, when)
-    if signal is None or is_blocked(signal_head(signal)):
-        return None
-    required = step.get("require_file")
-    if isinstance(required, str) and required:
-        try:
-            candidate = require_inside(run.run_dir, required, "required artifact")
-        except Fail:
-            return None
-        if not candidate.is_file():
-            return None
-    return {"signal": signal, "log": log_path.name, "required_file": required}
-
-
-def _rewind_resume(run: Any, step_id: str) -> None:
-    """Point the resume state back at the repaired step.
-
-    ``mark_done`` advances the resume target. The repair must not start the next
-    step on this tick, so the target is restored while its output stays written.
-
-    Args:
-        run: The run being driven.
-        step_id: The repaired step.
-
-    Raises:
-        Fail: The resume state is missing or unreadable.
-    """
-    path = run.run_dir / "resume.json"
-    snapshot = require_mapping(
-        read_json(path), "resume.json", f"cannot read {path.name}"
-    )
-    if snapshot.get("current") == step_id:
-        return
-    write_json_atomic(path, dict(snapshot, current=step_id))
-
-
-def _utc_now() -> str:
-    """Return the current UTC time in the run's recorded format."""
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def already_completed(run: Any, step_id: str) -> dict[str, Any] | None:
