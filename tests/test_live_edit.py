@@ -48,6 +48,7 @@ class TestRoundEdit:
         self,
         build: Any,
         tmp_path: Path,
+        all_installed: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The running process honors the edit and never writes the file back."""
