@@ -113,7 +113,9 @@ def _warn_once(text: str) -> None:
     note(text)
 
 
-def _check_counter_shape(step_id: str, recorded: dict[str, Any]) -> None:
+def _check_counter_shape(
+    step_id: str, recorded: dict[str, Any], label: str | None = None
+) -> None:
     """Stop on a saved counter field that is present but the wrong type.
 
     A harness-only edit leaves the counters alone, so a well-typed counter is
@@ -123,19 +125,21 @@ def _check_counter_shape(step_id: str, recorded: dict[str, Any]) -> None:
     Args:
         step_id: The step the entry belongs to, for the message.
         recorded: The saved entry.
+        label: The plan file's path, for the fix line; ``None`` in memory.
 
     Raises:
         Fail: A counter field is present but not the right type.
     """
+    prefix = f"plan: fix {label}: " if label else "plan: "
     for key in ("index", "offset", "next_count"):
         value = recorded.get(key)
         if value is not None and (
             isinstance(value, bool) or not isinstance(value, int)
         ):
-            raise Fail(f"plan: saved {step_id} counters are unusable")
+            raise Fail(f"{prefix}saved {step_id} counters are unusable")
     skipped = recorded.get("skipped")
     if skipped is not None and not isinstance(skipped, list):
-        raise Fail(f"plan: saved {step_id} counters are unusable")
+        raise Fail(f"{prefix}saved {step_id} counters are unusable")
 
 
 def derive_saved_entry(
@@ -175,7 +179,7 @@ def derive_saved_entry(
     if not isinstance(harness, str) or not harness:
         return None
     where = f"{label}: saved {step_id}" if label else f"saved {step_id}"
-    _check_counter_shape(step_id, recorded)
+    _check_counter_shape(step_id, recorded, label)
     try:
         validate_harness(harness, f"plan: {where} harness")
     except Fail as err:

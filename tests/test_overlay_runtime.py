@@ -184,7 +184,7 @@ def test_resume_rejects_malformed_saved_overlay_entry(
     else:
         plan["steps"]["s"]["index"] = True
     save_plan(run.run_dir, plan)
-    with pytest.raises(Fail, match="plan: saved s"):
+    with pytest.raises(Fail, match=r"plan: .*saved s"):
         plan_harnesses(run, lookup=always("opencode"))
 
 

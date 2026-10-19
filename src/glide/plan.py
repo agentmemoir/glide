@@ -197,15 +197,16 @@ def saved_options(
     """
     if not use_saved or step_id not in recorded:
         return run.options(step_id, lookup)
+    saved_path = plan_path(run.run_dir)
+    prefix = f"plan: fix {saved_path}: " if saved_path else "plan: "
     entry = maybe_record(recorded[step_id])
     if entry is None:
-        raise Fail(f"plan: saved {step_id} must be an object")
+        raise Fail(f"{prefix}saved {step_id} must be an object")
     options = entry.get("options")
     if options is None:
         return run.options(step_id, lookup)
     if not isinstance(options, list) or not options:
-        raise Fail(f"plan: saved {step_id} options must be a nonempty list")
-    saved_path = plan_path(run.run_dir)
+        raise Fail(f"{prefix}saved {step_id} options must be a nonempty list")
     label = f"{saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
     chosen = entry.get("harness")
     result: list[dict[str, Any]] = []
