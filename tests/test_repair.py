@@ -136,13 +136,17 @@ class TestRepairTickAtTheCli:
     ) -> None:
         """No terminal marker and no cleared resume state on the repair tick."""
         run = build_run(build, {"s": one_step()}, tmp_path)
+        plan = run.plan
+        assert plan is not None
         _finished(run, "s", "S_DONE")
         snapshot = _snapshot("s")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+        def unchanged_plan(*_: Any, **__: Any) -> tuple[dict[str, Any], bool]:
+            return plan, False
+
         monkeypatch.setattr("glide.runner_app._lookup", lambda: _lookup)
-        monkeypatch.setattr(
-            "glide.runner_app.plan_harnesses", lambda *args, **kwargs: (run.plan, False)
-        )
+        monkeypatch.setattr("glide.runner_app.plan_harnesses", unchanged_plan)
         monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
         args = SimpleNamespace(fresh=False, customize_harness=False, resume=True)
 
