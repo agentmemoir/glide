@@ -61,9 +61,10 @@ KILL_S = 5.0
 # the signal can only be near its end.
 TAIL_BYTES = 65536
 
-# When the log stops growing with no signal, print the exact recovery line to
-# stderr so a forgotten signal never sits silent. There is no timeout: the step
-# runs until it signals, and only the operator stops a step.
+# When the log stops growing with no signal, write the exact recovery line to
+# the run's `reminders.log` so a forgotten signal never sits silent. There is
+# no timeout: the step runs until it signals, and only the operator stops a
+# step.
 IDLE_NUDGE_S = 300.0
 
 # TUI auto-submit: `opencode --prompt` pre-fills the input box but does not send

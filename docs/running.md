@@ -13,7 +13,7 @@ The installed `glide` console script and `python -m glide` are the same entry po
 
 **stdout is always machine-readable JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, and the whole `--dry-run` report are on stderr. The engine's own step lines are in the run's `reminders.log`, so they cannot be painted over an agent's screen.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, the pty-unavailable notice, and the whole `--dry-run` report are on stderr. The engine's own step lines are in the run's `reminders.log`, so they cannot be painted over an agent's screen.
 
 | code | meaning |
 |---|---|
@@ -97,7 +97,7 @@ An empty `reminders.log` means no gate fired and nothing was sent either.
 
 **Every engine line goes to that file, not to your terminal.** A coding agent's program owns the terminal, and a plain line painted over its screen cannot be read or selected. A gate line records something the engine did *not* do, and there is nothing for you to do about it: no action, and no answer you can give that changes what the engine does next. It is kept there so that a later question—“why did no reminder arrive?”—has a file to answer it.
 
-The rule, rather than a list, because lines are added over time: **a line about the step goes to the run's sidecar.** Stderr keeps the agent's own console, the step banner, the resume notice, and the attach-mode announcement. A delivered reminder and the quiet-interval recovery line ask for a decision, so they live in `<run_dir>/reminders.log` rather than on the terminal, because a coding agent owns that terminal.
+The rule, rather than a list, because lines are added over time: **a line about the step goes to the run's sidecar.** Stderr keeps the agent's own console, the step banner, the resume notice, the attach-mode announcement, and the pty-unavailable notice. A delivered reminder and the quiet-interval recovery line ask for a decision, so they live in `<run_dir>/reminders.log` rather than on the terminal, because a coding agent owns that terminal.
 
 **A keystroke only counts if it looks like typing.** A recent printable keystroke holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do not, so on an unattended host they cannot delay the reminder to a finished agent.
 
