@@ -142,6 +142,8 @@ Every message names the step and the key, so the fix is obvious from the error a
 | `resume.json` | Where to continue. Deleted on a clean finish. |
 | `ledger.json` | The authoritative completion record. |
 | `run.json` | The terminal marker, including the hooks that ran. |
+| `result.json` | The stable outcome record a caller watches; written for every outcome. |
+| `repair.json` | The two-tick repair marker, while a repair is pending or failed. |
 | `.pending-commit.json` | The crash journal. Present only mid-commit. |
 
 `resume.json` is written before every invocation and after every routing decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure, or a blocked ending, because those are the cases where the operator needs to come back.
