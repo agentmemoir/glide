@@ -127,6 +127,93 @@ class TestTwoTickRepair:
         assert second["state"] == "completed"
         assert not (run.run_dir / REPAIR_FILENAME).exists()
 
+    def test_a_lost_saved_output_stops_as_own_state_damage(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A stored entry whose output vanished is damage, not a repair case."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        assert drive(run, run.pipe, _forbid_harness, resumed=snapshot)["state"] == (
+            REPAIR_PENDING
+        )
+        without_output = dict(resume_of(run.run_dir), outputs={})
+        (run.run_dir / "resume.json").write_text(json.dumps(without_output))
+
+        with pytest.raises(Fail, match="output is gone"):
+            drive(run, run.pipe, _forbid_harness, resumed=without_output)
+
+    def test_a_lost_ledger_entry_repairs_again_instead_of_advancing(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """A saved output without its entry is repaired from evidence again."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        assert drive(run, run.pipe, _forbid_harness, resumed=snapshot)["state"] == (
+            REPAIR_PENDING
+        )
+        with_output = resume_of(run.run_dir)
+        (run.run_dir / "ledger.json").unlink()
+
+        second = drive(run, run.pipe, _forbid_harness, resumed=with_output)
+        assert second["state"] == REPAIR_PENDING
+        assert ledger_of(run.run_dir)["steps"]["s"]["via"] == "auto-repair"
+
+    def test_a_corrupt_repair_record_is_handled(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """An unreadable marker must not stop the tick that would replace it."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        _finished(run, "s", "S_DONE")
+        snapshot = _snapshot("s")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        (run.run_dir / REPAIR_FILENAME).write_text("{not json")
+
+        outcome = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+        assert outcome["state"] == REPAIR_PENDING
+        assert not (run.run_dir / REPAIR_FILENAME).exists()
+
+    def test_a_moved_git_commit_never_stops_the_tick(
+        self, build: Any, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """The recorded commit is advisory: the tick routes on the entry alone."""
+        steps = {
+            "developer": edge_step(DEVELOPER_DONE="adversary"),
+            "adversary": one_step(),
+        }
+        run = build_run(build, steps, tmp_path)
+        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        snapshot = _snapshot("developer")
+        (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        assert drive(run, run.pipe, _forbid_harness, resumed=snapshot)["state"] == (
+            REPAIR_PENDING
+        )
+        ledger = ledger_of(run.run_dir)
+        ledger["steps"]["developer"]["git_head"] = "a" * 40
+        (run.run_dir / "ledger.json").write_text(json.dumps(ledger))
+
+        def moved(repo: Path) -> str:
+            return "b" * 40
+
+        monkeypatch.setattr("glide.ledger.git_head", moved)
+
+        def invoke(
+            harness: str,
+            task_path: Path,
+            log_path: Path,
+            *,
+            nonce: str | None = None,
+            **_: Any,
+        ) -> tuple[str, dict[str, Any]]:
+            log_path.write_text(f"done\nADVERSARY_DONE {nonce}\n")
+            return log_path.read_text(), {}
+
+        second = drive(run, run.pipe, invoke, resumed=resume_of(run.run_dir))
+        assert second["state"] == "completed"
+
 
 class TestRepairTickAtTheCli:
     """A repair tick is a normal no-launch tick, not a finished run."""
