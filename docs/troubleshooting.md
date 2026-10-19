@@ -80,9 +80,9 @@ A non-`*_BLOCKED*` signal must carry the nonce appended to the task file, as its
 
 ## Ledger authority fail
 
-**Symptom.** A message naming a step whose output "changed since completion", whose artifact changed, or whose recorded commit moved.
+**Symptom.** A message naming a step whose output "changed since completion" or whose artifact changed.
 
-**Cause.** The ledger re-proves every entry against the current state on resume, so a doctored or drifted run directory is caught rather than trusted.
+**Cause.** The ledger re-proves every entry against the current state on resume, so a doctored or drifted run directory is caught rather than trusted. The recorded commit is advisory and never raises this error.
 
 **Fix.** Read the failure: it names which pin moved. Then use the recovery flags, which report before they change anything:
 
@@ -92,7 +92,7 @@ glide run --pipeline pipeline.yaml --migrate-ledger    # backfill task pointers
 glide run --pipeline pipeline.yaml --repin-head --repin-reason "…"
 ```
 
-`docs/ledger.md` covers what each one does.
+`--repin-head` updates the recorded commit for the audit trail; it does not change any output or artifact proof. `docs/ledger.md` covers what each one does.
 
 ## A check reports `skipped`
 
