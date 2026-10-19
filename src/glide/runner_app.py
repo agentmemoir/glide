@@ -5,9 +5,9 @@
 This is the order of operations for one ``glide run``, and the order is the design.
 
 1. **Ledger maintenance**, if asked for, before anything else touches the run.
-2. **The harness plan is decided before the job starts.** A step with nothing
-   installed, or a plan the operator declines, must stop the run *before* the
-   ``pre_run`` hook has run — so nothing has been claimed, synced, or notified.
+2. **The harness plan is decided before the job starts.** A plan this run
+   cannot honour must stop it before the ``pre_run`` hook has claimed,
+   synced, or notified anything.
 3. **The plan is written to disk before the first harness starts.** The plan names
    the model for every stage; an unsaved plan must not start a job.
 4. **The ``pre_run`` hook gates the run.** A host's claim, its sync, its policy
@@ -115,10 +115,10 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
 def _hold_saved_map(run: Run) -> None:
     """Load the saved map for ``--mark-done``, holding the last good on a bad read.
 
-    The map is read tolerantly: an unreadable map warns once and holds the last
-    good harness — the entry the driver last read, else the sidecar snapshot of
-    the map the driver wrote — and never falls back to a rotation-derived
-    harness, because the ledger must not record a harness nobody chose.
+    An unreadable map warns once and holds the last good harness — the entry
+    the driver last read, else the sidecar snapshot — and never falls back to
+    a rotation-derived harness: the ledger must not record a harness nobody
+    chose.
 
     Args:
         run: The run being advanced.
@@ -143,7 +143,7 @@ def recover(run: Run, args: Any) -> int:
         args: The parsed command-line arguments.
 
     Returns:
-        ``0`` when the step advanced or reached a terminal state, ``1`` otherwise.
+        ``0`` when the step advanced, else ``1``.
     """
     step_id, signal = args.mark_done
     _hold_saved_map(run)
@@ -168,13 +168,11 @@ def live(run: Run, args: Any) -> int:
         The process exit code.
 
     Raises:
-        Fail: The run already finished, a resume target is unproven, or the
-            driver itself failed.
+        Fail: The run already finished, or the driver failed.
     """
     guard_finished(run, getattr(args, "fresh", False))
     resumed = load_resume(run, args)
-    # Deciding the map before the pre_run hook is deliberate: a plan this run
-    # cannot honour must stop it having claimed anything.
+    # Deciding the map before the pre_run hook stops it claiming anything.
     fresh = bool(getattr(args, "fresh", False))
     replan = bool(getattr(args, "replan", False))
     customize = bool(getattr(args, "customize_harness", False))
@@ -182,8 +180,8 @@ def live(run: Run, args: Any) -> int:
     preserved = preserve_owner_edit(run.run_dir, fresh)
     if preserved is None and resumed is not None and not replan:
         # A plain resume after a crash between the --fresh archive and the
-        # save finds no map but a staged copy: repair from the copy instead of
-        # steering the operator into --replan, which would discard the edit.
+        # save finds a staged copy: repair from it instead of steering the
+        # operator into --replan, which would discard the edit.
         preserved = repair_staged_plan(run.run_dir)
     _check_resumed_map(run, resumed, replan)
     if preserved is not None:
@@ -221,8 +219,6 @@ def live(run: Run, args: Any) -> int:
     if run.overlay_path is not None:
         note(f"harness overlay: {run.overlay_path}")
     note(render_plan(plan, run.run_dir / PLAN_FILENAME))
-    # The stat is noted after every write above, so the first round's re-read
-    # does not churn on the map this process just wrote.
     run.mark_plan_stat()
     run.hook("pre_run", state="starting")
 
@@ -232,9 +228,8 @@ def live(run: Run, args: Any) -> int:
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
         # A repair tick launched nothing and finished nothing, but the caller
-        # needs a durable, stable outcome: write result.json and keep the resume
-        # state. No run.json terminal marker is written, so the run stays open
-        # and the next tick re-proves the repair and advances.
+        # needs a durable, stable outcome: write result.json, keep the resume
+        # state, and leave no run.json marker so the next tick re-proves it.
         write_outcome(run, outcome)
         emit(outcome)
         return EXIT_OK
@@ -250,9 +245,8 @@ def live(run: Run, args: Any) -> int:
 def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -> None:
     """Stop a resume whose harness map is missing, rather than re-deciding.
 
-    Absence is a new run; but a run that is resuming had a map, and silently
-    deciding a new one would switch a stage's model after part of the run
-    already went. ``--replan`` is the documented way to re-decide anyway.
+    A resuming run had a map, and silently deciding a new one would switch a
+    stage's model after part of the run went. ``--replan`` re-decides anyway.
 
     Args:
         run: The run about to start.
@@ -260,8 +254,7 @@ def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -
         replan: Whether the operator asked to re-decide the map.
 
     Raises:
-        Fail: The run is resuming, the map is missing, and ``--replan`` was
-            not given.
+        Fail: Resuming, map missing, and no ``--replan``.
     """
     if resumed is None or replan:
         return
@@ -275,8 +268,8 @@ def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -
 def _plan_file_exists(run: Run) -> bool:
     """Whether a saved plan file exists, as a fast path before planning.
 
-    The stat is only a shortcut. The guarantee is the ``O_EXCL`` create: a
-    process that loses the create re-reads the winner instead of replacing it.
+    The guarantee is the ``O_EXCL`` create: a process that loses the create
+    re-reads the winner instead of replacing it.
 
     Args:
         run: The run about to start.
@@ -293,9 +286,8 @@ def _decide_preserved(
 ) -> dict[str, Any]:
     """Re-decide a preserved owner map, filling only missing fields.
 
-    The kept map's harness strings and present step entries stay; a missing
-    ``index``, ``display``, ``offset``, ``next_count``, or ``skipped`` is
-    derived, which is fill-gaps rather than never-re-decide.
+    The kept map's harness strings and present step entries stay; missing
+    derived fields are filled, which is fill-gaps rather than never-re-decide.
 
     Args:
         run: The run being started over.
@@ -332,8 +324,8 @@ def _decide_preserved(
 def _lookup() -> Any:
     """Return the real PATH lookup, after extending PATH for harness installs.
 
-    The availability check and the invocation must see the same PATH, or a skip
-    could be decided against a PATH the harness would not have run under.
+    The availability check and the invocation must see the same PATH, or a
+    skip could be decided against a PATH the harness would not have run under.
 
     Returns:
         The ``which`` callable.

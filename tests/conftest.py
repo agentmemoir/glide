@@ -27,6 +27,7 @@ from __future__ import annotations
 import stat
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -47,6 +48,48 @@ from builders import (
     write_stage,
 )
 from exec_tempdir import make_exec_dir
+from glide.pipeline import load
+from glide.run import Run
+
+
+def _invoke(seen: list[str]) -> Any:
+    """Build an invoke stub that records each harness it ran, then signals."""
+    base = stub_invoke({"s": "S_DONE"})
+
+    def invoke(harness: str, *args: Any, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        seen.append(harness)
+        return base(harness, *args, **kwargs)
+
+    return invoke
+
+
+def run_for(path: Path) -> Run:
+    """Return a run over the built pipeline, with its own run directory."""
+    pipe = load(path)
+    root = path.parent
+    run_dir = root / "rd"
+    run_dir.mkdir(exist_ok=True)
+    return Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+
+
+def run_args(**overrides: Any) -> SimpleNamespace:
+    """Return the CLI arguments one execute tick reads."""
+    return SimpleNamespace(
+        fresh=overrides.pop("fresh", False), customize_harness=False, **overrides
+    )
+
+
+def stub_engine(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stub the PATH lookup and the harness invocation, and return the recorder."""
+
+    def stub_lookup(name: str) -> str:
+        """Report every stub binary as installed."""
+        return f"/stub/{name}"
+
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: stub_lookup)
+    seen: list[str] = []
+    monkeypatch.setattr("glide.invoke.invoke", _invoke(seen))
+    return seen
 
 
 def pytest_configure(config: pytest.Config) -> None:

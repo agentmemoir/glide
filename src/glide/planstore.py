@@ -173,9 +173,10 @@ def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
     """Persist a run's plan, and snapshot the bytes beside it.
 
     A write failure fails the run: the plan names the model for every stage, so
-    an unsaved plan must not start the job. The sidecar snapshot is best-effort:
-    a failed snapshot only costs the next run its owner-edit detection, which
-    then keeps the map rather than re-deciding over it.
+    an unsaved plan must not start the job. The sidecar is written after the
+    map and is best-effort: a crash between the two leaves the snapshot
+    describing the older map, which fails toward keeping on the next
+    ``--fresh`` — the safe direction, accepted explicitly.
 
     Args:
         run_dir: The run directory, or ``None`` for an in-memory run.
