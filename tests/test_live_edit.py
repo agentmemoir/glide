@@ -1,0 +1,155 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""The driver never writes over an owner's edit of ``harnesses.json``.
+
+Source: ``glide/runner_app.py``, ``glide/planstore.py``. The map is written
+only where the rules allow — a new map, ``--customize-harness``, or a
+``--fresh`` decision — and every write also records a sidecar snapshot of the
+bytes the driver wrote. A ``--fresh`` retry keeps an owner-edited map, filling
+only its missing fields; an unedited map keeps today's re-decide.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
+from glide.cliparse import EXIT_OK
+from glide.pipeline import load
+from glide.planstore import DRIVER_FILENAME, preserve_owner_edit, staged_path
+from glide.run import Run
+from glide.runner_app import execute
+from steps import one_step
+
+
+def _invoke(seen: list[str]) -> Any:
+    """Build an invoke stub that records each harness it ran, then signals."""
+    base = stub_invoke({"s": "S_DONE"})
+
+    def invoke(harness: str, *args: Any, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        seen.append(harness)
+        return base(harness, *args, **kwargs)
+
+    return invoke
+
+
+def _run(path: Path) -> Run:
+    """Return a run over the built pipeline, with its own run directory."""
+    pipe = load(path)
+    root = path.parent
+    run_dir = root / "rd"
+    run_dir.mkdir(exist_ok=True)
+    return Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+
+
+def _args(**overrides: Any) -> SimpleNamespace:
+    """Return the CLI arguments one execute tick reads."""
+    return SimpleNamespace(
+        fresh=overrides.pop("fresh", False), customize_harness=False, **overrides
+    )
+
+
+def _stub_engine(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stub the PATH lookup and the harness invocation, and return the recorder."""
+    monkeypatch.setattr(
+        "glide.runner_app._lookup", lambda: lambda name: f"/stub/{name}"
+    )
+    seen: list[str] = []
+    monkeypatch.setattr("glide.invoke.invoke", _invoke(seen))
+    return seen
+
+
+class TestNoWriteBack:
+    """A saved map is never replaced by the driver."""
+
+    def test_a_run_leaves_the_saved_bytes_untouched(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The second run over an existing map writes nothing."""
+        path = build({"s": one_step()})
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        assert execute(run, _args()) == EXIT_OK
+        saved = (run.run_dir / "harnesses.json").read_bytes()
+        (run.run_dir / "run.json").unlink()
+        assert execute(run, _args()) == EXIT_OK
+        assert (run.run_dir / "harnesses.json").read_bytes() == saved
+
+
+class TestFreshKeepsOwnerEdit:
+    """A ``--fresh`` retry restores an owner-edited map, filling only gaps."""
+
+    def _run_once_with_an_edit(self, build: Any, monkeypatch: Any) -> tuple[Run, dict]:
+        """Run once to completion, then edit only the harness id."""
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        assert execute(run, _args()) == EXIT_OK
+        plan_file = run.run_dir / "harnesses.json"
+        edited = json.loads(plan_file.read_text())
+        edited["steps"]["s"].pop("display")
+        edited["steps"]["s"]["harness"] = HARNESS_B
+        plan_file.write_text(json.dumps(edited))
+        return run, edited
+
+    def test_the_retry_keeps_the_edited_id(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The new directory keeps the edit, fills the gap, and invokes it."""
+        run, _edited = self._run_once_with_an_edit(build, monkeypatch)
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(fresh=True)) == EXIT_OK
+        kept = json.loads((run.run_dir / "harnesses.json").read_text())
+        assert kept["steps"]["s"]["harness"] == HARNESS_B
+        assert kept["steps"]["s"]["display"] == "Beta Two"
+        assert seen == [HARNESS_B]
+        assert not staged_path(run.run_dir).exists()
+        assert (run.run_dir / DRIVER_FILENAME).exists()
+
+    def test_a_crash_before_the_restore_repairs_from_the_staged_copy(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The staged bytes survive the archive and restore on the next try."""
+        run, _edited = self._run_once_with_an_edit(build, monkeypatch)
+        assert preserve_owner_edit(run.run_dir, fresh=True) is not None
+        import shutil
+
+        shutil.rmtree(run.run_dir)
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(fresh=True)) == EXIT_OK
+        kept = json.loads((run.run_dir / "harnesses.json").read_text())
+        assert kept["steps"]["s"]["harness"] == HARNESS_B
+        assert seen == [HARNESS_B]
+
+    def test_an_unedited_map_still_re_decides(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A map matching the driver's snapshot re-decides from the rotation."""
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        assert execute(run, _args()) == EXIT_OK
+        seen = _stub_engine(monkeypatch)
+        assert execute(run, _args(fresh=True)) == EXIT_OK
+        fresh = json.loads((run.run_dir / "harnesses.json").read_text())
+        # Run one accepted A, so the rotation counter moved to 1 and the fresh
+        # decision lands on B — proof the map was re-decided, not kept.
+        assert fresh["steps"]["s"]["harness"] == HARNESS_B
+        assert seen == [HARNESS_B]

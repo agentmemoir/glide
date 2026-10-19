@@ -21,6 +21,7 @@ from typing import Any
 from glide.authority import load_ledger
 from glide.jsonio import sha_str
 from glide.outcomerecord import RESULT_FILENAME
+from glide.plan import save_plan
 from glide.runner_app import execute
 from steps import one_step
 from test_authority import build_run
@@ -81,6 +82,7 @@ def _synthetic_run(build: Any, tmp_path: Path, monkeypatch: Any) -> Any:
             }
         )
     )
+    save_plan(run.run_dir, plan)
     invoked: list[str] = []
 
     def invoke(

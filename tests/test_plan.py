@@ -164,7 +164,7 @@ class TestPlanPersistence:
         (tmp_path / "harnesses.json").write_text(
             json.dumps({"version": PLAN_VERSION + 1, "steps": {}})
         )
-        with pytest.raises(Fail, match="unusable shape"):
+        with pytest.raises(Fail, match="expected version 1 and a steps mapping"):
             load_plan(tmp_path)
 
     def test_render_names_every_skip(self) -> None:

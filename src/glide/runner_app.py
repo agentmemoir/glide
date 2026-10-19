@@ -37,10 +37,19 @@ from glide.harness.registry import default_lookup, ensure_harness_path
 from glide.markdone import mark_done
 from glide.migration import audit, migrate
 from glide.outcomerecord import write_outcome
-from glide.plan import plan_harnesses, render_plan, save_plan
+from glide.plan import decide_plan, plan_harnesses, render_plan
 from glide.planprompt import prompt_plan
+from glide.planstore import (
+    PLAN_FILENAME,
+    checked_plan,
+    create_plan,
+    plan_path,
+    preserve_owner_edit,
+    restore_staged_plan,
+    save_plan,
+)
+from glide.preview import preview
 from glide.recovery import REPAIR_PENDING
-from glide.render import render_task
 from glide.router import drive
 from glide.run import Run
 from glide.runprep import (
@@ -118,94 +127,6 @@ def _write_failed_outcome(run: Run, err: Fail) -> None:
         return
 
 
-def preview(run: Run, args: Any) -> int:
-    """Validate a pipeline and print every rendered prompt, invoking nothing.
-
-    A preview shows the same harness map a live run would use, and optionally
-    prompts for it, but saves nothing: a previewed choice is not kept.
-
-    The report is operator prose on stderr and the payload is JSON on stdout, so
-    the output contract holds here as it does for every other command: a CI job
-    that previews a pipeline parses stdout exactly as it parses a finished run.
-
-    The payload names no run and no file, because a preview writes nothing: the
-    step rows carry the plan, and the task path is reported in the prose for the
-    person who is about to run the pipeline for real.
-
-    Args:
-        run: The run to preview.
-        args: The parsed command-line arguments.
-
-    Returns:
-        ``0`` when the pipeline validates and every step renders.
-    """
-    # A preview has no completions, so prior-step context cannot come from a
-    # ledger. Turning this off stops a preview demanding authority it has no way
-    # to have.
-    run.require_authoritative = False
-    plan, _changed = plan_harnesses(
-        run, fresh=getattr(args, "fresh", False), lookup=_lookup()
-    )
-    if getattr(args, "customize_harness", False):
-        prompt_plan(run, plan, run.display_any)
-    run.plan = plan
-    if run.overlay_path is not None:
-        note(f"harness overlay: {run.overlay_path}")
-    note(render_plan(plan) + "\n  (dry run: nothing saved)")
-    steps = [_preview_step(run, step_id, plan, args) for step_id in run.steps]
-    note("dry-run ok: pipeline validates, all steps render")
-    emit({"state": "dry_run", "steps": steps})
-    return EXIT_OK
-
-
-def _preview_step(
-    run: Run, step_id: str, plan: dict[str, Any], args: Any
-) -> dict[str, Any]:
-    """Report one step's preview as prose, and return its payload row.
-
-    Args:
-        run: The run being previewed.
-        step_id: The step to preview.
-        plan: The run's harness plan.
-        args: The parsed command-line arguments.
-
-    Returns:
-        The step's row for the preview payload. The row describes the plan; the
-        rendered prompt itself is only ever displayed. ``--show-prompts`` is a
-        display flag, so it must not change the payload's shape.
-    """
-    entry = plan["steps"][step_id]
-    prompt = render_task(run, step_id, harness_name=entry["display"])
-    options = [option["harness"] for option in entry["options"]]
-    task_file = f"{run.run_dir}/{step_id}-task-r1.md"
-    lines = [
-        f"===== step {step_id} =====",
-        f"harness: {options}",
-        f"planned: {entry['harness']} ({entry['display']})",
-    ]
-    if entry["skipped"]:
-        lines.append(
-            "  skipped (CLI binary not on PATH): "
-            + ", ".join(
-                f"{item['harness']} ({item['missing_binary']})"
-                for item in entry["skipped"]
-            )
-        )
-    lines.append(f"prompt: {len(prompt.encode())} bytes -> {task_file}")
-    note("\n".join(lines))
-    row: dict[str, Any] = {
-        "step": step_id,
-        "planned": entry["harness"],
-        "display": entry["display"],
-        "options": options,
-        "skipped": entry["skipped"],
-        "prompt_bytes": len(prompt.encode()),
-    }
-    if getattr(args, "show_prompts", False):
-        note(prompt)
-    return row
-
-
 def recover(run: Run, args: Any) -> int:
     """Record a finished-but-unsignalled step and advance the run.
 
@@ -245,23 +166,44 @@ def live(run: Run, args: Any) -> int:
     resumed = load_resume(run, args)
     # Deciding the map before the pre_run hook is deliberate: a plan this run
     # cannot honour must stop it having claimed anything.
-    plan, changed = plan_harnesses(
-        run,
-        fresh=getattr(args, "fresh", False),
-        offsets=plan_offsets(run, resumed),
-        lookup=_lookup(),
-    )
-    if getattr(args, "customize_harness", False):
+    fresh = bool(getattr(args, "fresh", False))
+    replan = bool(getattr(args, "replan", False))
+    customize = bool(getattr(args, "customize_harness", False))
+    had_saved = _plan_file_exists(run)
+    preserved = preserve_owner_edit(run.run_dir, fresh)
+    _check_resumed_map(run, resumed, replan)
+    if preserved is not None:
+        plan = _decide_preserved(run, preserved, resumed)
+    else:
+        plan, _changed = plan_harnesses(
+            run,
+            fresh=fresh or replan,
+            offsets=plan_offsets(run, resumed),
+            lookup=_lookup(),
+        )
+    if customize:
         prompt_plan(run, plan, run.display_any)
     run.plan = plan
 
-    archive_fresh(run, getattr(args, "fresh", False))
+    archive_fresh(run, fresh)
     run.run_dir.mkdir(parents=True, exist_ok=True)
-    if changed:
+    if preserved is not None:
+        restore_staged_plan(run.run_dir)
+    # The driver writes the map only where the rules allow: a new map, an
+    # explicit --customize-harness, or a --fresh decision. A saved map is never
+    # replaced, so an owner edit survives the run untouched.
+    if preserved is not None or fresh or replan or customize:
         save_plan(run.run_dir, plan)
+    elif not had_saved and not create_plan(run.run_dir, plan):
+        # Another process won the O_EXCL create: re-read the winner and use it
+        # rather than replacing it.
+        plan, _changed = plan_harnesses(
+            run, offsets=plan_offsets(run, resumed), lookup=_lookup()
+        )
+        run.plan = plan
     if run.overlay_path is not None:
         note(f"harness overlay: {run.overlay_path}")
-    note(render_plan(plan, run.run_dir / "harnesses.json"))
+    note(render_plan(plan, run.run_dir / PLAN_FILENAME))
     run.hook("pre_run", state="starting")
 
     from glide.invoke import invoke
@@ -283,6 +225,79 @@ def live(run: Run, args: Any) -> int:
         clear_resume(run)
     emit(outcome)
     return EXIT_OK if state == "completed" else EXIT_TERMINAL
+
+
+def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -> None:
+    """Stop a resume whose harness map is missing, rather than re-deciding.
+
+    Absence is a new run; but a run that is resuming had a map, and silently
+    deciding a new one would switch a stage's model after part of the run
+    already went. ``--replan`` is the documented way to re-decide anyway.
+
+    Args:
+        run: The run about to start.
+        resumed: The resume snapshot, when the run is continuing.
+        replan: Whether the operator asked to re-decide the map.
+
+    Raises:
+        Fail: The run is resuming, the map is missing, and ``--replan`` was
+            not given.
+    """
+    if resumed is None or replan:
+        return
+    path = plan_path(run.run_dir)
+    if path is not None and not path.is_file():
+        raise Fail(
+            f"plan: fix {path}: harness map is missing; add --replan to re-decide"
+        )
+
+
+def _plan_file_exists(run: Run) -> bool:
+    """Whether a saved plan file exists, as a fast path before planning.
+
+    The stat is only a shortcut. The guarantee is the ``O_EXCL`` create: a
+    process that loses the create re-reads the winner instead of replacing it.
+
+    Args:
+        run: The run about to start.
+
+    Returns:
+        Whether the plan file exists.
+    """
+    path = plan_path(run.run_dir)
+    return path is not None and path.is_file()
+
+
+def _decide_preserved(
+    run: Run, preserved: bytes, resumed: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Re-decide a preserved owner map, filling only missing fields.
+
+    The kept map's harness strings and present step entries stay; a missing
+    ``index``, ``display``, ``offset``, ``next_count``, or ``skipped`` is
+    derived, which is fill-gaps rather than never-re-decide.
+
+    Args:
+        run: The run being started over.
+        preserved: The owner-edited map's bytes, staged before the archive.
+        resumed: The resume snapshot, when continuing.
+
+    Returns:
+        The plan.
+
+    Raises:
+        Fail: The preserved bytes do not parse or have an unusable shape.
+    """
+    path = plan_path(run.run_dir)
+    if path is None:
+        raise Fail("plan: the run has no run directory to keep a harness map in")
+    try:
+        saved = checked_plan(json.loads(preserved), path)
+    except ValueError as err:
+        raise Fail(f"plan: the kept harness map does not parse ({err})") from err
+    return decide_plan(
+        run, saved=saved, offsets=plan_offsets(run, resumed), lookup=_lookup()
+    )
 
 
 def _lookup() -> Any:

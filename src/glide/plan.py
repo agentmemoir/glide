@@ -35,15 +35,15 @@ from typing import Any, Protocol, cast
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, is_harness_available
-from glide.jsonio import as_record, maybe_record, read_json, write_json_atomic
+from glide.jsonio import as_record, maybe_record
 from glide.planentry import planned_entry, validate_saved_harnesses
-
-# The plan file, inside the run directory.
-PLAN_FILENAME = "harnesses.json"
-
-# Plan format version. Bumped when the entry shape changes incompatibly, so an
-# old plan is refused rather than half-understood.
-PLAN_VERSION = 1
+from glide.planstore import (  # noqa: F401 - re-exported for callers of glide.plan
+    PLAN_FILENAME,
+    PLAN_VERSION,
+    load_plan,
+    plan_path,
+    save_plan,
+)
 
 # The top-level plan keys compared to decide whether a save is needed.
 COMPARED_KEYS = ("steps", "source", "rotation_key", "pipeline", "harness_overlay")
@@ -94,19 +94,6 @@ class StepSource(Protocol):
             One option mapping per declared harness id.
         """
         ...
-
-
-def plan_path(run_dir: Path | None) -> Path | None:
-    """Where a run's plan lives.
-
-    Args:
-        run_dir: The run directory, or ``None`` when the run has none yet.
-
-    Returns:
-        The plan path, or ``None``. A caller driving a run entirely in memory
-        keeps its plan in memory and writes nothing.
-    """
-    return None if run_dir is None else Path(run_dir) / PLAN_FILENAME
 
 
 def decide_plan(
@@ -235,62 +222,6 @@ def plan_harnesses(
         saved.get(key) != plan.get(key) for key in COMPARED_KEYS
     )
     return plan, changed
-
-
-def load_plan(run_dir: Path | None) -> dict[str, Any] | None:
-    """Read a run's saved plan, failing closed on anything unusable.
-
-    Args:
-        run_dir: The run directory, or ``None`` for an in-memory run.
-
-    Returns:
-        The saved plan, or ``None`` when there is none.
-
-    Raises:
-        Fail: The file exists but is unreadable, unparseable, or the wrong
-            version. Replanning instead would switch a stage's model after part
-            of that stage already ran.
-    """
-    path = plan_path(run_dir)
-    if path is None:
-        return None
-    data = read_json(path)
-    if data is None:
-        return None
-    record = maybe_record(data)
-    if (
-        record is None
-        or record.get("version") != PLAN_VERSION
-        or not isinstance(record.get("steps"), dict)
-    ):
-        raise Fail(
-            f"plan: {PLAN_FILENAME} has an unusable shape (expected version "
-            f"{PLAN_VERSION} and a steps mapping); delete it to replan this run"
-        )
-    return record
-
-
-def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
-    """Persist a run's plan.
-
-    A write failure fails the run: the plan names the model for every stage, so
-    an unsaved plan must not start the job.
-
-    Args:
-        run_dir: The run directory, or ``None`` for an in-memory run.
-        plan: The plan to write.
-
-    Raises:
-        Fail: The run has no directory, or the file could not be written.
-    """
-    path = plan_path(run_dir)
-    if path is None:
-        raise Fail("plan: the run has no run directory to save the harness map into")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(path, plan)
-    except (Fail, OSError) as err:
-        raise Fail(f"plan: cannot write {PLAN_FILENAME} ({err})") from err
 
 
 def render_plan(plan: dict[str, Any], path: Path | None = None) -> str:
