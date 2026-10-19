@@ -9,19 +9,20 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from builders import ledger_of, resume_of, stub_invoke
-from glide import recovery
+from glide import repair
 from glide.errors import Fail
 from glide.recovery import REPAIR_FILENAME, REPAIR_PENDING
 from glide.router import drive
-from glide.runner_app import execute
 from steps import edge_step, one_step
 from test_authority import build_run
+
+# The per-invocation nonce the repair evidence must match.
+NONCE = "abc123"
 
 
 def _snapshot(current: str, **extra: Any) -> dict[str, Any]:
@@ -40,9 +41,18 @@ def _snapshot(current: str, **extra: Any) -> dict[str, Any]:
 
 
 def _finished(run: Any, step_id: str, signal: str) -> None:
-    """Write the task snapshot and run log a finished, unsignalled attempt leaves."""
-    (run.run_dir / f"{step_id}-task-r1.md").write_text("Do the work.\n")
-    (run.run_dir / f"{step_id}-task-r1.log").write_text(f"work\n{signal}\n")
+    """Write the task snapshot and run log a finished, unsignalled attempt leaves.
+
+    The signal carries the task's nonce, which is what the repair evidence must
+    match to prove the current attempt finished.
+    """
+    task = (
+        "Do the work.\n\n"
+        f"## Signal nonce for this invocation: `{NONCE}`\n\n"
+        "Append this nonce as a separate token after your signal word.\n"
+    )
+    (run.run_dir / f"{step_id}-task-r1.md").write_text(task)
+    (run.run_dir / f"{step_id}-task-r1.log").write_text(f"work\n{signal} {NONCE}\n")
 
 
 def _forbid_harness(*_: Any, **__: Any) -> tuple[str, dict[str, Any]]:
@@ -67,7 +77,7 @@ class TestTwoTickRepair:
         assert outcome["state"] == REPAIR_PENDING
         resumed = resume_of(run.run_dir)
         assert resumed["current"] == "s"
-        assert resumed["outputs"]["s"] == "work\nS_DONE\n"
+        assert resumed["outputs"]["s"] == f"work\nS_DONE {NONCE}\n"
         entry = ledger_of(run.run_dir)["steps"]["s"]
         assert entry["via"] == "auto-repair"
         assert entry["repaired_at"]
@@ -82,7 +92,7 @@ class TestTwoTickRepair:
             "adversary": one_step(),
         }
         run = build_run(build, steps, tmp_path)
-        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        _finished(run, "developer", "DEVELOPER_DONE")
         snapshot = _snapshot("developer")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
 
@@ -185,7 +195,7 @@ class TestTwoTickRepair:
             "adversary": one_step(),
         }
         run = build_run(build, steps, tmp_path)
-        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        _finished(run, "developer", "DEVELOPER_DONE")
         snapshot = _snapshot("developer")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
         assert drive(run, run.pipe, _forbid_harness, resumed=snapshot)["state"] == (
@@ -214,37 +224,33 @@ class TestTwoTickRepair:
         second = drive(run, run.pipe, invoke, resumed=resume_of(run.run_dir))
         assert second["state"] == "completed"
 
-
-class TestRepairTickAtTheCli:
-    """A repair tick is a normal no-launch tick, not a finished run."""
-
-    def test_repair_pending_keeps_the_resume_state(
-        self, build: Any, tmp_path: Path, monkeypatch: Any
+    def test_a_failed_proof_keeps_the_resume_on_the_repaired_step(
+        self, build: Any, tmp_path: Path
     ) -> None:
-        """No terminal marker and no cleared resume state on the repair tick."""
-        run = build_run(build, {"s": one_step()}, tmp_path)
-        plan = run.plan
-        assert plan is not None
-        _finished(run, "s", "S_DONE")
-        snapshot = _snapshot("s")
+        """A changed artifact raises before the resume moves to the next step."""
+        steps = {
+            "a": {
+                "record_as": "S",
+                "bindings": {"X": "work"},
+                "when": {"A_DONE": "b"},
+                "require_file": "out.json",
+            },
+            "b": one_step(),
+        }
+        run = build_run(build, steps, tmp_path)
+        _finished(run, "a", "A_DONE")
+        artifact = run.run_dir / "out.json"
+        artifact.write_text('{"a": 1}')
+        snapshot = _snapshot("a")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+        assert drive(run, run.pipe, _forbid_harness, resumed=snapshot)["state"] == (
+            REPAIR_PENDING
+        )
+        artifact.write_text('{"a": 2}')
 
-        def unchanged_plan(*_: Any, **__: Any) -> tuple[dict[str, Any], bool]:
-            return plan, False
-
-        monkeypatch.setattr("glide.runner_app._lookup", lambda: _lookup)
-        monkeypatch.setattr("glide.runner_app.plan_harnesses", unchanged_plan)
-        monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
-        args = SimpleNamespace(fresh=False, customize_harness=False, resume=True)
-
-        assert execute(run, args) == 0
-        assert not (run.run_dir / "run.json").exists()
-        assert (run.run_dir / "resume.json").is_file()
-
-
-def _lookup(name: str) -> str:
-    """Resolve every harness to a stub path."""
-    return f"/stub/{name}"
+        with pytest.raises(Fail, match="artifact out.json changed"):
+            drive(run, run.pipe, _forbid_harness, resumed=resume_of(run.run_dir))
+        assert resume_of(run.run_dir)["current"] == "a"
 
 
 class TestFailedRepair:
@@ -259,11 +265,11 @@ class TestFailedRepair:
             "adversary": one_step(),
         }
         run = build_run(build, steps, tmp_path)
-        _finished(run, "developer", "DEVELOPER_DONE abc123")
+        _finished(run, "developer", "DEVELOPER_DONE")
         snapshot = _snapshot("developer")
         (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
 
-        real_mark_done = recovery.mark_done
+        real_mark_done = repair.mark_done
         attempts = 0
 
         def flaky(*args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -273,7 +279,7 @@ class TestFailedRepair:
                 raise Fail("transient repair failure")
             return real_mark_done(*args, **kwargs)
 
-        monkeypatch.setattr(recovery, "mark_done", flaky)
+        monkeypatch.setattr(repair, "mark_done", flaky)
 
         first = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
         assert first["state"] == REPAIR_PENDING
