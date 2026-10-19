@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.harness.overlay import Overlay
-from glide.harness.registry import binary_for, is_harness_available
+from glide.harness.registry import binary_for, harness_lookup, is_harness_available
 from glide.planstore import plan_path
 
 
@@ -148,9 +148,9 @@ class HarnessLookup:
 
         Args:
             step_id: The step about to be invoked.
-            lookup: The ``which`` implementation; defaults to the real PATH.
+            lookup: The ``which`` implementation; defaults to the engine's PATH
+                lookup.
         """
-        from glide.harness.registry import default_lookup
         from glide.jsonio import maybe_record
         from glide.plan import saved_options
         from glide.planentry import planned_entry
@@ -170,7 +170,7 @@ class HarnessLookup:
         if saved is None:
             # The map vanished mid-run: keep the entry this step already ran.
             return
-        lk = lookup or default_lookup
+        lk = lookup or harness_lookup
         saved_steps = maybe_record(saved.get("steps")) or {}
         overlay_plan = bool(self.plan.get("harness_overlay"))
         options = saved_options(self, step_id, saved_steps, lk, overlay_plan)
@@ -231,18 +231,18 @@ class HarnessLookup:
 
         Args:
             offsets: Rotation offsets for steps that need a decision.
-            lookup: The ``which`` implementation to use.
+            lookup: The ``which`` implementation; defaults to the engine's PATH
+                lookup.
 
         Returns:
             The plan.
         """
-        from glide.harness.registry import default_lookup
         from glide.plan import plan_harnesses
 
         if self.plan is None:
             chosen = offsets if offsets is not None else dict(self.harness_use)
             self.plan, _changed = plan_harnesses(
-                self, offsets=chosen, lookup=lookup or default_lookup
+                self, offsets=chosen, lookup=lookup or harness_lookup
             )
             self.mark_plan_stat()
         return self.plan

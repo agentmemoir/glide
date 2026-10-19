@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The dry run: validate a pipeline and print every prompt, invoking nothing.
 
-Split from :mod:`glide.runner_app` because a preview is its own outcome with
+Split from the run application because a preview is its own outcome with
 its own output contract: operator prose on stderr, a JSON payload on stdout,
 and nothing written — a previewed choice is not kept.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from glide.cliparse import EXIT_OK, emit, note
+from glide.harness.registry import harness_lookup
 from glide.plan import plan_harnesses, render_plan
 from glide.planprompt import prompt_plan
 from glide.render import render_task
@@ -43,12 +44,10 @@ def preview(run: Run, args: Any) -> int:
     # ledger. Turning this off stops a preview demanding authority it has no way
     # to have.
     run.require_authoritative = False
-    from glide.runner_app import _lookup  # noqa: PLC0415 - app glue, avoids the cycle
-
     plan, _changed = plan_harnesses(
         run,
         fresh=getattr(args, "fresh", False) or getattr(args, "replan", False),
-        lookup=_lookup(),
+        lookup=harness_lookup,
     )
     if getattr(args, "customize_harness", False):
         prompt_plan(run, plan, run.display_any)

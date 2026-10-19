@@ -36,7 +36,7 @@ def test_dry_run_names_sibling_overlay_and_effective_model(
         return "/stub/opencode" if name == "opencode" else None
 
     monkeypatch.setattr(
-        "glide.runner_app.default_lookup",
+        "glide.harness.registry.default_lookup",
         lookup,
     )
     pipe = build({"s": one_step()}, inputs={"run_number": 1})

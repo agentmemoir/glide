@@ -33,7 +33,7 @@ from glide.cliparse import (
     note,
 )
 from glide.errors import Aborted, Fail
-from glide.harness.registry import default_lookup, ensure_harness_path
+from glide.harness.registry import harness_lookup
 from glide.markdone import mark_done
 from glide.migration import audit, migrate
 from glide.outcomerecord import write_failed_outcome, write_outcome
@@ -224,7 +224,7 @@ def live(run: Run, args: Any) -> int:
 
     from glide.invoke import invoke
 
-    outcome = drive(run, run.pipe, invoke, resumed)
+    outcome = drive(run, run.pipe, invoke, resumed, lookup=_lookup())
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
         # A repair tick launched nothing and finished nothing, but the caller
@@ -322,16 +322,15 @@ def _decide_preserved(
 
 
 def _lookup() -> Any:
-    """Return the real PATH lookup, after extending PATH for harness installs.
+    """Return the engine's PATH lookup, after extending PATH for harness installs.
 
-    The availability check and the invocation must see the same PATH, or a
-    skip could be decided against a PATH the harness would not have run under.
+    The name stays because the suite patches it; the lookup itself lives in the
+    harness registry, so there is one PATH-aware lookup, not two.
 
     Returns:
         The ``which`` callable.
     """
-    ensure_harness_path()
-    return default_lookup
+    return harness_lookup
 
 
 def payload(value: Any) -> str:
