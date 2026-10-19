@@ -24,6 +24,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
+from glide.errors import Fail
 from glide.jsonio import maybe_record, write_json_atomic
 
 # The stable outcome record, beside the run's terminal marker.
@@ -87,6 +88,19 @@ def write_outcome(run: Any, outcome: dict[str, Any]) -> None:
         Fail: The record could not be written.
     """
     write_json_atomic(Path(run.run_dir) / RESULT_FILENAME, outcome_record(run, outcome))
+
+
+def write_failed_outcome(run: Any, err: Fail) -> None:
+    """Best-effort stable ``failed`` record when the engine itself fails.
+
+    Args:
+        run: The run that failed.
+        err: The failure.
+    """
+    try:
+        write_json_atomic(Path(run.run_dir) / RESULT_FILENAME, failed_record(str(err)))
+    except Exception:  # noqa: BLE001 - a failure record must not mask the error
+        return
 
 
 def failed_record(reason: str) -> dict[str, Any]:

@@ -101,9 +101,15 @@ def mark_done(
         target = skip_target(run, step_id, step, {}) or target
     _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
 
-    # The harness that did the work is the one planned before this step's
-    # invocation, so the plan is the authority here too.
-    harness = run.harness_for(step_id)
+    # The harness that did the work is the one the saved map names for this step.
+    # There is no rotation fallback: an unreadable map is held from the last
+    # good entry, and a ledger row must never name a harness nobody chose.
+    steps = (run.plan or {}).get("steps")
+    entry = steps.get(step_id) if isinstance(steps, dict) else None
+    harness = entry.get("harness") if isinstance(entry, dict) else None
+    if not isinstance(harness, str) or not harness:
+        raise Fail(f"--mark-done: no saved harness entry for step {step_id!r}")
+    harness = str(harness)
     agent = run.display_name(step_id, harness)
     run.outputs[step_id] = text
     task_path = _task_path(run, step_id, log_path)

@@ -121,25 +121,6 @@ class HarnessLookup:
             return str(entry["harness"])
         return self.harnesses(step_id)[0]
 
-    def harness_for(self, step_id: str) -> str:
-        """Return a step's harness without consuming anything.
-
-        Used for attributing work that already finished. It reports the saved
-        plan rather than probing the live PATH, because the saved plan is what the
-        run decided and the router invokes from that same map.
-
-        Args:
-            step_id: The step to look at.
-
-        Returns:
-            The harness id.
-        """
-        entry = (self.plan or {}).get("steps", {}).get(step_id)
-        if entry:
-            return str(entry["harness"])
-        declared = self.harnesses(step_id)
-        return declared[self.harness_use.get(step_id, 0) % len(declared)]
-
     def mark_plan_stat(self) -> None:
         """Record the plan file's identity, so a later round re-reads on change."""
         path = plan_path(self.run_dir)

@@ -36,13 +36,15 @@ from glide.errors import Aborted, Fail
 from glide.harness.registry import default_lookup, ensure_harness_path
 from glide.markdone import mark_done
 from glide.migration import audit, migrate
-from glide.outcomerecord import write_outcome
+from glide.outcomerecord import write_failed_outcome, write_outcome
 from glide.plan import decide_plan, plan_harnesses, render_plan
 from glide.planprompt import prompt_plan
 from glide.planstore import (
     PLAN_FILENAME,
     checked_plan,
     create_plan,
+    load_driver_plan,
+    load_plan,
     plan_path,
     preserve_owner_edit,
     restore_staged_plan,
@@ -106,25 +108,32 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_INTERRUPTED
     except Fail as err:
         on_interrupt(run, best_effort=True)
-        _write_failed_outcome(run, err)
+        write_failed_outcome(run, err)
         emit(config_error_payload(err))
         return EXIT_CONFIG
 
 
-def _write_failed_outcome(run: Run, err: Fail) -> None:
-    """Best-effort stable ``failed`` record when the engine itself fails.
+def _hold_saved_map(run: Run) -> None:
+    """Load the saved map for ``--mark-done``, holding the last good on a bad read.
+
+    The map is read tolerantly: an unreadable map warns once and holds the last
+    good harness — the entry the driver last read, else the sidecar snapshot of
+    the map the driver wrote — and never falls back to a rotation-derived
+    harness, because the ledger must not record a harness nobody chose.
 
     Args:
-        run: The run that failed.
-        err: The failure.
+        run: The run being advanced.
     """
-    from glide.jsonio import write_json_atomic
-    from glide.outcomerecord import RESULT_FILENAME, failed_record
-
     try:
-        write_json_atomic(run.run_dir / RESULT_FILENAME, failed_record(str(err)))
-    except Exception:  # noqa: BLE001 - a failure record must not mask the error
+        saved = load_plan(run.run_dir)
+    except Fail as err:
+        note(f"plan: {err}; holding the last good harness")
+        saved = None
+    if saved is not None:
+        run.plan = saved
         return
+    if run.plan is None:
+        run.plan = load_driver_plan(run.run_dir)
 
 
 def recover(run: Run, args: Any) -> int:
@@ -138,6 +147,7 @@ def recover(run: Run, args: Any) -> int:
         ``0`` when the step advanced or reached a terminal state, ``1`` otherwise.
     """
     step_id, signal = args.mark_done
+    _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
     write_result(run, outcome)
     if outcome["state"] != BLOCKED:

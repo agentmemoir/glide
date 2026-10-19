@@ -18,6 +18,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
 from conftest import ledger_of, resume_of
 from glide.cliparse import EXIT_OK
@@ -145,6 +147,72 @@ class TestMarkDoneRotation:
         assert recover(run, args) == EXIT_OK
 
         assert load_rotation(root, "rk")["s"] == 9
+
+
+class TestMarkDoneSavedMap:
+    """``--mark-done`` records the saved map's harness, never a rotation pick."""
+
+    def _failed_run(self, build: Any, monkeypatch: Any) -> Any:
+        """Run once to a failed attempt, so a resume state and a map exist."""
+        from glide.cliparse import EXIT_CONFIG
+        from glide.runner_app import execute
+
+        path = build({"s": one_step()})
+        write_stage(
+            path.parent / "stages",
+            "s.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        monkeypatch.setattr(
+            "glide.runner_app._lookup", lambda: lambda name: f"/stub/{name}"
+        )
+        monkeypatch.setattr("glide.invoke.invoke", stub_invoke(fail_steps=["s"]))
+        root = path.parent
+        pipe = load(path)
+        run_dir = root / "rd"
+        run_dir.mkdir(exist_ok=True)
+        run = Run(pipe, root, {"run_number": 1}, run_dir, root, "rk")
+        assert execute(run, SimpleNamespace(fresh=False, customize_harness=False)) == (
+            EXIT_CONFIG
+        )
+        return run
+
+    def test_a_harness_only_edit_is_what_the_ledger_records(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The edited id is the harness recorded, with no rotation fallback."""
+        run = self._failed_run(build, monkeypatch)
+        plan_file = run.run_dir / "harnesses.json"
+        edited = json.loads(plan_file.read_text())
+        edited["steps"]["s"]["harness"] = HARNESS_B
+        plan_file.write_text(json.dumps(edited))
+
+        args = SimpleNamespace(mark_done=("s", "S_DONE"), force=False)
+        assert recover(run, args) == EXIT_OK
+
+        record = ledger_of(run.run_dir)["steps"]["s"]
+        assert record["harness"] == HARNESS_B
+
+    def test_an_unreadable_map_warns_and_holds_the_last_good(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The sidecar snapshot's harness is recorded, with one warning."""
+        run = self._failed_run(build, monkeypatch)
+        (run.run_dir / "harnesses.json").write_text("{broken")
+
+        args = SimpleNamespace(mark_done=("s", "S_DONE"), force=False)
+        assert recover(run, args) == EXIT_OK
+
+        record = ledger_of(run.run_dir)["steps"]["s"]
+        assert record["harness"] == HARNESS_A
+        err = capsys.readouterr().err
+        assert "holding the last good harness" in err
+        assert "harnesses.json" in err
 
 
 def _drive_once(path: Path, key: str, run_name: str) -> str:
