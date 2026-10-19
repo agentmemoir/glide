@@ -15,7 +15,7 @@ LINE_LIMIT  := 350
 
 .DEFAULT_GOAL := help
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
-        test test-verbose coverage coverage-html \
+        test test-verbose test-no-harness coverage coverage-html \
         lines prose leakscan noexecscan check verify example-dryrun example-selftest \
         selftest fuzz autoexit workers build clean distclean
 
@@ -73,6 +73,42 @@ test: ## Run the test suite
 test-verbose: ## Run the test suite with per-test names
 	$(RUN) pytest -v
 
+# The suite must pass on a machine with no harness CLI installed. The engine
+# finds a harness on PATH and prepends $HOME/.local/bin and $HOME/.opencode/bin
+# to it, so a scratch HOME with empty install directories and a PATH that holds
+# no harness tool hides every harness from the run. A test that only passes
+# with the developer's own tools then fails here, on this machine, instead of
+# on a CI runner.
+#
+# `uv` stays reachable, because `uv run` needs it: its real path is saved
+# before PATH is scrubbed. The uv cache stays reachable too, so a run that has
+# to touch the environment does not download into a scratch cache.
+#
+# Only the harness tools are hidden. Git keeps its global configuration, which
+# the suite reads: the leak scan asks git whether a path is ignored, and that
+# answer comes from the global excludes file. The scratch HOME links the real
+# global configuration files, so the run sees the same git the developer sees.
+# The scratch HOME is removed when the target ends.
+test-no-harness: ## Run the test suite with no harness CLI installed
+	@printf 'running the test suite with no harness CLI installed\n'
+	@uv_bin=$$(command -v uv) || { printf 'uv is not on PATH\n' >&2; exit 1; }; \
+	cache=$$("$$uv_bin" cache dir) || exit 1; \
+	real_home=$$HOME; \
+	scratch=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf "$$scratch"' 0; \
+	mkdir -p "$$scratch/.local/bin" "$$scratch/.opencode/bin" || exit 1; \
+	for f in .gitconfig .config/git/config; do \
+		if [ -f "$$real_home/$$f" ]; then \
+			mkdir -p "$$scratch/$$(dirname "$$f")" || exit 1; \
+			ln -s "$$real_home/$$f" "$$scratch/$$f" || exit 1; \
+		fi; \
+	done; \
+	export PATH=/usr/local/bin:/usr/bin:/bin HOME="$$scratch" UV_CACHE_DIR="$$cache"; \
+	"$$uv_bin" run python -c 'import shutil, sys; from glide.harness.registry import KNOWN_CLIS, ensure_harness_path; ensure_harness_path(); found = sorted(c for c in KNOWN_CLIS if shutil.which(c)); print("harness CLIs visible:", ", ".join(found) or "none"); sys.exit(1 if found else 0)' \
+		|| { printf 'a harness CLI is still visible\n' >&2; exit 1; }; \
+	"$$uv_bin" run pytest -q
+	@printf 'the test suite passed with no harness CLI installed\n'
+
 coverage: ## Run the suite and print a line-coverage report
 	$(RUN) pytest -q --cov=glide --cov-report=term-missing
 
@@ -125,8 +161,13 @@ noexecscan: ## Fail if a test bypasses the probed (noexec-safe) temporary storag
 	@$(RUN) pytest -q tests/test_noexec_policy.py
 	@printf 'clean\n'
 
-check: lint fmt-check typecheck typecheck-strict lines prose test ## The full local gate
-	@printf '\ncheck: lint, format, types, strict types, line limit, and tests all passed\n'
+# The gate runs the suite with no harness CLI installed, not the plain run.
+# The scrubbed run is the stronger one: a test that only passes with the
+# developer's own tools fails in it. The plain run stays available as `make
+# test`. Both together take 72 seconds here, over the 60-second budget for
+# this gate, so the gate keeps the stronger run only.
+check: lint fmt-check typecheck typecheck-strict lines prose test-no-harness ## The full local gate
+	@printf '\ncheck: lint, format, types, strict types, line limit, and the tests without any harness CLI all passed\n'
 
 verify: check leakscan noexecscan ## The full gate plus the leak and noexec scans
 	@printf '\nverify: everything passed. Committing is a separate, explicit step.\n'
