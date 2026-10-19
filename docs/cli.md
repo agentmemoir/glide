@@ -6,7 +6,7 @@ One codebase, two ways in: the installed `glide` console script and `python -m g
 
 **stdout is always JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, every idle warning, and the whole `--dry-run` report are on stderr. A dry run follows the same contract as every other command: the payload on stdout is the plan.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, and the whole `--dry-run` report are on stderr. The engine's own step lines are in the run's `reminders.log` instead, so they never land on an agent's screen. A dry run follows the same contract as every other command: the payload on stdout is the plan.
 
 A refusal is an outcome like any other, so it carries a payload too. All four pipeline commands answer a missing `--pipeline` with a `config_error` payload, and so does a usage error the argument parser refuses itself. A `--pipeline` path that cannot be read answers with a payload instead of a traceback: `config_error` at exit `2` on `run`, `selftest`, and `doctor`, and the worker-contract error report at exit `1` on `check-workers`.
 

@@ -13,7 +13,7 @@ The installed `glide` console script and `python -m glide` are the same entry po
 
 **stdout is always machine-readable JSON. Operator-facing prose goes to stderr.**
 
-That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, every idle warning, and the whole `--dry-run` report are on stderr.
+That split is what lets a host script parse a result without scraping human text, and it is why the harness plan, the step banner, the harness's own console, the resume notice, and the whole `--dry-run` report are on stderr. The engine's own step lines are in the run's `reminders.log`, so they cannot be painted over an agent's screen.
 
 | code | meaning |
 |---|---|
@@ -73,13 +73,13 @@ A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: 
 
 A step runs until it signals. There is no timeout, because only the operator stops a step. But silence is ambiguous—“still working” and “finished and never wrote the signal” look the same from outside—so:
 
-- After a quiet interval the engine prints the **exact** command to write the signal, not a description of it. An operator who has to reconstruct the quoting will get it wrong, and a wrong signal line is worse than none.
+- After a quiet interval the engine writes the **exact** command to write the signal to the run's `reminders.log`, not a description of it. The line sits in the run directory rather than on the terminal, because a coding agent owns that terminal and a plain line painted over its screen cannot be read or selected. A person who has to reconstruct the quoting will get it wrong, and a wrong signal line is worse than none.
 - That line **leads with a liveness check, not with the command.** A silent screen is not evidence of a finished agent: a TUI can sit through a long thinking block emitting nothing at all, with no progress indicator. Compare the console capture size twice, 30 s apart, and treat a growing capture as an agent still working.
 - On the pty path it also types a short reminder into the harness's own input. The reminder can never complete a step: its text carries no nonce and no token ending in `BLOCKED`, it is only ever sent to a CLI whose permissions are already auto-approved, it is skipped when the console tail looks like a confirmation prompt or still shows turn markers, and a recent operator keystroke holds it off for `OPERATOR_GRACE_S`. If the TUI accepts the text and drops the Enter, the engine presses Enter again—see the caveat below.
 
 ### The Reminder Is Best-Effort, and the Audit Says Why
 
-`reminders.log` in the run directory records **every** decision, not only the deliveries. A line naming a gate means the message was suppressed, and by what:
+`reminders.log` in the run directory records **every** decision, not only the deliveries. The quiet-interval recovery line goes there too, beside the gate decisions. A line naming a gate means the message was suppressed, and by what:
 
 | Gate | Meaning |
 | --- | --- |
@@ -95,9 +95,9 @@ A step runs until it signals. There is no timeout, because only the operator sto
 
 An empty `reminders.log` means no gate fired and nothing was sent either.
 
-**A gate line goes to that file, not to your terminal.** It records something the engine did *not* do, and there is nothing for you to do about it: no action, and no answer you can give that changes what the engine does next. It is kept there so that a later question—“why did no reminder arrive?”—has a file to answer it.
+**Every engine line goes to that file, not to your terminal.** A coding agent's program owns the terminal, and a plain line painted over its screen cannot be read or selected. A gate line records something the engine did *not* do, and there is nothing for you to do about it: no action, and no answer you can give that changes what the engine does next. It is kept there so that a later question—“why did no reminder arrive?”—has a file to answer it.
 
-The rule, rather than a list, because lines are added over time: **a line you can act on goes to stderr; a line that only records something the engine did not do stays in the sidecar.** A delivered reminder and the quiet-interval recovery line are on your terminal because they ask for a decision. Stderr is not reserved for those two—an attach mode that costs you a mechanism is announced too—but a line that is the same on every step of every run is recorded rather than printed.
+The rule, rather than a list, because lines are added over time: **a line about the step goes to the run's sidecar.** Stderr keeps the agent's own console, the step banner, the resume notice, and the attach-mode announcement. A delivered reminder and the quiet-interval recovery line ask for a decision, so they live in `<run_dir>/reminders.log` rather than on the terminal, because a coding agent owns that terminal.
 
 **A keystroke only counts if it looks like typing.** A recent printable keystroke holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do not, so on an unattended host they cannot delay the reminder to a finished agent.
 
@@ -142,7 +142,7 @@ The alternatives, and what each one does not fix, so the next change is chosen a
 | Type the text but never press Enter | cannot submit a human's fragment | the message is never delivered at all |
 | Deliver out of band, through the CLI's own API | immune to TUI submission state | needs a per-CLI sender; `nudge.deliver` is the seam |
 
-The chosen set is the one needing no TUI-specific knowledge. That is also its limit: everything here is best-effort, which is why the recovery line and `--mark-done` remain the operator's real tools.
+The chosen set is the one needing no TUI-specific knowledge. That is also its limit: everything here is best-effort, which is why the recovery line in `<run_dir>/reminders.log` and `--mark-done` remain the real tools.
 
 ## Host Behaviour
 
