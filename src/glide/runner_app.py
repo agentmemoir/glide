@@ -36,6 +36,7 @@ from glide.errors import Aborted, Fail
 from glide.harness.registry import default_lookup, ensure_harness_path
 from glide.markdone import mark_done
 from glide.migration import audit, migrate
+from glide.outcomerecord import write_outcome
 from glide.plan import plan_harnesses, render_plan, save_plan
 from glide.planprompt import prompt_plan
 from glide.recovery import REPAIR_PENDING
@@ -96,8 +97,25 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_INTERRUPTED
     except Fail as err:
         on_interrupt(run, best_effort=True)
+        _write_failed_outcome(run, err)
         emit(config_error_payload(err))
         return EXIT_CONFIG
+
+
+def _write_failed_outcome(run: Run, err: Fail) -> None:
+    """Best-effort stable ``failed`` record when the engine itself fails.
+
+    Args:
+        run: The run that failed.
+        err: The failure.
+    """
+    from glide.jsonio import write_json_atomic
+    from glide.outcomerecord import RESULT_FILENAME, failed_record
+
+    try:
+        write_json_atomic(run.run_dir / RESULT_FILENAME, failed_record(str(err)))
+    except Exception:  # noqa: BLE001 - a failure record must not mask the error
+        return
 
 
 def preview(run: Run, args: Any) -> int:
@@ -251,15 +269,16 @@ def live(run: Run, args: Any) -> int:
     outcome = drive(run, run.pipe, invoke, resumed)
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
-        # A repair tick launched nothing and finished nothing, but its state must
-        # be durable for the caller: write the result marker and keep the resume
-        # state, so the next tick re-proves the repair and advances. The marker is
-        # treated as resumable, like a blocked run.
-        write_result(run, outcome)
+        # A repair tick launched nothing and finished nothing, but the caller
+        # needs a durable, stable outcome: write result.json and keep the resume
+        # state. No run.json terminal marker is written, so the run stays open
+        # and the next tick re-proves the repair and advances.
+        write_outcome(run, outcome)
         emit(outcome)
         return EXIT_OK
     run.hook("post_run" if state != BLOCKED else "on_blocked", state=state)
     write_result(run, outcome)
+    write_outcome(run, outcome)
     if state != BLOCKED:
         clear_resume(run)
     emit(outcome)

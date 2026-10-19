@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The caller contract for a repair tick.
 
-``repair_pending`` is a normal no-launch outcome: the result marker is written
-with the repair reason, the resume state is kept, and the marker is treated as
-resumable, so the next tick re-proves the repair and advances.
+``repair_pending`` is a normal no-launch outcome: ``result.json`` carries the
+state and the repair reason, the resume state is kept, and no terminal
+``run.json`` marker is written, so the next tick re-proves the repair and
+advances.
 
-Source: ``glide/runner_app.py``, ``glide/runprep.py``, ``glide/recovery.py``.
+Source: ``glide/runner_app.py``, ``glide/outcomerecord.py``, ``glide/recovery.py``.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from glide.outcomerecord import RESULT_FILENAME
 from glide.recovery import REPAIR_PENDING
 from glide.runner_app import execute
 from steps import one_step
@@ -36,10 +38,10 @@ def _args() -> SimpleNamespace:
 class TestRepairTickAtTheCli:
     """A repair tick is a durable no-launch tick, not a finished run."""
 
-    def test_repair_pending_keeps_the_resume_state(
+    def test_repair_pending_writes_result_json_and_keeps_resume(
         self, build: Any, tmp_path: Path, monkeypatch: Any
     ) -> None:
-        """The tick writes the reason, launches nothing, and keeps resume."""
+        """The tick writes the reason to result.json, launches nothing, no run.json."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         plan = run.plan
         assert plan is not None
@@ -55,15 +57,18 @@ class TestRepairTickAtTheCli:
         monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
 
         assert execute(run, _args()) == 0
-        marker = json.loads((run.run_dir / "run.json").read_text())
-        assert marker["state"] == REPAIR_PENDING
-        assert marker["repair"]["status"] == "ok"
+        record = json.loads((run.run_dir / RESULT_FILENAME).read_text())
+        assert record["state"] == REPAIR_PENDING
+        assert record["step"] == "s"
+        assert record["via"] == "auto-repair"
+        assert isinstance(record["reason"], str) and record["reason"]
+        assert not (run.run_dir / "run.json").exists()
         assert (run.run_dir / "resume.json").is_file()
 
-    def test_the_next_tick_advances_past_the_marker(
+    def test_the_next_tick_resumes_and_writes_done(
         self, build: Any, tmp_path: Path, monkeypatch: Any
     ) -> None:
-        """The repair_pending marker is resumable: the next tick completes."""
+        """The paused run resumes from its state files and records done."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         plan = run.plan
         assert plan is not None
@@ -78,7 +83,14 @@ class TestRepairTickAtTheCli:
         monkeypatch.setattr("glide.runner_app.plan_harnesses", unchanged_plan)
         monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
         assert execute(run, _args()) == 0
+        assert json.loads((run.run_dir / RESULT_FILENAME).read_text())["state"] == (
+            REPAIR_PENDING
+        )
 
         assert execute(run, _args()) == 0
-        marker = json.loads((run.run_dir / "run.json").read_text())
-        assert marker["state"] == "completed"
+        record = json.loads((run.run_dir / RESULT_FILENAME).read_text())
+        assert record["state"] == "done"
+        assert record["step"] == "s"
+        assert json.loads((run.run_dir / "run.json").read_text())["state"] == (
+            "completed"
+        )

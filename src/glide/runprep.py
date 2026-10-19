@@ -40,18 +40,12 @@ RESUME_FILENAME = "resume.json"
 # A terminal state that still leaves the run resumable.
 BLOCKED = "blocked"
 
-# A repair tick launched nothing, so its marker is resumable too.
-REPAIR_PENDING = "repair_pending"
-
-# Result states that a fresh start drops instead of refusing.
-RESUMABLE_STATES = (BLOCKED, REPAIR_PENDING)
-
 
 def guard_finished(run: Run, fresh: bool) -> None:
     """Refuse to rerun a run that already finished.
 
-    A blocked run, and a run paused on a repair, *are* resumable, so their stale
-    terminal marker is dropped and the run falls through to the resume path.
+    A blocked run *is* resumable, so its stale terminal marker is dropped and the
+    run falls through to the resume path.
 
     Args:
         run: The run about to start.
@@ -67,7 +61,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
         state = json.loads(marker.read_text()).get("state", "?")
     except ValueError:
         state = "unparseable"
-    if state in RESUMABLE_STATES:
+    if state == BLOCKED:
         marker.unlink()
         return
     raise Fail(f"run already finished as {state}; --fresh to start over")
