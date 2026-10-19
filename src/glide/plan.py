@@ -157,7 +157,7 @@ def decide_plan(
         "steps": {
             sid: planned_entry(
                 sid,
-                _options(run, sid, recorded, lookup, overlay_plan),
+                saved_options(run, sid, recorded, lookup, overlay_plan),
                 int(offsets.get(sid, 0)),
                 recorded.get(sid),
                 lookup,
@@ -172,7 +172,7 @@ def decide_plan(
     return plan
 
 
-def _options(
+def saved_options(
     run: StepSource,
     step_id: str,
     recorded: dict[str, Any],
@@ -325,5 +325,6 @@ __all__ = [
     "plan_harnesses",
     "plan_path",
     "render_plan",
+    "saved_options",
     "save_plan",
 ]

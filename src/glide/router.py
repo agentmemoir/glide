@@ -103,6 +103,9 @@ def drive(
         if len(events) >= STEP_GUARD:
             raise Fail(f"routing loop exceeded {STEP_GUARD} steps (uncapped cycle?)")
         step = run.steps[current]
+        # An owner edit of the map takes effect here, at the step boundary:
+        # the entry for this invocation is re-read from the file if it changed.
+        run.refresh_plan(current)
         harness, skipped, used_index, next_count = run.select_harness(current)
         run.harness_use[current] = used_index
         run.visits[current] = run.visits.get(current, 0) + 1

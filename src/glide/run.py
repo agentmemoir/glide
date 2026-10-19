@@ -86,6 +86,7 @@ class Run(HarnessLookup):
         self.harness_use: dict[str, int] = {}
         self.prev_step: str | None = None
         self.plan: dict[str, Any] | None = None
+        self.plan_stat: tuple[int, int] | None = None
         self.persist_rotation = True
         # Once a live invocation begins, prior-step context must come from the
         # ledger rather than a planned rotation slot. A dry run turns this off,

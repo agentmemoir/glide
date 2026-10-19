@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from builders import HARNESS_A, HARNESS_B, stub_invoke, write_stage
-from glide.cliparse import EXIT_CONFIG, EXIT_OK
+from glide.cliparse import EXIT_CONFIG, EXIT_OK, EXIT_TERMINAL
 from glide.pipeline import load
 from glide.planstore import DRIVER_FILENAME, preserve_owner_edit, staged_path
 from glide.run import Run
@@ -136,6 +136,68 @@ class TestMissingMapOnResume:
         assert execute(run, _args()) == EXIT_OK
         assert (run.run_dir / "harnesses.json").exists()
         assert seen == [HARNESS_A]
+
+
+class TestRoundEdit:
+    """An edit between two rounds takes effect at the round boundary."""
+
+    def test_round_one_keeps_the_old_id_and_round_two_runs_the_edit(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The running process honors the edit and never writes the file back."""
+        steps = {
+            "loop": {
+                "record_as": "L",
+                "bindings": {"X": "work"},
+                "max_rounds": 2,
+                "on_exhausted": "rejected",
+                "when": {"L_DONE": "loop"},
+            }
+        }
+        path = build(steps, ends=["completed", "rejected"])
+        write_stage(
+            path.parent / "stages",
+            "loop.md",
+            harnesses=[HARNESS_A, HARNESS_B],
+            placeholders=["X"],
+        )
+        _stub_engine(monkeypatch)
+        run = _run(path)
+        seen: list[str] = []
+        base = stub_invoke({"loop": "L_DONE"})
+        plan_file = run.run_dir / "harnesses.json"
+        edited: dict[str, Any] = {}
+
+        def invoke(
+            harness: str,
+            task_path: Path,
+            log_path: Path,
+            *,
+            sid: str | None = None,
+            nonce: str | None = None,
+            **kwargs: Any,
+        ) -> tuple[str, dict[str, Any]]:
+            seen.append(harness)
+            if len(seen) == 1:
+                # The owner edits only the harness id while round one runs.
+                record = json.loads(plan_file.read_text())
+                record["steps"]["loop"]["harness"] = HARNESS_B
+                edited.update(record)
+                plan_file.write_text(json.dumps(record))
+            return base(harness, task_path, log_path, sid=sid, nonce=nonce, **kwargs)
+
+        monkeypatch.setattr("glide.invoke.invoke", invoke)
+        assert execute(run, _args()) == EXIT_TERMINAL
+
+        assert seen == [HARNESS_A, HARNESS_B]
+        outcome = json.loads((run.run_dir / "run.json").read_text())
+        by_round = [event["harness"] for event in outcome["events"]]
+        assert by_round == [HARNESS_A, HARNESS_B]
+        # No write-back: the file's bytes are exactly the owner's edit.
+        assert json.loads(plan_file.read_text()) == edited
 
 
 class TestFreshKeepsOwnerEdit:

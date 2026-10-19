@@ -204,6 +204,9 @@ def live(run: Run, args: Any) -> int:
     if run.overlay_path is not None:
         note(f"harness overlay: {run.overlay_path}")
     note(render_plan(plan, run.run_dir / PLAN_FILENAME))
+    # The stat is noted after every write above, so the first round's re-read
+    # does not churn on the map this process just wrote.
+    run.mark_plan_stat()
     run.hook("pre_run", state="starting")
 
     from glide.invoke import invoke

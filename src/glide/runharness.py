@@ -28,6 +28,7 @@ from typing import Any
 
 from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, is_harness_available
+from glide.planstore import plan_path
 
 
 class HarnessLookup:
@@ -38,6 +39,7 @@ class HarnessLookup:
     stages: dict[str, Any]
     harness_use: dict[str, int]
     plan: dict[str, Any] | None
+    plan_stat: tuple[int, int] | None
     persist_rotation: bool
     rotation_key: str
     repo: Path
@@ -138,6 +140,66 @@ class HarnessLookup:
         declared = self.harnesses(step_id)
         return declared[self.harness_use.get(step_id, 0) % len(declared)]
 
+    def mark_plan_stat(self) -> None:
+        """Record the plan file's identity, so a later round re-reads on change."""
+        path = plan_path(self.run_dir)
+        if path is None or not path.is_file():
+            self.plan_stat = None
+            return
+        stat = path.stat()
+        self.plan_stat = (stat.st_mtime_ns, stat.st_size)
+
+    def refresh_plan(
+        self, step_id: str, lookup: Callable[[str], str | None] | None = None
+    ) -> None:
+        """Re-read the saved plan's entry for one step when the file changed.
+
+        An owner may edit ``harnesses.json`` between two rounds of a loop, while
+        the run is live. The edit takes effect at the step boundary: the next
+        invocation of the step derives its entry from the edited map, and this
+        process never writes the file back. A bad re-read stops with the same
+        one line a start-up read raises; an unknown id holds the entry this
+        step already ran with.
+
+        Args:
+            step_id: The step about to be invoked.
+            lookup: The ``which`` implementation; defaults to the real PATH.
+        """
+        from glide.harness.registry import default_lookup
+        from glide.jsonio import maybe_record
+        from glide.plan import saved_options
+        from glide.planentry import planned_entry
+        from glide.planstore import load_plan, plan_path
+
+        path = plan_path(self.run_dir)
+        if path is None or not path.is_file():
+            return
+        stat = path.stat()
+        identity = (stat.st_mtime_ns, stat.st_size)
+        if identity == self.plan_stat:
+            return
+        self.plan_stat = identity
+        if self.plan is None:
+            return
+        saved = load_plan(self.run_dir)
+        if saved is None:
+            # The map vanished mid-run: keep the entry this step already ran.
+            return
+        lk = lookup or default_lookup
+        saved_steps = maybe_record(saved.get("steps")) or {}
+        overlay_plan = bool(self.plan.get("harness_overlay"))
+        options = saved_options(self, step_id, saved_steps, lk, overlay_plan)
+        planned = planned_entry(
+            step_id,
+            options,
+            self.harness_use.get(step_id, 0),
+            saved_steps.get(step_id),
+            lk,
+            label=str(path),
+            hold=maybe_record(self.plan["steps"].get(step_id)),
+        )
+        self.plan["steps"][step_id] = planned
+
     def select_harness(
         self, step_id: str
     ) -> tuple[str, list[tuple[str, str]], int, int]:
@@ -197,6 +259,7 @@ class HarnessLookup:
             self.plan, _changed = plan_harnesses(
                 self, offsets=chosen, lookup=lookup or default_lookup
             )
+            self.mark_plan_stat()
         return self.plan
 
 
