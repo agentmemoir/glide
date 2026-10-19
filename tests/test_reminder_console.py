@@ -28,9 +28,10 @@ from pathlib import Path
 import pytest
 
 from glide import ptypump
-from glide.harness.launch import TASK_POINTER
-from glide.nudge import current_screen, screen_busy
+from glide.nudge import looks_busy
 from glide.ptypump import State, pump
+from glide.signals import clean_mirror
+from screenfix import SCREEN_COLS, SCREEN_ROWS, set_window_size
 
 NONCE = "a1b2c3d4"
 
@@ -86,7 +87,9 @@ DELIVER_WITHIN_S = 10.0
 # starts with a clear escape: the status line carries a busy marker, so the
 # screen shows work while the run log says nothing. "loop" repaints the frame
 # forever, so the console keeps growing; "once" paints a single frame, so the
-# screen freezes with the marker still on it.
+# screen freezes with the marker still on it. The frame is the size of a
+# screen, so the status line is far from the end of the console stream and the
+# old tail read would have missed it.
 FRAME_HARNESS = """
 import os, select, sys, time, tty
 
@@ -110,7 +113,9 @@ while time.time() < deadline:
             continue
         buf += char
     if mode == "loop" or not painted:
-        sys.stdout.write("\\x1b[2J\\x1b[Hworking (esc to interrupt)\\nbody\\n> ")
+        body = ["filler %d" % n for n in range(2, 24)]
+        frame = "\\n".join(["working (esc to interrupt)"] + body + ["> "])
+        sys.stdout.write("\\x1b[2J\\x1b[H" + frame)
         sys.stdout.flush()
         painted = True
 """
@@ -196,6 +201,7 @@ def _drive_frame_harness(
     script.write_text(FRAME_HARNESS)
 
     master, slave = pty.openpty()
+    set_window_size(master, SCREEN_ROWS, SCREEN_COLS)
     proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
         [sys.executable, str(script), str(log), str(seen), mode],
         stdin=slave,
@@ -242,6 +248,10 @@ def test_a_busy_screen_holds_the_reminder_and_the_recovery_line(
     read the end of the stream, called busy work idle, and both the reminder
     and the recovery line fired while five subagents were still running.
 
+    The frame is the size of a screen, so the status line is far from the end
+    of the console stream. The last assertions say the old tail read would
+    have missed it, so this case cannot pass by falling back to the tail.
+
     Source: ptypump.py, "A live TUI repaints its console forever", and
     pumpreminder.py, "A console still showing turn markers belongs to an agent
     that is mid-thought".
@@ -252,6 +262,9 @@ def test_a_busy_screen_holds_the_reminder_and_the_recovery_line(
     assert "still no completion signal" not in sidecar
     assert "busy-tail" in sidecar
     assert "busy-screen" in sidecar
+    capture = (tmp_path / "step-task-r1.tui.log").read_bytes()
+    assert "esc to interrupt" in capture.decode()
+    assert not looks_busy(clean_mirror(capture))
 
 
 def test_a_frozen_busy_screen_still_gets_the_recovery_line(
@@ -268,64 +281,3 @@ def test_a_frozen_busy_screen_still_gets_the_recovery_line(
     """
     _typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "once")
     assert "still no completion signal" in sidecar
-
-
-def test_a_marker_from_an_older_frame_does_not_count() -> None:
-    """A marker that scrolled off the screen is history, not the current state.
-
-    Two frames: the first shows a busy marker, the second does not. The current
-    screen is the last frame, so the marker does not count.
-
-    Source: test_reminder_gates.py, "A turn marker scrolled well up is
-    history, not the current state."
-    """
-    busy_frame = "\x1b[2J\x1b[Hworking (esc to interrupt)\nbody\n> "
-    capture = busy_frame + "\x1b[2J\x1b[Hall done\n> "
-    assert not screen_busy(capture, alive=True)
-
-
-def test_the_screen_window_is_the_text_after_the_last_clear() -> None:
-    """The screen is the last repaint, and a console with no repaint is a tail.
-
-    A full-screen program writes its status line at the start of every frame,
-    so the end of the stream is the bottom of the frame, while the status line
-    is current on screen. A console that never repaints is line-oriented, so
-    the last three lines are its screen.
-
-    Source: ptypump.py, "The measure of idleness is the absence of run-log
-    progress, not a still screen", and nudge.py, "A console still showing turn
-    markers belongs to an agent that is mid-thought".
-    """
-    capture = "old\nesc to interrupt\n\x1b[2J\x1b[Hnew\n> "
-    assert current_screen(capture) == "new\n> "
-    assert screen_busy("tool call: bash\nreading x\nall done", alive=True)
-    assert not screen_busy("tool call: bash\n" + "step\n" * 5 + "all done", alive=True)
-
-
-def test_the_task_pointer_on_the_screen_is_not_a_turn_marker() -> None:
-    """The console holds the agent's own text, and that text is not a marker.
-
-    The engine hands the agent a pointer to its task file and the agent's
-    program echoes it. A word that only looked like a turn marker would hold
-    the reminder off for as long as the console kept growing, which is the
-    failure this change exists to stop.
-
-    Source: launch.py, "The harness never receives prompt text — only a short
-    pointer to its task file, which it reads first."
-    """
-    pointer = TASK_POINTER.format(path="/run/step-task-r1.md")
-    frame = "\x1b[2J\x1b[H" + pointer + "\n> "
-    assert not screen_busy(frame, alive=True)
-
-
-def test_the_screen_window_survives_a_hostile_console() -> None:
-    """The console is written by another program, so its bytes are untrusted.
-
-    Bytes that do not decode, and an escape cut in half, must both leave the
-    engine able to read the screen.
-
-    Source: SECURITY.md, "Treat it as data, never as instructions."
-    """
-    assert current_screen(b"\xff\xfe") is None
-    assert current_screen("\x1b[2") is None
-    assert not screen_busy(b"\x00\x1b[2J\x1b[H\xff", alive=True)

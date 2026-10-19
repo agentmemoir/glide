@@ -185,13 +185,15 @@ def current_screen(capture: bytes | bytearray | str) -> str | None:
     return clean_mirror(raw[resets[-1].end() :])
 
 
-def screen_busy(capture: bytes | bytearray | str, *, alive: bool) -> bool:
+def screen_busy(capture: bytes | bytearray | str, *, alive: bool, rows: int) -> bool:
     """Whether the current screen shows a turn in progress.
 
     Args:
         capture: The raw console capture.
         alive: Whether the console is still growing. A busy marker on a screen
             that stopped changing is a stall, not work, so it does not count.
+        rows: How many rows the screen has, as the pty reports them. ``0`` means
+            the pty did not say, and the frame's own line count is the bound.
 
     Returns:
         Whether the screen shows work that is still happening.
@@ -200,8 +202,37 @@ def screen_busy(capture: bytes | bytearray | str, *, alive: bool) -> bool:
         return False
     frame = current_screen(capture)
     if frame is None:
+        # A console that never repainted is line-oriented, so its last three
+        # lines are its screen.
         return looks_busy(clean_mirror(capture))
-    return _BUSY_RE.search(frame) is not None
+    return _BUSY_RE.search(_screen_window(frame, rows)) is not None
+
+
+def _screen_window(frame: str, rows: int) -> str:
+    """The part of a frame that is on the screen.
+
+    A screen is ``rows`` lines tall, and the rows come from the pty, so this is
+    a real bound and not a guess. A program that homes the cursor once and then
+    patches cells leaves every row it ever drew in the frame, so a marker that
+    scrolled off the top is still in that text. Reading only the last ``rows``
+    lines is what keeps such a stale marker from silencing the reminder and
+    the recovery line, which are the only way back from a stall.
+
+    When the pty did not say how tall the screen is, the frame's own line count
+    is the bound, because a frame a program drew is a screen.
+
+    Args:
+        frame: The text after the last repaint.
+        rows: The number of rows the screen has, or ``0`` when unknown.
+
+    Returns:
+        The last screen of the frame.
+    """
+    lines = frame.splitlines()
+    limit = rows if rows > 0 else len(lines)
+    if len(lines) <= limit:
+        return frame
+    return "\n".join(lines[-limit:])
 
 
 # The agent's full-screen program owns this terminal. A plain write from here

@@ -33,7 +33,7 @@ from glide.attach import (
     poll_stable,
     terminate,
 )
-from glide.ptysession import set_winsize
+from glide.ptysession import screen_rows, set_winsize
 from glide.quiet import QUIET_S, nudge_log, wanted_signal
 from glide.runlog import log_text
 from glide.signals import clean_mirror, find_console_signal, log_done
@@ -162,11 +162,14 @@ def pump(
         mirror = clean_mirror(state.mirror)
         # The current screen, not the end of the stream, says whether a turn is
         # running: a full-screen program writes its status line at the start of
-        # every frame. A marker counts only while the console still grows, so a
-        # frozen screen that shows one is a stall and is still reported.
+        # every frame. The screen is one window of rows, so a marker that
+        # scrolled off the top does not count. A marker counts only while the
+        # console still grows, so a frozen screen that shows one is a stall and
+        # is still reported.
         now = time.time()
         alive = now - state.last_console < QUIET_S
-        busy = nudge_mod.screen_busy(state.mirror, alive=alive)
+        rows = screen_rows(master)
+        busy = nudge_mod.screen_busy(state.mirror, alive=alive, rows=rows)
         # The run log and the console use different scanners, but each is the
         # same predicate the router applies to that channel, so a session the
         # engine would close is a session it can route.
