@@ -77,8 +77,11 @@ def check_models(
     Returns:
         One result per distinct harness id.
     """
+    from glide.harness.launch import resolve_harness
+
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
+    model_indexes: dict[tuple[str, str], list[int]] = {}
     for step_id in run.steps:
         harnesses = (
             harnesses_by_step[step_id]
@@ -90,6 +93,21 @@ def check_models(
                 continue
             seen.add(harness)
             results.append(_model_check(harness))
+            ref = resolve_harness(harness)
+            model_indexes.setdefault((ref.cli, ref.qualified), []).append(
+                len(results) - 1
+            )
+
+    # Catalog listings check model presence, not effort variants. If any variant
+    # finds the model, use that evidence for every row for the same model.
+    for indexes in model_indexes.values():
+        group = [results[index] for index in indexes]
+        verdict = next((item for item in group if item["ok"] is True), None)
+        if verdict is None:
+            verdict = next((item for item in group if item["ok"] is False), group[0])
+        for index in indexes:
+            results[index]["ok"] = verdict["ok"]
+            results[index]["detail"] = verdict["detail"]
     return results
 
 
