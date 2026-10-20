@@ -62,6 +62,8 @@ def enter_resent(seen: dict[str, Any]) -> bool:
 
     Without the retry this case cannot pass, which is the point: it is the only
     case that distinguishes "the text was typed" from "the message was delivered".
+    The verdict also counts the delivery lines, so a second reminder cannot stand
+    in for the retry.
 
     Args:
         seen: The case's observations.
@@ -69,7 +71,12 @@ def enter_resent(seen: dict[str, Any]) -> bool:
     Returns:
         Whether the case held.
     """
-    return seen["typed"] == "REMINDER" and "enter re-sent" in _audit(seen)
+    audit = _audit(seen)
+    return (
+        seen["typed"] == "REMINDER"
+        and audit.count(DELIVERED) == 1
+        and audit.count(RESENT) == 1
+    )
 
 
 def hold_then_delivery(seen: dict[str, Any]) -> bool:
