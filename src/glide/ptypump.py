@@ -33,9 +33,9 @@ from glide.attach import (
     poll_stable,
     terminate,
 )
-from glide.ptysession import set_winsize
-from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
-from glide.runlog import log_text
+from glide.ptysession import screen_rows, set_winsize
+from glide.quiet import QUIET_S, nudge_log, wanted_signal
+from glide.runlog import file_size, read_state
 from glide.signals import clean_mirror, find_console_signal, log_done
 
 # The in-memory console mirror is trimmed to the same window the signal scan
@@ -77,6 +77,7 @@ class State:
         self.last_key: tuple[int, int] = (-1, -1)
         self.last_log_size = -1
         self.last_change = time.time()
+        self.last_console = time.time()
         self.next_nudge = self.last_change + QUIET_S
         self.plan = reminder or reminder_mod.default_plan()
         self.remind_sent = 0
@@ -84,6 +85,8 @@ class State:
         self.resubmit_at: float | None = None
         self.resubmit_left = 0
         self.last_gate = ""
+        self.last_hold = ""
+        self.hold_since = 0.0
         self.last_operator = 0.0
         self.submit_base = file_size(log_path)
         self.submit_next = time.time() + SUBMIT_FIRST_S if autosubmit else None
@@ -158,6 +161,18 @@ def pump(
             state.remind_sent = 0
             nudge_mod.touch_activity(state.log_path)
         mirror = clean_mirror(state.mirror)
+        # The current screen, not the end of the stream, says whether a turn is
+        # running: a full-screen program writes its status line at the start of
+        # every frame. The screen is one window of rows, so a marker that
+        # scrolled off the top does not count. A marker counts only while the
+        # console still grows, so a frozen screen that shows one is a stall and
+        # is still reported. A marker on a screen that keeps changing holds the
+        # recovery line for one quiet interval, so a program that repaints
+        # forever cannot hide a stall.
+        now = time.time()
+        alive = now - state.last_console < QUIET_S
+        rows = screen_rows(master)
+        busy = nudge_mod.screen_busy(state.mirror, alive=alive, rows=rows)
         # The run log and the console use different scanners, but each is the
         # same predicate the router applies to that channel, so a session the
         # engine would close is a session it can route.
@@ -182,10 +197,18 @@ def pump(
             returncode = proc.poll()
         if returncode is not None:
             return
-        pumpreminder.service(master, state, mirror, log_size, done)
-        now = time.time()
-        if returncode is None and not done and now >= state.next_nudge:
-            nudge_stderr(state.log_path, wanted, state.nonce, now - state.last_change)
+        pumpreminder.service(master, state, mirror, busy, log_size, done)
+        if (
+            returncode is None
+            and not done
+            and now >= state.next_nudge
+            and not pumpreminder.hold_recovery(state, busy, QUIET_S)
+        ):
+            # See glide.nudge.record: no engine line about a running step
+            # reaches the terminal.
+            idle_s = now - state.last_change
+            hold_s = now - state.hold_since if state.hold_since else 0.0
+            nudge_log(state.log_path, wanted, state.nonce, idle_s, hold_s)
             state.next_nudge = now + QUIET_S
 
 
@@ -237,6 +260,9 @@ def forward_console(master: int, out_fd: int, state: State) -> None:
         chunk = b""
     if not chunk:
         return
+    # The console grew, so the screen is alive. A busy marker on a screen that
+    # stopped changing is a stall, and a stall must still be reported.
+    state.last_console = time.time()
     with contextlib.suppress(OSError):
         os.write(out_fd, chunk)
     if state.capture is not None:
@@ -273,43 +299,6 @@ def maybe_submit(master: int, state: State, log_size: int) -> None:
     with contextlib.suppress(OSError):
         os.write(master, b"\r")
     state.submit_next = time.time() + SUBMIT_RETRY_S
-
-
-def read_state(log_path: Path) -> tuple[str, int]:
-    """Read the run log and the size of exactly those bytes.
-
-    The size comes from the bytes that were decoded, not from a second stat, so a
-    size and a text can never describe different moments, which would make growth
-    detection flap. The log is agent-written, so it is decoded lossily: one
-    undecodable byte must not raise out of the forwarding loop and take the whole
-    run down with it.
-
-    Args:
-        log_path: The step's run log.
-
-    Returns:
-        The log text, and its size in bytes or ``-1`` when it does not exist yet.
-    """
-    try:
-        raw = log_path.read_bytes()
-    except OSError:
-        return "", -1
-    return log_text(raw), len(raw)
-
-
-def file_size(path: Path) -> int:
-    """Return a file's size, or ``-1`` when it does not exist.
-
-    Args:
-        path: The file to measure.
-
-    Returns:
-        The size in bytes, or ``-1``.
-    """
-    try:
-        return path.stat().st_size
-    except OSError:
-        return -1
 
 
 __all__ = [

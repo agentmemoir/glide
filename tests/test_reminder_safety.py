@@ -97,15 +97,19 @@ class TestReminderAudit:
         """The run log is what the router scans; a nudge written there would be
         read as content the agent produced.
 
-        Source: nudge.py, "Goes to the sidecar and to stderr, never to the run
-        log: the run log is what the router scans for a completion signal."
+        The terminal belongs to the agent's own program, so the line stays out of
+        it too.
+
+        Source: nudge.py, "Goes to the sidecar only, never to stderr and never to
+        the run log: the run log is what the router scans for a completion
+        signal, and the terminal belongs to the agent's own program."
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working, no signal\n")
         report(log, 1, 301.0, "NUDGE")
         assert (tmp_path / REMINDER_LOG_NAME).read_text().count("NUDGE") == 1
         assert "NUDGE" not in log.read_text()
-        assert "NUDGE" in capsys.readouterr().err
+        assert "NUDGE" not in capsys.readouterr().err
 
     def test_the_audit_survives_an_unwritable_directory(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -124,5 +128,5 @@ class TestReminderAudit:
         """The sidecar is a diagnostic; it has to identify what it is about."""
         log = tmp_path / "s-task-r1.log"
         report(log, 2, 600.0, "NUDGE")
-        out = capsys.readouterr().err
+        out = (tmp_path / REMINDER_LOG_NAME).read_text()
         assert "s-task-r1.log" in out and "#2" in out and "600s" in out

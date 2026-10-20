@@ -2,7 +2,7 @@
 
 Every run writes JSON to stdout and puts operator prose on stderr. This page is the reference for what is on stdout.
 
-Prose means everything else the engine says: the harness plan, the step banner, the harness's own console, every idle reminder, and every refusal sentence. The one stdout exception is `--help`, which prints usage text where command-line convention expects it.
+Prose means everything else the engine says: the harness plan, the step banner, the harness's own console, and every refusal sentence. The engine's own step lines, such as the idle reminder, are in the run's `reminders.log` and not on the terminal. The one stdout exception is `--help`, which prints usage text where command-line convention expects it.
 
 ```sh
 glide run --pipeline pipeline.yaml --input task=README.md | jq .state

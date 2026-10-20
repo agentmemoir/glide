@@ -34,12 +34,14 @@ class PumpState(Protocol):
     remind_sent: int
     remind_total: int
     last_gate: str
+    last_hold: str
+    hold_since: float
     resubmit_at: float | None
     resubmit_left: int
 
 
 def service(
-    master: int, state: PumpState, mirror: str, log_size: int, done: bool
+    master: int, state: PumpState, mirror: str, busy: bool, log_size: int, done: bool
 ) -> None:
     """Deliver the idle reminder if it is due and safe.
 
@@ -55,6 +57,7 @@ def service(
         master: The pty master file descriptor.
         state: The loop's carried state.
         mirror: The cleaned console mirror.
+        busy: Whether the current screen shows work that is still happening.
         log_size: The run log's current size.
         done: Whether a signal is already visible.
     """
@@ -64,7 +67,7 @@ def service(
             return None
         if reminder_mod.looks_like_prompt(mirror):
             return _audit_once(state, "prompt-shaped-tail")
-        if nudge_mod.looks_busy(mirror):
+        if busy:
             # A console still showing turn markers belongs to an agent that is
             # mid-thought, and telling a working agent it may be finished is how
             # an unfinished step comes to look finished.
@@ -84,6 +87,54 @@ def service(
         _deliver(master, state, now)
     except Exception:  # noqa: BLE001 - never abort the pty run
         pass
+
+
+def hold_recovery(state: PumpState, busy: bool, quiet_s: float) -> bool:
+    """Whether the quiet-interval recovery line must wait for the screen.
+
+    The line asks for a decision, so it waits while the screen shows work.
+    A line that did not appear is unreadable without a record, so the wait is
+    written to the run's sidecar like every other gate.
+
+    The wait has an age. A live TUI repaints its screen forever, so a busy
+    marker never leaves it, and a wait without an age would hide a stall for as
+    long as the program repaints. After one quiet interval of continuous busy
+    the line is written anyway, and the wait is recorded as
+    ``busy-screen-timeout``.
+
+    Args:
+        state: The loop's carried state.
+        busy: Whether the current screen shows work that is still happening.
+        quiet_s: How long one quiet interval is, so the wait can be aged.
+
+    Returns:
+        Whether the recovery line must wait.
+    """
+    # See glide.nudge.record: no engine line about a running step reaches the
+    # terminal.
+    if not busy:
+        state.hold_since = 0.0
+        state.last_hold = ""
+        return False
+    now = time.time()
+    if state.hold_since == 0.0:
+        state.hold_since = now
+    if now - state.hold_since < quiet_s:
+        if state.last_hold != "busy-screen":
+            state.last_hold = "busy-screen"
+            nudge_mod.decide(
+                state.log_path, "busy-screen", "the current screen shows a busy marker"
+            )
+        return True
+    if state.last_hold != "busy-screen-timeout":
+        state.last_hold = "busy-screen-timeout"
+        nudge_mod.decide(
+            state.log_path,
+            "busy-screen-timeout",
+            f"the screen showed a busy marker for {int(now - state.hold_since)} s, "
+            "so the engine could not confirm progress",
+        )
+    return False
 
 
 def _insist(master: int, state: PumpState, done: bool) -> None:
@@ -162,4 +213,4 @@ def _audit_once(state: PumpState, gate: str, detail: str = "") -> None:
     nudge_mod.decide(state.log_path, gate, detail)
 
 
-__all__ = ["PumpState", "service"]
+__all__ = ["PumpState", "hold_recovery", "service"]

@@ -17,17 +17,19 @@ Each case runs the real forwarding loop on a background thread and joins with a
 timeout, so a reminder that never arrives fails as a bounded failure rather than
 as a hung command.
 
-Each case also captures the engine's stderr, because what the operator is shown
-is part of the behaviour under test. A gate line is evidence for a later
-question and must not reach the terminal; a delivered reminder must. Both rules
-are applied to every case by :meth:`Case.holds`, so a case cannot pass by muting
-the engine or by leaving the capture empty.
+Each case also captures the engine's stderr, because what the terminal shows is
+part of the behaviour under test. Every engine line about a running step goes to
+the run's ``reminders.log``, while stderr keeps the harness's own console, the
+step banner, the resume notice, the attach-mode announcement, and the
+pty-unavailable notice. A delivered reminder must be in that file too. Both
+rules are applied to every case by :meth:`Case.holds`, so a case cannot pass by
+muting the engine or by leaving the capture empty.
 
 ## Does not own
 
-The verdicts themselves — :mod:`glide.nudgeexpect`. The delivery —
-:mod:`glide.nudge`. The schedule — :mod:`glide.reminder`. The loop under test —
-:mod:`glide.ptypump`.
+The cases themselves — :mod:`glide.nudgecase`. The verdicts themselves —
+:mod:`glide.nudgeexpect`. The delivery — :mod:`glide.nudge`. The schedule —
+:mod:`glide.reminder`. The loop under test — :mod:`glide.ptypump`.
 """
 
 from __future__ import annotations
@@ -41,90 +43,13 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from glide import nudgeexpect
 from glide.faketui import FAKE_TUI
+from glide.nudgecase import MAX_ELAPSED_S, NONCE, SIGNAL, Case, cases
 from glide.ptypump import State, pump
 from glide.ptysession import console_path, enter_raw, leave_raw
-
-# The nonce every case's signal must carry, pinned so the cases are reproducible.
-NONCE = "a1b2c3d4"
-
-# A signal word no real stage declares, so a case can never route anywhere.
-SIGNAL = "NUDGE_DONE"
-
-# A schedule compressed enough to run in seconds. `submit_tries` above 1 is what
-# exercises the re-sent Enter.
-FAST: dict[str, Any] = {
-    "first_s": 0.4,
-    "backoff": 1.0,
-    "max": 2,
-    "total_max": 8,
-    "resubmit_s": 0.3,
-    "submit_tries": 3,
-    "operator_grace_s": 0.0,
-    "text": "REMINDER",
-    "enabled": True,
-}
-
-# A ceiling on any case. A reminder that never arrives is a failure, not a hang.
-MAX_ELAPSED_S = 12.0
-
-
-@dataclass(frozen=True, slots=True)
-class Case:
-    """One scripted case: a fake TUI, a compressed plan, and a verdict.
-
-    The loop is judged on what the fake TUI received, not on the session closing.
-    The engine deliberately holds a signalled session open for ``GRACE_S`` so the
-    operator can read the screen, so waiting for the exit would test the grace
-    timer instead of the reminder.
-
-    Attributes:
-        name: The case name.
-        expect: What the observations must show for the case to hold.
-        plan: The reminder schedule override.
-        banner: Text the fake TUI prints before going quiet.
-        need: How many Enters the fake TUI requires to count a submission.
-        operator: Bytes typed into the operator side of the pty first.
-        wait_s: How long to let the loop run before judging.
-        delivered: Whether this case expects a reminder to be delivered, which is
-            what makes its delivery line's presence on the terminal required
-            rather than optional.
-    """
-
-    name: str
-    expect: Callable[[dict[str, Any]], bool]
-    plan: dict[str, Any] = field(default_factory=lambda: dict(FAST))
-    banner: str = ""
-    need: int = 1
-    operator: bytes = b""
-    wait_s: float = 6.0
-    delivered: bool = True
-
-    def holds(self, seen: dict[str, Any]) -> bool:
-        """Judge the case, including the rules that apply to every case.
-
-        The shared rules are here rather than in each expectation so that a new
-        case cannot forget them. A suppression must never reach the operator's
-        terminal, and a case that delivered must show it, so the fix cannot be
-        reintroduced by muting the engine or by making the capture vacuous.
-
-        Args:
-            seen: The case's observations.
-
-        Returns:
-            Whether the case held.
-        """
-        if not nudgeexpect.no_suppression_reached_the_terminal(seen):
-            return False
-        if self.delivered and not nudgeexpect.a_delivery_reached_the_terminal(seen):
-            return False
-        return self.expect(seen)
 
 
 def _audit_lines(root: Path) -> list[str]:
@@ -212,6 +137,7 @@ def run_case(case: Case, root: Path) -> dict[str, Any]:
         case.banner,
         SIGNAL,
         NONCE,
+        "1" if case.frame else "",
     ]
     child_master, child_slave = pty.openpty()
     op_master, op_slave = pty.openpty()
@@ -288,31 +214,6 @@ def run_case(case: Case, root: Path) -> dict[str, Any]:
     return result
 
 
-def _cases() -> list[Case]:
-    """Build every case.
-
-    Returns:
-        The cases, in run order.
-    """
-    return [
-        Case("typed-and-submitted", nudgeexpect.typed_and_submitted),
-        Case("enter-resent-when-swallowed", nudgeexpect.enter_resent, need=2),
-        Case(
-            "operator-hold-expires",
-            nudgeexpect.hold_then_delivery,
-            plan={**FAST, "operator_grace_s": 2.0},
-            operator=b"x",
-        ),
-        Case(
-            "busy-tail-suppresses",
-            nudgeexpect.busy_tail_held,
-            banner="working (esc to interrupt)",
-            wait_s=3.0,
-            delivered=False,
-        ),
-    ]
-
-
 def run_nudgecheck() -> int:
     """Run every scripted reminder case.
 
@@ -322,7 +223,7 @@ def run_nudgecheck() -> int:
     results: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="glide-nudgecheck-") as tmp:
         root = Path(tmp)
-        for index, case in enumerate(_cases()):
+        for index, case in enumerate(cases()):
             case_root = root / f"case{index}"
             case_root.mkdir()
             results.append(run_case(case, case_root))
@@ -333,4 +234,11 @@ def run_nudgecheck() -> int:
     return 0 if ok else 1
 
 
-__all__ = ["MAX_ELAPSED_S", "NONCE", "SIGNAL", "run_case", "run_nudgecheck"]
+__all__ = [
+    "MAX_ELAPSED_S",
+    "NONCE",
+    "SIGNAL",
+    "Case",
+    "run_case",
+    "run_nudgecheck",
+]

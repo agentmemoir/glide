@@ -14,9 +14,9 @@ Three jobs, all about the reminder rather than about its schedule:
   suppressed is the interesting one, because "no message appeared" is ambiguous
   until you know which gate stopped it. :func:`decide` writes the gate's name to
   the run-level ``reminders.log``, so the next incident is answerable from a file
-  instead of from reading code. A suppression goes to that file only: it is
-  evidence for a later question, and the operator cannot act on it, so printing
-  it would only put an unanswered question's answer on their screen.
+  instead of from reading code. Every line about a running step goes to that
+  file only, and never to the terminal: a coding agent's program owns that
+  terminal, and a plain line painted over its screen cannot be read or selected.
 * **Publish liveness separately from engine chatter.** A host watchdog measuring
   "did anything get written" is defeated by the engine's own recovery lines,
   which keep arriving forever while an agent is stuck. :func:`touch_activity`
@@ -26,8 +26,8 @@ Three jobs, all about the reminder rather than about its schedule:
 ## Does not own
 
 The *schedule* — when a reminder is due — which is :mod:`glide.reminder`. The
-recovery line printed for the operator, which is :mod:`glide.quiet`. The timing
-loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
+recovery line written to the run's ``reminders.log``, which is :mod:`glide.quiet`.
+The timing loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import sys
 import tempfile
 import time
 from pathlib import Path
 
 from glide.reminder import REMINDER_LOG_NAME
+from glide.signals import clean_mirror
 
 # The marker whose mtime means "the harness produced output". A host watchdog
 # stats this rather than the session log, which the engine itself keeps writing.
@@ -56,6 +56,11 @@ BUSY_TAIL_RE = (
 )
 
 _BUSY_RE = re.compile(BUSY_TAIL_RE, re.IGNORECASE)
+
+# The escapes that begin a new frame on a screen: an erase of the display, and a
+# cursor-home. A cursor moved anywhere else is a partial redraw, not a new
+# screen, so it does not start a frame.
+_FRAME_RESET_RE = re.compile(rb"\x1b\[[0-9]*[23]J|\x1b\[(?:[01];[01])?H")
 
 
 def _replace_atomically(target: Path, text: str) -> None:
@@ -155,24 +160,99 @@ def looks_busy(mirror: str) -> bool:
     return _BUSY_RE.search(" ".join(lines[-3:])) is not None
 
 
-def record(log_path: Path, what: str, *, visible: bool = True) -> None:
+# The current screen is read, not the end of the stream: a full-screen program
+# repaints the whole screen, so its status line is written at the start of each
+# frame and never reaches the end. A busy marker counts only while the console
+# still grows: a frozen screen that shows one is a stall, and must be reported.
+def current_screen(capture: bytes | bytearray | str) -> str | None:
+    """The text of the screen that is on the terminal right now.
+
+    Args:
+        capture: The raw console capture.
+
+    Returns:
+        The text after the last clear-screen or cursor-home escape, or ``None``
+        when the console never repainted.
+    """
+    raw = (
+        capture.encode("utf-8", "replace")
+        if isinstance(capture, str)
+        else bytes(capture)
+    )
+    resets = list(_FRAME_RESET_RE.finditer(raw))
+    if not resets:
+        return None
+    return clean_mirror(raw[resets[-1].end() :])
+
+
+def screen_busy(capture: bytes | bytearray | str, *, alive: bool, rows: int) -> bool:
+    """Whether the current screen shows a turn in progress.
+
+    Args:
+        capture: The raw console capture.
+        alive: Whether the console is still growing. A busy marker on a screen
+            that stopped changing is a stall, not work, so it does not count.
+        rows: How many rows the screen has, as the pty reports them. ``0`` means
+            the pty did not say, and the frame's own line count is the bound.
+
+    Returns:
+        Whether the screen shows work that is still happening.
+    """
+    if not alive:
+        return False
+    frame = current_screen(capture)
+    if frame is None:
+        # A console that never repainted is line-oriented, so its last three
+        # lines are its screen.
+        return looks_busy(clean_mirror(capture))
+    return _BUSY_RE.search(_screen_window(frame, rows)) is not None
+
+
+def _screen_window(frame: str, rows: int) -> str:
+    """The part of a frame that is on the screen.
+
+    A screen is ``rows`` lines tall, and the rows come from the pty, so this is
+    a real bound and not a guess. A program that homes the cursor once and then
+    patches cells leaves every row it ever drew in the frame, so a marker that
+    scrolled off the top is still in that text. Reading only the last ``rows``
+    lines is what keeps such a stale marker from silencing the reminder and
+    the recovery line, which are the only way back from a stall.
+
+    When the pty did not say how tall the screen is, the frame's own line count
+    is the bound, because a frame a program drew is a screen.
+
+    Args:
+        frame: The text after the last repaint.
+        rows: The number of rows the screen has, or ``0`` when unknown.
+
+    Returns:
+        The last screen of the frame.
+    """
+    lines = frame.splitlines()
+    limit = rows if rows > 0 else len(lines)
+    if len(lines) <= limit:
+        return frame
+    return "\n".join(lines[-limit:])
+
+
+# The agent's full-screen program owns this terminal. A plain write from here
+# lands in the middle of that screen, cannot be selected with the mouse, and
+# stays there until the agent repaints, so a person reads it as part of the
+# agent's own text. Every engine line about a running step belongs in the run's
+# `reminders.log`, never on this terminal. See glide issue #70.
+def record(log_path: Path, what: str) -> None:
     """Append one audit line for this run.
 
-    Goes to the sidecar and, for a line the operator can act on, to stderr. Never
-    to the run log: the run log is what the router scans for a completion signal.
+    Goes to the sidecar only, never to stderr and never to the run log: the run
+    log is what the router scans for a completion signal, and the terminal
+    belongs to the agent's own program.
 
     Args:
         log_path: The step's run log.
         what: The line to record.
-        visible: Whether to also print it to stderr. False for the lines that
-            describe something the engine did *not* do, which are evidence rather
-            than news — see :func:`decide`.
     """
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     line = f"{stamp} {Path(log_path).name}: {what}"
-    if visible:
-        with contextlib.suppress(Exception):
-            print(f"glide: {line}", file=sys.stderr, flush=True)
     sidecar = Path(log_path).parent / REMINDER_LOG_NAME
     with contextlib.suppress(OSError), sidecar.open("a") as handle:
         handle.write(line + "\n")
@@ -198,15 +278,15 @@ def decide(log_path: Path, gate: str, detail: str = "") -> None:
     line = f"reminder suppressed by {gate}"
     if detail:
         line += f" ({detail})"
-    record(log_path, line, visible=False)
+    record(log_path, line)
 
 
 def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:
     """Audit one delivered reminder.
 
     Best-effort throughout: a failed report must never disturb a running step.
-    The text goes to a run-level sidecar and to stderr, and **never** to the run
-    log, because the run log is what the router scans for a completion signal.
+    The text goes to a run-level sidecar and **never** to the run log, because
+    the run log is what the router scans for a completion signal.
 
     Args:
         log_path: The step's run log, used to find the run directory and name.
@@ -223,11 +303,13 @@ def report(log_path: Path, number: int, quiet_s: float, text: str) -> None:
 __all__ = [
     "ACTIVITY_NAME",
     "BUSY_TAIL_RE",
+    "current_screen",
     "decide",
     "deliver",
     "looks_busy",
     "record",
     "report",
+    "screen_busy",
     "submit",
     "touch_activity",
 ]

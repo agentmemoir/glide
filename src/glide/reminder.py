@@ -13,7 +13,7 @@ belong to :mod:`glide.nudge`.
 ## Does not own
 
 Delivery, the audit trail, and the liveness marker — :mod:`glide.nudge`. The
-recovery line printed for the operator — :mod:`glide.quiet`.
+recovery line written to the run's ``reminders.log`` — :mod:`glide.quiet`.
 
 It can never complete a step, and the safety rules here are what make that true
 in the cases that would otherwise be dangerous:

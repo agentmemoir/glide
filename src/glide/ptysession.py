@@ -28,6 +28,7 @@ import contextlib
 import os
 import select
 import signal as signal_mod
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,28 @@ def set_winsize(master: int, stdin_fd: int) -> None:
         return
     with contextlib.suppress(OSError):
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+
+
+def screen_rows(master: int) -> int:
+    """The number of rows in the pty's window, or ``0`` when it is unknown.
+
+    The window is the terminal the engine is attached to, copied into the pty by
+    :func:`set_winsize`, so it is how many rows the agent's program draws. The
+    engine reads it so a screen is a screen and not a guess.
+
+    Args:
+        master: The pty master descriptor.
+
+    Returns:
+        The row count, or ``0`` when the window size cannot be read.
+    """
+    if not HAVE_PTY:
+        return 0
+    try:
+        size = fcntl.ioctl(master, termios.TIOCGWINSZ, b"\0" * 8)
+    except OSError:
+        return 0
+    return int(struct.unpack("HHHH", size)[0])
 
 
 def _take_controlling_terminal() -> None:
@@ -303,6 +326,7 @@ __all__ = [
     "leave_raw",
     "reap",
     "restore_winch",
+    "screen_rows",
     "set_winsize",
     "spawn",
     "stdin_fd",

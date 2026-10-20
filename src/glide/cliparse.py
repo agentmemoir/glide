@@ -4,7 +4,8 @@
 
 **stdout is always machine-readable JSON; operator prose goes to stderr.** That
 split is what lets a host script parse a result without scraping human text, and
-it is why the harness plan, the resume notice, and every idle warning are stderr.
+it is why the harness plan, the resume notice, and the step banner are stderr,
+while every idle warning goes to the run's ``reminders.log``.
 
 The one exception is ``--help``: command-line convention puts usage text on
 stdout, and a reader who asked for it is the one reading. A *refusal*, by

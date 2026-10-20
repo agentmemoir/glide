@@ -39,7 +39,7 @@ from typing import Any
 
 from glide.errors import Fail
 from glide.nudge import touch_activity
-from glide.quiet import QUIET_S, nudge_stderr, wanted_signal
+from glide.quiet import QUIET_S, nudge_log, wanted_signal
 from glide.runlog import log_text, read_log
 from glide.signals import log_done
 
@@ -61,9 +61,10 @@ KILL_S = 5.0
 # the signal can only be near its end.
 TAIL_BYTES = 65536
 
-# When the log stops growing with no signal, print the exact recovery line to
-# stderr so a forgotten signal never sits silent. There is no timeout: the step
-# runs until it signals, and only the operator stops a step.
+# When the log stops growing with no signal, write the exact recovery line to
+# the run's `reminders.log` so a forgotten signal never sits silent. There is
+# no timeout: the step runs until it signals, and only the operator stops a
+# step.
 IDLE_NUDGE_S = 300.0
 
 # TUI auto-submit: `opencode --prompt` pre-fills the input box but does not send
@@ -209,7 +210,7 @@ def poll_loop(
                 terminate(proc)
             now = time.time()
             if proc.poll() is None and now >= next_nudge and not done:
-                nudge_stderr(log_path, wanted, nonce, now - last_change)
+                nudge_log(log_path, wanted, nonce, now - last_change)
                 next_nudge = now + IDLE_NUDGE_S
     except KeyboardInterrupt:
         terminate(proc)

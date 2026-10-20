@@ -26,7 +26,7 @@ from glide.attach import (
 )
 from glide.errors import Fail
 from glide.ptypump import read_state
-from glide.quiet import QUIET_S, nudge_stderr
+from glide.quiet import QUIET_S, nudge_log
 from glide.reminder import (
     IDLE_REMIND_BACKOFF,
     IDLE_REMIND_MAX,
@@ -125,11 +125,12 @@ class TestNudge:
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
-        nudge_stderr(log, "one of A_DONE", NONCE)
-        out = capsys.readouterr().err
+        nudge_log(log, "one of A_DONE", NONCE)
+        out = (tmp_path / "reminders.log").read_text()
         assert "printf" in out
         assert f"{NONCE}" in out
         assert str(log) in out
+        assert capsys.readouterr().err == ""
 
     def test_the_absence_of_a_nonce_shows_no_empty_token(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -140,8 +141,8 @@ class TestNudge:
         two arguments is legitimate, so the assertion is that the *signal* carries
         no trailing separator.
         """
-        nudge_stderr(tmp_path / "s.log", "one of A_DONE", None)
-        line = capsys.readouterr().err
+        nudge_log(tmp_path / "s.log", "one of A_DONE", None)
+        line = (tmp_path / "reminders.log").read_text()
         assert "'<SIGNAL>' >>" in line
         assert "'<SIGNAL> '" not in line
 
@@ -149,8 +150,8 @@ class TestNudge:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """With a nonce the command names the exact token to write."""
-        nudge_stderr(tmp_path / "s.log", "one of A_DONE", NONCE)
-        assert f"'<SIGNAL> {NONCE}'" in capsys.readouterr().err
+        nudge_log(tmp_path / "s.log", "one of A_DONE", NONCE)
+        assert f"'<SIGNAL> {NONCE}'" in (tmp_path / "reminders.log").read_text()
 
 
 class TestReminderSchedule:

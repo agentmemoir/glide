@@ -29,7 +29,7 @@ from glide.nudge import (
     report,
     touch_activity,
 )
-from glide.quiet import LIVENESS_HINT, nudge_stderr
+from glide.quiet import LIVENESS_HINT, nudge_log
 from glide.reminder import (
     IDLE_REMIND_TOTAL_MAX,
     ReminderArgs,
@@ -177,45 +177,35 @@ class TestAuditTrail:
         assert "suppressed" not in err
         assert "busy-tail" not in err
 
-    def test_a_delivered_reminder_is_still_visible(
+    def test_a_delivered_reminder_stays_off_the_terminal(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Silencing the suppressions must not silence the deliveries.
+        """A delivery changes what the agent does next, and its line is evidence.
 
-        A reminder that was typed changes what the agent is doing next, so the
-        operator is owed that line; the gate that stopped one does not earn the
-        same.
+        It goes to the run's ``reminders.log``, not to the terminal: a coding
+        agent's program owns that terminal, and a plain line painted over its
+        screen cannot be read or selected.
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         report(log, 1, 300.0, "NUDGE")
-        assert "NUDGE" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "NUDGE" not in err
+        assert "NUDGE" in (tmp_path / "reminders.log").read_text()
 
-    def test_the_visible_default_is_pinned(
+    def test_a_recorded_line_reaches_the_sidecar_only(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A plain record() line reaches both destinations.
+        """A plain record() line reaches the sidecar and nothing else.
 
-        ``visible`` was added so one caller could stay quiet. Its default has to
-        keep the other paths printing, and it is pinned here on its own so that
-        inverting the default later fails at this assertion rather than only at
-        some caller's test.
+        The sidecar is the run's only record of what the engine did. The
+        terminal is the agent's, so the line stays out of it.
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")
         record(log, "something the engine did")
-        assert "something the engine did" in capsys.readouterr().err
-        assert "something the engine did" in (tmp_path / "reminders.log").read_text()
-
-    def test_an_invisible_line_still_reaches_the_sidecar(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        """Turning the screen off must not turn the evidence off."""
-        log = tmp_path / "s-task-r1.log"
-        log.write_text("working\n")
-        record(log, "quiet evidence", visible=False)
         assert capsys.readouterr().err == ""
-        assert "quiet evidence" in (tmp_path / "reminders.log").read_text()
+        assert "something the engine did" in (tmp_path / "reminders.log").read_text()
 
     def test_the_audit_never_writes_the_run_log(self, tmp_path: Path) -> None:
         """The run log is what the router scans for a completion."""
@@ -310,18 +300,18 @@ class TestRecoveryLine:
         with no command."
         """
         log = tmp_path / "s-task-r1.log"
-        nudge_stderr(log, "one of DEVELOPER_DONE", "a1b2c3d4", 600.0)
-        err = capsys.readouterr().err
-        assert err.index("confirm the agent is idle") < err.index("printf")
-        assert "600 s" in err
-        assert LIVENESS_HINT in err
+        nudge_log(log, "one of DEVELOPER_DONE", "a1b2c3d4", 600.0)
+        out = (tmp_path / "reminders.log").read_text()
+        assert out.index("confirm the agent is idle") < out.index("printf")
+        assert "600 s" in out
+        assert LIVENESS_HINT in out
 
     def test_a_step_with_no_nonce_says_so(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """An end step has no nonce, and the command must not invent one."""
-        nudge_stderr(tmp_path / "s-task-r1.log", "a *_DONE signal", None)
-        assert "printf" in capsys.readouterr().err
+        nudge_log(tmp_path / "s-task-r1.log", "a *_DONE signal", None)
+        assert "printf" in (tmp_path / "reminders.log").read_text()
 
 
 class TestBudgets:
