@@ -50,6 +50,12 @@ jobs:
           make workers
           make fuzz
           make autoexit
+      # The reminder cases drive a real pty and a fake TUI, so they cost real
+      # time and no inference spend. The job already runs on a noexec temp
+      # root, so this step also proves the check runs where the mount refuses
+      # to start a file.
+      - name: Idle reminder checks
+        run: make nudgecheck
       - name: Build wheel and sdist
         run: make build
 

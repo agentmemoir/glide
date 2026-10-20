@@ -17,7 +17,7 @@ LINE_LIMIT  := 350
 .PHONY: help install sync lint fmt fmt-check typecheck typecheck-strict \
         test test-verbose test-no-harness coverage coverage-html \
         lines prose leakscan noexecscan check verify example-dryrun example-selftest \
-        selftest fuzz autoexit workers build clean distclean
+        selftest fuzz autoexit nudgecheck workers build clean distclean
 
 help: ## Show this help
 	@printf 'glide developer commands\n\n'
@@ -189,6 +189,9 @@ fuzz: ## Randomized router property trials
 
 autoexit: ## Scripted auto-exit checks with a fake harness (no inference spend)
 	$(RUN) glide autoexit
+
+nudgecheck: ## Scripted idle-reminder checks over a pty (no spend)
+	$(RUN) glide nudgecheck
 
 workers: ## Static worker-contract check, derived from the example pipeline
 	$(RUN) glide check-workers --pipeline $(EXAMPLES)/pipeline.yaml
