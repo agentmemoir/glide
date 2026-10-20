@@ -186,6 +186,32 @@ def test_selftest_reports_effective_ids_and_sibling_source(
     assert report["harness_overlay"] == {"path": str(overlay), "source": "sibling"}
 
 
+@pytest.mark.parametrize(("cli", "share"), [("opencode", True), ("cmd", False)])
+def test_selftest_shares_model_presence_only_for_catalog_checks(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cli: str,
+    share: bool,
+) -> None:
+    high = f"{cli}:go/deepseek-v4.1-flash@high"
+    maximum = f"{cli}:go/deepseek-v4.1-flash@max"
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    args = ["selftest", "--pipeline", str(pipe), "--repo", str(tmp_path)]
+    run = build_run(build_parser().parse_args(args))
+    assert run is not None
+    checked: list[str] = []
+
+    def model_check(harness: str) -> dict[str, Any]:
+        checked.append(harness)
+        return {"ok": harness == maximum, "detail": harness}
+
+    monkeypatch.setattr("glide.selftest._model_check", model_check)
+    results = check_models(run, {"s": [high, maximum]})
+    assert checked == [high, maximum]
+    assert [result["ok"] for result in results] == [share, True]
+
+
 @pytest.mark.parametrize("replace_overlay", [True, False], ids=["changed", "removed"])
 def test_selftest_checks_saved_overlay_options(
     build: Any,
@@ -204,7 +230,7 @@ def test_selftest_checks_saved_overlay_options(
 
     def model_check(harness: str) -> dict[str, Any]:
         model_checks.append(harness)
-        return {"check": harness, "ok": True}
+        return {"check": harness, "ok": True, "detail": "listed"}
 
     def probe(harnesses: list[str]) -> list[dict[str, Any]]:
         live_probes.append(harnesses)
@@ -265,7 +291,7 @@ def test_selftest_reports_a_saved_harness_only_edit(
 
     def model_check(harness: str) -> dict[str, Any]:
         model_checks.append(harness)
-        return {"check": harness, "ok": True}
+        return {"check": harness, "ok": True, "detail": "listed"}
 
     monkeypatch.setattr("glide.selftest.shutil.which", which)
     monkeypatch.setattr("glide.selftest._model_check", model_check)
