@@ -42,6 +42,10 @@ FAST: dict[str, Any] = {
     "enabled": True,
 }
 
+# The schedule for the case that measures the re-sent Enter. One reminder is
+# due, so the case judges the retry and not a second delivery.
+ENTER_RETRY: dict[str, Any] = {**FAST, "max": 1}
+
 # A ceiling on any case. A reminder that never arrives is a failure, not a hang.
 MAX_ELAPSED_S = 12.0
 
@@ -111,7 +115,12 @@ def cases() -> list[Case]:
     """
     return [
         Case("typed-and-submitted", nudgeexpect.typed_and_submitted),
-        Case("enter-resent-when-swallowed", nudgeexpect.enter_resent, need=2),
+        Case(
+            "enter-resent-when-swallowed",
+            nudgeexpect.enter_resent,
+            plan=ENTER_RETRY,
+            need=2,
+        ),
         Case(
             "operator-hold-expires",
             nudgeexpect.hold_then_delivery,
@@ -142,4 +151,4 @@ def cases() -> list[Case]:
     ]
 
 
-__all__ = ["FAST", "MAX_ELAPSED_S", "NONCE", "SIGNAL", "Case", "cases"]
+__all__ = ["ENTER_RETRY", "FAST", "MAX_ELAPSED_S", "NONCE", "SIGNAL", "Case", "cases"]
