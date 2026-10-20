@@ -11,8 +11,8 @@ the run's log file.
 ## Does not own
 
 Running the loop and collecting the observations — :mod:`glide.nudgecheck`. The
-schedule under test — :mod:`glide.reminder`. Typing and the audit trail —
-:mod:`glide.nudge`.
+cases themselves — :mod:`glide.nudgecase`. The schedule under test —
+:mod:`glide.reminder`. Typing and the audit trail — :mod:`glide.nudge`.
 """
 
 from __future__ import annotations

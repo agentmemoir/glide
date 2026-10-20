@@ -238,10 +238,10 @@ def _drive_frame_harness(
     )
 
 
-def test_a_busy_screen_holds_the_reminder_and_the_recovery_line(
+def test_a_busy_screen_holds_the_reminder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A working full-screen agent gets neither line, and the wait is recorded.
+    """A working full-screen agent gets no reminder, and the wait is recorded.
 
     The status line is written at the start of every frame, so it never reaches
     the end of the console stream, while it is current on screen. The engine
@@ -259,12 +259,35 @@ def test_a_busy_screen_holds_the_reminder_and_the_recovery_line(
     typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop")
     assert "REMINDER" not in typed
     assert "reminder #" not in sidecar
-    assert "still no completion signal" not in sidecar
     assert "busy-tail" in sidecar
     assert "busy-screen" in sidecar
     capture = (tmp_path / "step-task-r1.tui.log").read_bytes()
     assert "esc to interrupt" in capture.decode()
     assert not looks_busy(clean_mirror(capture))
+
+
+def test_the_busy_hold_ends_by_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A screen that repaints forever cannot hide a stall for ever.
+
+    The busy marker never leaves a live TUI's screen, and the screen keeps
+    changing, so the hold on the recovery line used to last as long as the
+    program repainted. A stall behind a repainting screen was then invisible:
+    the engine said nothing, and the line that is the only way back from a
+    stall never came.
+
+    The hold now has an age. After one quiet interval of continuous busy the
+    recovery line is written anyway, and the wait is recorded as
+    ``busy-screen-timeout``.
+
+    Source: the Argus philosophy, belief 4, "never buy quiet with a wrong
+    action", and ptypump.py, "a finished-but-silent step sat there for hours".
+    """
+    _typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop")
+    assert "still no completion signal" in sidecar
+    assert "busy-screen-timeout" in sidecar
+    assert "the engine could not confirm progress" in sidecar
 
 
 def test_a_frozen_busy_screen_still_gets_the_recovery_line(

@@ -35,6 +35,7 @@ class PumpState(Protocol):
     remind_total: int
     last_gate: str
     last_hold: str
+    hold_since: float
     resubmit_at: float | None
     resubmit_left: int
 
@@ -88,29 +89,51 @@ def service(
         pass
 
 
-def hold_recovery(state: PumpState, busy: bool) -> bool:
+def hold_recovery(state: PumpState, busy: bool, quiet_s: float) -> bool:
     """Whether the quiet-interval recovery line must wait for the screen.
 
     The line asks for a decision, so it waits while the screen shows work.
     A line that did not appear is unreadable without a record, so the wait is
     written to the run's sidecar like every other gate.
 
+    The wait has an age. A live TUI repaints its screen forever, so a busy
+    marker never leaves it, and a wait without an age would hide a stall for as
+    long as the program repaints. After one quiet interval of continuous busy
+    the line is written anyway, and the wait is recorded as
+    ``busy-screen-timeout``.
+
     Args:
         state: The loop's carried state.
         busy: Whether the current screen shows work that is still happening.
+        quiet_s: How long one quiet interval is, so the wait can be aged.
 
     Returns:
         Whether the recovery line must wait.
     """
+    # See glide.nudge.record: no engine line reaches the terminal.
     if not busy:
+        state.hold_since = 0.0
         state.last_hold = ""
         return False
-    if state.last_hold != "busy-screen":
-        state.last_hold = "busy-screen"
+    now = time.time()
+    if state.hold_since == 0.0:
+        state.hold_since = now
+    if now - state.hold_since < quiet_s:
+        if state.last_hold != "busy-screen":
+            state.last_hold = "busy-screen"
+            nudge_mod.decide(
+                state.log_path, "busy-screen", "the current screen shows a busy marker"
+            )
+        return True
+    if state.last_hold != "busy-screen-timeout":
+        state.last_hold = "busy-screen-timeout"
         nudge_mod.decide(
-            state.log_path, "busy-screen", "the current screen shows a busy marker"
+            state.log_path,
+            "busy-screen-timeout",
+            f"the screen showed a busy marker for {int(now - state.hold_since)} s, "
+            "so the engine could not confirm progress",
         )
-    return True
+    return False
 
 
 def _insist(master: int, state: PumpState, done: bool) -> None:

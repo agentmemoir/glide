@@ -35,7 +35,7 @@ from glide.attach import (
 )
 from glide.ptysession import screen_rows, set_winsize
 from glide.quiet import QUIET_S, nudge_log, wanted_signal
-from glide.runlog import log_text
+from glide.runlog import file_size, read_state
 from glide.signals import clean_mirror, find_console_signal, log_done
 
 # The in-memory console mirror is trimmed to the same window the signal scan
@@ -86,6 +86,7 @@ class State:
         self.resubmit_left = 0
         self.last_gate = ""
         self.last_hold = ""
+        self.hold_since = 0.0
         self.last_operator = 0.0
         self.submit_base = file_size(log_path)
         self.submit_next = time.time() + SUBMIT_FIRST_S if autosubmit else None
@@ -165,7 +166,9 @@ def pump(
         # every frame. The screen is one window of rows, so a marker that
         # scrolled off the top does not count. A marker counts only while the
         # console still grows, so a frozen screen that shows one is a stall and
-        # is still reported.
+        # is still reported. A marker on a screen that keeps changing holds the
+        # recovery line for one quiet interval, so a program that repaints
+        # forever cannot hide a stall.
         now = time.time()
         alive = now - state.last_console < QUIET_S
         rows = screen_rows(master)
@@ -199,9 +202,12 @@ def pump(
             returncode is None
             and not done
             and now >= state.next_nudge
-            and not pumpreminder.hold_recovery(state, busy)
+            and not pumpreminder.hold_recovery(state, busy, QUIET_S)
         ):
-            nudge_log(state.log_path, wanted, state.nonce, now - state.last_change)
+            # See glide.nudge.record: no engine line reaches the terminal.
+            idle_s = now - state.last_change
+            hold_s = now - state.hold_since if state.hold_since else 0.0
+            nudge_log(state.log_path, wanted, state.nonce, idle_s, hold_s)
             state.next_nudge = now + QUIET_S
 
 
@@ -292,43 +298,6 @@ def maybe_submit(master: int, state: State, log_size: int) -> None:
     with contextlib.suppress(OSError):
         os.write(master, b"\r")
     state.submit_next = time.time() + SUBMIT_RETRY_S
-
-
-def read_state(log_path: Path) -> tuple[str, int]:
-    """Read the run log and the size of exactly those bytes.
-
-    The size comes from the bytes that were decoded, not from a second stat, so a
-    size and a text can never describe different moments, which would make growth
-    detection flap. The log is agent-written, so it is decoded lossily: one
-    undecodable byte must not raise out of the forwarding loop and take the whole
-    run down with it.
-
-    Args:
-        log_path: The step's run log.
-
-    Returns:
-        The log text, and its size in bytes or ``-1`` when it does not exist yet.
-    """
-    try:
-        raw = log_path.read_bytes()
-    except OSError:
-        return "", -1
-    return log_text(raw), len(raw)
-
-
-def file_size(path: Path) -> int:
-    """Return a file's size, or ``-1`` when it does not exist.
-
-    Args:
-        path: The file to measure.
-
-    Returns:
-        The size in bytes, or ``-1``.
-    """
-    try:
-        return path.stat().st_size
-    except OSError:
-        return -1
 
 
 __all__ = [

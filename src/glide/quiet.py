@@ -60,7 +60,11 @@ def wanted_signal(when: list[str] | None, nonce: str | None) -> str:
 # agent's own text. Every engine line belongs in the run's log file, never on
 # this terminal. See glide issue #70.
 def nudge_log(
-    log_path: Path, wanted: str, nonce: str | None, idle_s: float = 0.0
+    log_path: Path,
+    wanted: str,
+    nonce: str | None,
+    idle_s: float = 0.0,
+    busy_s: float = 0.0,
 ) -> None:
     """Write the exact recovery line for a quiet step.
 
@@ -70,15 +74,24 @@ def nudge_log(
         nonce: The per-invocation token, or ``None``.
         idle_s: How long the step has produced nothing, so the operator can see
             the figure rather than infer it.
+        busy_s: How long the screen showed a busy marker, when the line was
+            written after the busy hold ran out. The line then names the gap:
+            the engine could not confirm progress, and it says so.
     """
     suffix = f" {nonce}" if nonce else ""
     quiet = f" Nothing new for {int(idle_s)} s." if idle_s else ""
+    busy = (
+        f" The screen showed a busy marker and kept changing for {int(busy_s)} s, "
+        "so the engine could not confirm progress."
+        if busy_s
+        else ""
+    )
     record(
         log_path,
         f"still no completion signal ({wanted}) in {log_path} after "
         f"{int(QUIET_S)} s with no progress in the run log. The agent's state is "
-        f"unknown.{quiet} {LIVENESS_HINT} If the agent says it is done, tell it "
-        f"to run: printf '%s\\n' '<SIGNAL>{suffix}' >> {log_path}",
+        f"unknown.{quiet}{busy} {LIVENESS_HINT} If the agent says it is done, "
+        f"tell it to run: printf '%s\\n' '<SIGNAL>{suffix}' >> {log_path}",
     )
 
 

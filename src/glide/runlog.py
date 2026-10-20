@@ -109,6 +109,43 @@ def log_text(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+def read_state(log_path: Path) -> tuple[str, int]:
+    """Read the run log and the size of exactly those bytes.
+
+    The size comes from the bytes that were decoded, not from a second stat, so a
+    size and a text can never describe different moments, which would make growth
+    detection flap. The log is agent-written, so it is decoded lossily: one
+    undecodable byte must not raise out of the forwarding loop and take the whole
+    run down with it.
+
+    Args:
+        log_path: The step's run log.
+
+    Returns:
+        The log text, and its size in bytes or ``-1`` when it does not exist yet.
+    """
+    try:
+        raw = log_path.read_bytes()
+    except OSError:
+        return "", -1
+    return log_text(raw), len(raw)
+
+
+def file_size(path: Path) -> int:
+    """Return a file's size, or ``-1`` when it does not exist.
+
+    Args:
+        path: The file to measure.
+
+    Returns:
+        The size in bytes, or ``-1``.
+    """
+    try:
+        return path.stat().st_size
+    except OSError:
+        return -1
+
+
 def read_log(log_path: Path) -> str:
     """Read a run log, refusing one that is empty.
 
@@ -156,9 +193,11 @@ __all__ = [
     "MIRROR_SUFFIX",
     "SIGNAL_SCAN_LINES",
     "TAIL_BYTES",
+    "file_size",
     "latest_run_log",
     "log_text",
     "mirror_signal",
     "read_log",
+    "read_state",
     "run_logs",
 ]
