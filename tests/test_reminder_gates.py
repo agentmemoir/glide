@@ -182,9 +182,9 @@ class TestAuditTrail:
     ) -> None:
         """A delivery changes what the agent does next, and its line is evidence.
 
-        It goes to the run's log file, not to the terminal: a coding agent's
-        program owns that terminal, and a plain line painted over its screen
-        cannot be read or selected.
+        It goes to the run's ``reminders.log``, not to the terminal: a coding
+        agent's program owns that terminal, and a plain line painted over its
+        screen cannot be read or selected.
         """
         log = tmp_path / "s-task-r1.log"
         log.write_text("working\n")

@@ -1,18 +1,19 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""What the operator's terminal receives while a step runs.
+"""What the terminal receives while a step runs.
 
 The complaint that started this: a line saying which gate had suppressed the
-idle reminder appeared on the operator's screen, at an arbitrary point in the
-middle of the harness's own output, and asked for nothing. The line was
-diagnostic evidence and it was being printed as news.
+idle reminder appeared on the screen, at an arbitrary point in the middle of the
+harness's own output, and asked for nothing. The line was diagnostic evidence
+and it was being printed as news.
 
 This pins the whole stderr contract of one real step, not just the one function
-that changed. The rule is *no engine line reaches the terminal*, because a
-full-screen coding agent owns that terminal and a plain line painted over its
-screen cannot be read or selected. Every engine line goes to the run's log file
-instead, and a test of one function cannot tell whether some other writer breaks
-it.
+that changed. The rule is *every engine line about a running step goes to the
+run's ``reminders.log``*, because a full-screen coding agent owns that terminal
+and a plain line painted over its screen cannot be read or selected. Stderr
+keeps the harness's own console, the step banner, the resume notice, the
+attach-mode announcement, and the pty-unavailable notice. A test of one function
+cannot tell whether some other writer breaks the rule.
 
 ## Does not own
 
@@ -169,7 +170,7 @@ def _plan(**overrides: object) -> dict[str, object]:
 
 
 class TestTerminalContract:
-    """The operator's screen carries decisions, not bookkeeping."""
+    """The screen carries decisions, not bookkeeping."""
 
     def test_a_suppressed_reminder_stays_off_the_terminal(self, tmp_path: Path) -> None:
         """The reported symptom, pinned end to end.
@@ -185,7 +186,7 @@ class TestTerminalContract:
     def test_a_delivered_reminder_stays_off_the_terminal(self, tmp_path: Path) -> None:
         """A reminder the engine typed changes what the agent does next.
 
-        Its line is evidence, so it goes to the run's log file. Paired with the
+        Its line is evidence, so it goes to the run's ``reminders.log``. Paired with the
         assertion above on one run, this is what stops the first test from being
         satisfied by muting the engine outright.
         """
@@ -194,13 +195,13 @@ class TestTerminalContract:
         assert "reminder #" in sidecar
 
     def test_no_engine_line_reaches_the_terminal(self, tmp_path: Path) -> None:
-        """Not one engine line reaches the terminal the agent's program owns.
+        """No engine line about a running step reaches the terminal.
 
         A full-screen coding agent owns that terminal. A plain line painted over
         its screen lands at an arbitrary point, cannot be selected with the
-        mouse, and disappears only when the agent repaints, so the operator
-        reads it as part of the agent's own text. Every engine line belongs in
-        the run's log file.
+        mouse, and disappears only when the agent repaints, so a person reads
+        it as part of the agent's own text. Every such line belongs in the run's
+        ``reminders.log``.
 
         This runs the real loop over a real pty and captures the engine's stderr
         to a file, because a capture inside the process under test cannot show

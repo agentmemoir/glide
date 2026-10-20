@@ -14,9 +14,9 @@ Three jobs, all about the reminder rather than about its schedule:
   suppressed is the interesting one, because "no message appeared" is ambiguous
   until you know which gate stopped it. :func:`decide` writes the gate's name to
   the run-level ``reminders.log``, so the next incident is answerable from a file
-  instead of from reading code. Every line goes to that file only, and never to
-  the terminal: a coding agent's program owns that terminal, and a plain line
-  painted over its screen cannot be read or selected.
+  instead of from reading code. Every line about a running step goes to that
+  file only, and never to the terminal: a coding agent's program owns that
+  terminal, and a plain line painted over its screen cannot be read or selected.
 * **Publish liveness separately from engine chatter.** A host watchdog measuring
   "did anything get written" is defeated by the engine's own recovery lines,
   which keep arriving forever while an agent is stuck. :func:`touch_activity`
@@ -26,8 +26,8 @@ Three jobs, all about the reminder rather than about its schedule:
 ## Does not own
 
 The *schedule* — when a reminder is due — which is :mod:`glide.reminder`. The
-recovery line written to the run's log file, which is :mod:`glide.quiet`. The
-timing loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
+recovery line written to the run's ``reminders.log``, which is :mod:`glide.quiet`.
+The timing loop that decides when to press Enter again, which is :mod:`glide.ptypump`.
 """
 
 from __future__ import annotations
@@ -237,9 +237,9 @@ def _screen_window(frame: str, rows: int) -> str:
 
 # The agent's full-screen program owns this terminal. A plain write from here
 # lands in the middle of that screen, cannot be selected with the mouse, and
-# stays there until the agent repaints, so the operator reads it as part of the
-# agent's own text. Every engine line belongs in the run's log file, never on
-# this terminal. See glide issue #70.
+# stays there until the agent repaints, so a person reads it as part of the
+# agent's own text. Every engine line about a running step belongs in the run's
+# `reminders.log`, never on this terminal. See glide issue #70.
 def record(log_path: Path, what: str) -> None:
     """Append one audit line for this run.
 

@@ -17,11 +17,13 @@ Each case runs the real forwarding loop on a background thread and joins with a
 timeout, so a reminder that never arrives fails as a bounded failure rather than
 as a hung command.
 
-Each case also captures the engine's stderr, because what the operator is shown
-is part of the behaviour under test. No engine line may reach the terminal the
-agent's own program owns, and a delivered reminder must be in the run's log file.
-Both rules are applied to every case by :meth:`Case.holds`, so a case cannot pass
-by muting the engine or by leaving the capture empty.
+Each case also captures the engine's stderr, because what the terminal shows is
+part of the behaviour under test. Every engine line about a running step goes to
+the run's ``reminders.log``, while stderr keeps the harness's own console, the
+step banner, the resume notice, the attach-mode announcement, and the
+pty-unavailable notice. A delivered reminder must be in that file too. Both
+rules are applied to every case by :meth:`Case.holds`, so a case cannot pass by
+muting the engine or by leaving the capture empty.
 
 ## Does not own
 

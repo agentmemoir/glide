@@ -67,7 +67,7 @@ class Case:
         operator: Bytes typed into the pty's input side first.
         wait_s: How long to let the loop run before judging.
         delivered: Whether this case expects a reminder to be delivered, which is
-            what makes its delivery line's presence in the run's log file
+            what makes its delivery line's presence in the run's ``reminders.log``
             required rather than optional.
     """
 
@@ -85,10 +85,10 @@ class Case:
         """Judge the case, including the rules that apply to every case.
 
         The shared rules are here rather than in each expectation so that a new
-        case cannot forget them. No engine line may reach the terminal the
-        agent's program owns, and a case that delivered must show the delivery
-        in the run's log file, so the fix cannot be reintroduced by muting the
-        engine or by making the capture vacuous.
+        case cannot forget them. No engine line about a running step may reach
+        the terminal the agent's program owns, and a case that delivered must
+        show the delivery in the run's ``reminders.log``, so the fix cannot be
+        reintroduced by muting the engine or by making the capture vacuous.
 
         Args:
             seen: The case's observations.

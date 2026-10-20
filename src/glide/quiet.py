@@ -5,7 +5,7 @@
 A step runs until it signals; there is no timeout, because only the operator
 stops a step. But silence is ambiguous — "still working" and "finished and never
 wrote the signal" look the same from outside — so a step that has produced
-nothing for a while gets one line in the run's log file.
+nothing for a while gets one line in the run's ``reminders.log``.
 
 The line carries the **exact** command to run, not a description of it. An
 operator who has to reconstruct the quoting will get it wrong, and a wrong signal
@@ -56,9 +56,9 @@ def wanted_signal(when: list[str] | None, nonce: str | None) -> str:
 
 # The agent's full-screen program owns this terminal. A plain write from here
 # lands in the middle of that screen, cannot be selected with the mouse, and
-# stays there until the agent repaints, so the operator reads it as part of the
-# agent's own text. Every engine line belongs in the run's log file, never on
-# this terminal. See glide issue #70.
+# stays there until the agent repaints, so a person reads it as part of the
+# agent's own text. Every engine line about a running step belongs in the run's
+# `reminders.log`, never on this terminal. See glide issue #70.
 def nudge_log(
     log_path: Path,
     wanted: str,

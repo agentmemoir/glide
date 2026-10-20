@@ -204,7 +204,8 @@ def pump(
             and now >= state.next_nudge
             and not pumpreminder.hold_recovery(state, busy, QUIET_S)
         ):
-            # See glide.nudge.record: no engine line reaches the terminal.
+            # See glide.nudge.record: no engine line about a running step
+            # reaches the terminal.
             idle_s = now - state.last_change
             hold_s = now - state.hold_since if state.hold_since else 0.0
             nudge_log(state.log_path, wanted, state.nonce, idle_s, hold_s)

@@ -110,7 +110,8 @@ def hold_recovery(state: PumpState, busy: bool, quiet_s: float) -> bool:
     Returns:
         Whether the recovery line must wait.
     """
-    # See glide.nudge.record: no engine line reaches the terminal.
+    # See glide.nudge.record: no engine line about a running step reaches the
+    # terminal.
     if not busy:
         state.hold_since = 0.0
         state.last_hold = ""
