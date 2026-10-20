@@ -128,6 +128,14 @@ SHORT_QUIET_S = 0.4
 # shown missing by waiting for it.
 WINDOW_S = 4.0
 
+# The engine writes the sidecar from its forwarding loop, which polls on a
+# one-second clock. A test does not need to wait on that clock, and a loaded
+# machine can delay a poll, so the case shortens it and waits for the line it
+# needs with a bound, instead of reading the sidecar after a fixed window.
+FAST_POLL_S = 0.02
+LINE_BOUND_S = 10.0
+LINE_POLL_S = 0.05
+
 
 def test_console_repaints_do_not_hold_the_reminder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -179,7 +187,7 @@ def test_console_repaints_do_not_hold_the_reminder(
 
 
 def _drive_frame_harness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, expect: str = ""
 ) -> tuple[str, str]:
     """Run the real forwarding loop against a full-screen harness.
 
@@ -188,15 +196,20 @@ def _drive_frame_harness(
         monkeypatch: The patch fixture, used to shorten the quiet interval.
         mode: ``"loop"`` to repaint the frame forever, ``"once"`` to paint one
             frame and then stop, so the screen freezes.
+        expect: Text the sidecar must carry. When it is given, the case waits
+            for it, because the engine writes the sidecar from its forwarding
+            loop and a line that is late is not a line that is missing.
 
     Returns:
         What the harness received on its input, and the run's sidecar text.
     """
     monkeypatch.setattr(ptypump, "GRACE_S", 0.1)
     monkeypatch.setattr(ptypump, "QUIET_S", SHORT_QUIET_S)
+    monkeypatch.setattr(ptypump, "POLL_S", FAST_POLL_S)
     log = tmp_path / "step-task-r1.log"
     seen = tmp_path / "seen.txt"
     tui = tmp_path / "step-task-r1.tui.log"
+    sidecar = tmp_path / "reminders.log"
     script = tmp_path / "harness.py"
     script.write_text(FRAME_HARNESS)
 
@@ -223,15 +236,30 @@ def _drive_frame_harness(
     thread.start()
     try:
         # A line that must not arrive can only be shown missing by waiting for
-        # it, so the wait is a fixed window and not a signal.
-        time.sleep(WINDOW_S)
+        # it, so the wait is a fixed window and not a signal. A line that must
+        # arrive is waited for with a bound, because the engine writes it from
+        # its forwarding loop and a late line is not a missing line.
+        start = time.monotonic()
+        window_end = start + WINDOW_S
+        deadline = start + LINE_BOUND_S
+        text = ""
+        while time.monotonic() < deadline:
+            text = sidecar.read_text() if sidecar.is_file() else ""
+            if time.monotonic() >= window_end and (not expect or expect in text):
+                break
+            time.sleep(LINE_POLL_S)
+        if expect and expect not in text:
+            harness = tui.read_bytes().decode("utf-8", "replace").strip()
+            pytest.fail(
+                f"the engine never wrote {expect!r} in {LINE_BOUND_S:.0f} s; "
+                f"the harness exited {proc.poll()}; it wrote: {harness[-300:]!r}"
+            )
     finally:
         proc.kill()
         proc.wait()
         os.close(master)
         os.close(devnull)
         os.close(operator)
-    sidecar = tmp_path / "reminders.log"
     return (
         seen.read_text() if seen.exists() else "",
         sidecar.read_text() if sidecar.is_file() else "",
@@ -256,7 +284,7 @@ def test_a_busy_screen_holds_the_reminder(
     pumpreminder.py, "A console still showing turn markers belongs to an agent
     that is mid-thought".
     """
-    typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop")
+    typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop", "busy-screen")
     assert "REMINDER" not in typed
     assert "reminder #" not in sidecar
     assert "busy-tail" in sidecar
@@ -284,7 +312,9 @@ def test_the_busy_hold_ends_by_age(
     Source: the Argus philosophy, belief 4, "never buy quiet with a wrong
     action", and ptypump.py, "a finished-but-silent step sat there for hours".
     """
-    _typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop")
+    _typed, sidecar = _drive_frame_harness(
+        tmp_path, monkeypatch, "loop", "still no completion signal"
+    )
     assert "still no completion signal" in sidecar
     assert "busy-screen-timeout" in sidecar
     assert "the engine could not confirm progress" in sidecar
@@ -302,5 +332,7 @@ def test_a_frozen_busy_screen_still_gets_the_recovery_line(
     Source: the Argus philosophy, belief 4, "never buy quiet with a wrong
     action", and ptypump.py, "a finished-but-silent step sat there for hours".
     """
-    _typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "once")
+    _typed, sidecar = _drive_frame_harness(
+        tmp_path, monkeypatch, "once", "still no completion signal"
+    )
     assert "still no completion signal" in sidecar
