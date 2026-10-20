@@ -6,7 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
-- Selftest now treats effort variants of the same CLI and model as present when the CLI lists that model for any one variant. ([#76](https://github.com/agentmemoir/glide/pull/76))
+- Selftest now shares positive model-list results across effort variants, while keeping effort-specific checks separate. ([#76](https://github.com/agentmemoir/glide/pull/76))
 - The `glide nudgecheck` self check is now a build gate. A new `make nudgecheck` target runs the reminder cases, and the CI verify job runs it beside the other contract checks, so a reminder case that stops holding fails the build. The job already runs on a temporary root that refuses to start a file, so the gate also proves the check runs there. ([#74](https://github.com/agentmemoir/glide/pull/74))
 - The `glide nudgecheck` self check passes every case. The case that proves the engine re-sends the Enter when a TUI swallows the first one now runs on a schedule of its own with one reminder due, and its verdict now asks for exactly one delivery line and exactly one re-sent line, so it measures the Enter retry and not a second delivery. The check exits 0 with every case reporting `ok: true`. ([#74](https://github.com/agentmemoir/glide/pull/74))
 - The engine's own lines no longer reach the terminal a coding agent owns. The quiet-interval recovery line and the delivered-reminder line now go to the run's `reminders.log` beside the run log, so a full-screen agent's screen is no longer painted over with text that cannot be selected. ([#72](https://github.com/agentmemoir/glide/pull/72))

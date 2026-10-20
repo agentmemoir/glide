@@ -94,9 +94,10 @@ def check_models(
             seen.add(harness)
             results.append(_model_check(harness))
             ref = resolve_harness(harness)
-            model_indexes.setdefault((ref.cli, ref.qualified), []).append(
-                len(results) - 1
-            )
+            if provider_for(ref.cli).lists_models:
+                model_indexes.setdefault((ref.cli, ref.qualified), []).append(
+                    len(results) - 1
+                )
 
     # Catalog listings check model presence, not effort variants. If any variant
     # finds the model, use that evidence for every row for the same model.

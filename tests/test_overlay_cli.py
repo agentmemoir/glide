@@ -186,11 +186,13 @@ def test_selftest_reports_effective_ids_and_sibling_source(
     assert report["harness_overlay"] == {"path": str(overlay), "source": "sibling"}
 
 
-def test_selftest_shares_model_presence_across_efforts(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("cli", "share"), [("opencode", True), ("cmd", False)])
+def test_selftest_shares_model_presence_only_for_catalog_checks(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    cli: str, share: bool,
 ) -> None:
-    high = "opencode:go/deepseek-v4.1-flash@high"
-    maximum = "opencode:go/deepseek-v4.1-flash@max"
+    high = f"{cli}:go/deepseek-v4.1-flash@high"
+    maximum = f"{cli}:go/deepseek-v4.1-flash@max"
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     args = build_parser().parse_args(
         ["selftest", "--pipeline", str(pipe), "--repo", str(tmp_path)]
@@ -201,16 +203,12 @@ def test_selftest_shares_model_presence_across_efforts(
 
     def model_check(harness: str) -> dict[str, Any]:
         checked.append(harness)
-        return {
-            "check": f"{harness} model listed",
-            "ok": harness == maximum,
-            "detail": "slug listed" if harness == maximum else "model missing",
-        }
+        return {"ok": harness == maximum, "detail": harness}
 
     monkeypatch.setattr("glide.selftest._model_check", model_check)
     results = check_models(run, {"s": [high, maximum]})
     assert checked == [high, maximum]
-    assert [result["ok"] for result in results] == [True, True]
+    assert [result["ok"] for result in results] == [share, True]
 
 
 @pytest.mark.parametrize("replace_overlay", [True, False], ids=["changed", "removed"])
