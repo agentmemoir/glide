@@ -34,7 +34,7 @@ uv add glide-code                # or as a dependency of a project
 
 ## The Python versions
 
-Python 3.11, 3.12, and 3.13 are tested in CI on Ubuntu, and the package declares `requires-python = ">=3.11"`. See [the README](../README.md#platform-support) for the supported operating systems and the pty requirement of the attached-session path.
+Python 3.11 through 3.15 are tested in CI on Ubuntu, and the package declares `requires-python = ">=3.11"`. See [the README](../README.md#platform-support) for the supported operating systems and the pty requirement of the attached-session path.
 
 ## Install a harness CLI
 
