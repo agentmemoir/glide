@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- The test helper that finds a directory this host will execute gives each probe its own file name. Two probes that run in one directory at the same time no longer overwrite or delete each other, so a directory that runs files is no longer reported as one that does not. The probe file is now removed on every path, and a new test starts two probes at once in one directory to check both points.
 - Selftest now shares positive model-list results across effort variants, while keeping effort-specific checks separate. ([#76](https://github.com/agentmemoir/glide/pull/76))
 - The `glide nudgecheck` self check is now a build gate. A new `make nudgecheck` target runs the reminder cases, and the CI verify job runs it beside the other contract checks, so a reminder case that stops holding fails the build. The job already runs on a temporary root that refuses to start a file, so the gate also proves the check runs there. ([#74](https://github.com/agentmemoir/glide/pull/74))
 - The `glide nudgecheck` self check passes every case. The case that proves the engine re-sends the Enter when a TUI swallows the first one now runs on a schedule of its own with one reminder due, and its verdict now asks for exactly one delivery line and exactly one re-sent line, so it measures the Enter retry and not a second delivery. The check exits 0 with every case reporting `ok: true`. ([#74](https://github.com/agentmemoir/glide/pull/74))

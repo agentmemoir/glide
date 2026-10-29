@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -91,3 +93,34 @@ def test_a_probe_that_times_out_is_unprobed_not_a_refusal(
     monkeypatch.setattr(exec_tempdir.subprocess, "run", time_out)
     assert can_execute(str(tmp_path)) is False
     assert refuses_execution(str(tmp_path)) is False
+
+
+def _probe_after_barrier(barrier: threading.Barrier, directory: str) -> bool:
+    """Start one probe once every caller has reached the barrier."""
+    barrier.wait()
+    return can_execute(directory)
+
+
+def test_two_concurrent_probes_in_one_directory_both_run() -> None:
+    """Concurrent probes in one executable directory all run and leave no file.
+
+    A probe name shared by every caller lets one probe overwrite or delete the
+    other while it starts, so a directory that runs files reads as one that does
+    not. The directory comes from make_exec_dir, so the test also runs on a noexec
+    temporary root: it probes a directory the helper proved executable.
+    """
+    directory = make_exec_dir()
+    assert directory, "this host has no directory that permits execution"
+    callers = 4
+    barrier = threading.Barrier(callers, timeout=10)
+    try:
+        with ThreadPoolExecutor(max_workers=callers) as pool:
+            for _ in range(10):
+                futures = [
+                    pool.submit(_probe_after_barrier, barrier, directory)
+                    for _ in range(callers)
+                ]
+                assert [future.result() for future in futures] == [True] * callers
+        assert list(Path(directory).iterdir()) == []
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)

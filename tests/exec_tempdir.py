@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import os
 import shutil
 import subprocess
 import tempfile
@@ -85,25 +86,34 @@ def _run_probe(directory: str) -> _ProbeOutcome:
     directory refuses execution; the second is a failure to find out, and reading
     it as a refusal turns a skip into a false answer.
     """
-    probe = Path(directory) / "_probe.sh"
     try:
-        probe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        probe.chmod(0o755)
+        # mkstemp picks a name unique to this call and creates the file exclusively,
+        # so no other probe in this directory can share or delete it.
+        fd, name = tempfile.mkstemp(prefix="_probe-", suffix=".sh", dir=directory)
     except OSError:
-        # A probe that could not be written was never run, so this says nothing
-        # about execution. It is UNPROBED, never REFUSED.
+        # Nothing was written, so this says nothing about execution. It is UNPROBED.
         return _ProbeOutcome.UNPROBED
+    probe = Path(name)
+    os.close(fd)
     try:
-        done = subprocess.run(
-            [str(probe)], capture_output=True, text=True, timeout=10, check=False
-        )  # noqa: S603
-    except PermissionError:
-        # Only a PermissionError raised while *starting* the probe is a refusal:
-        # the kernel rejected the exec, which is what a `noexec` mount gives. A
-        # timeout or any other OSError means the probe could not be run.
-        return _ProbeOutcome.REFUSED
-    except (OSError, subprocess.SubprocessError):
-        return _ProbeOutcome.UNPROBED
+        try:
+            probe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            probe.chmod(0o755)
+        except OSError:
+            # A probe that could not be written was never run, so this says nothing
+            # about execution. It is UNPROBED, never REFUSED.
+            return _ProbeOutcome.UNPROBED
+        try:
+            done = subprocess.run(
+                [str(probe)], capture_output=True, text=True, timeout=10, check=False
+            )  # noqa: S603
+        except PermissionError:
+            # Only a PermissionError raised while *starting* the probe is a refusal:
+            # the kernel rejected the exec, which is what a `noexec` mount gives. A
+            # timeout or any other OSError means the probe could not be run.
+            return _ProbeOutcome.REFUSED
+        except (OSError, subprocess.SubprocessError):
+            return _ProbeOutcome.UNPROBED
     finally:
         with contextlib.suppress(OSError):
             probe.unlink()
