@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- The test suite now runs in CI on Python 3.14 and 3.15, and the package classifiers list both, so the declared Python range is tested at its top end. ([#86](https://github.com/agentmemoir/glide/pull/86))
 - The build backend is pinned to `hatchling==1.33.0`, and `uv.lock` moves to lock revision 5, the revision the current uv writes, so a checkout builds the wheel with the same backend and lock format. ([#85](https://github.com/agentmemoir/glide/pull/85))
 - The development `pytest` requirement is now `>=9.0.3,<10`, so a fresh lock no longer resolves the 8.x line, which did not receive the fix for the temporary-directory advisory. ([#84](https://github.com/agentmemoir/glide/pull/84))
 - Selftest now shares positive model-list results across effort variants, while keeping effort-specific checks separate. ([#76](https://github.com/agentmemoir/glide/pull/76))
