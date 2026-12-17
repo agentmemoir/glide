@@ -17,6 +17,7 @@ the step ran at all.
 from __future__ import annotations
 
 import contextlib
+import re
 import sys
 import time
 from pathlib import Path
@@ -283,12 +284,8 @@ def _attempt_of(task_path: Path) -> int:
     Returns:
         The attempt number, or ``1`` when the name carries none.
     """
-    _, _, tail = Path(task_path).stem.rpartition("-task-r")
-    tail = tail.removesuffix("-resume")
-    try:
-        return int(tail)
-    except ValueError:
-        return 1
+    match = re.search(r"-(?:task|resume)-r(\d+)$", Path(task_path).stem)
+    return int(match.group(1)) if match else 1
 
 
 def announce(text: str) -> None:

@@ -47,6 +47,8 @@ A resume can find no completion record for the current step while the step's own
 1. The first tick writes `repair.json` with `status: pending`, then writes the step's log text as its output and records the completion through the same crash journal as any other signal. The ledger entry carries `via: auto-repair` and `repaired_at`. The tick launches nothing and returns `state: repair_pending`; the resume state still names the repaired step, and the stable `result.json` carries the state plus the repair reason.
 2. The next tick re-proves the entry, routes from it, and starts the next step. The run is not closed, so the next tick continues.
 
+Before the first tick records the completion, the step's `post_step` hook runs with the step's signal, as the router runs it for a live completion. A declared hook that refuses stops the run with the hook's reason. The marker is removed, the step is not recorded, and the next resume runs the hook again without launching the harness. A step with no `post_step` hook is recorded as before.
+
 A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick reads the marker and retries the same step. A crash between the writes leaves `status: pending`, which also retries. Without evidence, or with a corrupt marker, the step re-runs as before.
 
 ## The Crash Journal

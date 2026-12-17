@@ -124,11 +124,18 @@ def load_stage(path: Path) -> Stage:
             is unknown; a harness has no display name; or ``placeholders`` is
             not a mapping.
     """
-    text = Path(path).read_text()
+    try:
+        text = Path(path).read_text()
+    except (OSError, UnicodeDecodeError) as err:
+        raise Fail(f"{path.name}: cannot read stage file ({err})") from err
     parts = text.split(_FRONTMATTER_FENCE, 2)
     if len(parts) < 3 or parts[0].strip():
         raise Fail(f"{path.name}: missing frontmatter delimited by ---")
-    meta = require_mapping(yaml.safe_load(parts[1]), f"{path.name}: frontmatter")
+    try:
+        loaded = yaml.safe_load(parts[1])
+    except yaml.YAMLError as err:
+        raise Fail(f"{path.name}: frontmatter does not parse ({err})") from err
+    meta = require_mapping(loaded, f"{path.name}: frontmatter")
     for key in meta:
         if key not in STAGE_KEYS:
             raise Fail(f"{path.name}: unknown stage key {key!r}")

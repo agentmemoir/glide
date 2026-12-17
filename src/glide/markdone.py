@@ -36,7 +36,7 @@ from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
 from glide.runlog import latest_run_log, log_text
-from glide.signals import find_signal, is_blocked, signal_head
+from glide.signals import clean_line, find_signal, is_blocked, signal_head
 
 # The resume state file.
 RESUME_FILENAME = "resume.json"
@@ -89,10 +89,11 @@ def mark_done(
     verify_ledger(run, run.outputs, step_id)
 
     when = list(step["when"]) if "when" in step else None
-    if find_signal(log_text(log_path.read_bytes()), when) is None:
+    last = (log_text(log_path.read_bytes()).strip().splitlines() or [""])[-1].strip()
+    if last != line:
         append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
-    if find_signal(text, when) is None:
+    if find_signal(text, when) != clean_line(line):
         raise Fail(
             f"--mark-done: appended signal is not parseable from {log_path}; "
             "refusing to advance"
@@ -100,6 +101,8 @@ def mark_done(
     if not blocked and target is not None:
         target = skip_target(run, step_id, step, {}) or target
     _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
+    if not blocked:
+        run.hook("post_step", step=step_id, signal=line, routed_to=target or "")
 
     # The harness that did the work is the one the saved map names for this step.
     # There is no rotation fallback: an unreadable map is held from the last
@@ -260,14 +263,13 @@ def _check_round_cap(
     Raises:
         Fail: The step is at its cap and ``force`` was not given.
     """
-    if force or blocked or target is None or "max_rounds" not in step:
+    cap = run.pipe.rounds_for(step_id)
+    if force or blocked or target is None or target in run.pipe.ends:
         return
-    if target in run.pipe.ends or target not in run.visits:
-        return
-    if run.visits.get(step_id, 0) < step["max_rounds"]:
+    if target not in run.visits or run.visits.get(step_id, 0) < cap:
         return
     raise Fail(
-        f"--mark-done: step {step_id} is at max_rounds ({step['max_rounds']}); "
+        f"--mark-done: step {step_id} is at max_rounds ({cap}); "
         f"routing to {target} would end as "
         f"{step.get('on_exhausted', 'config_error')}. Add --force to override."
     )
