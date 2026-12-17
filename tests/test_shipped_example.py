@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from glide.pipeline import load
+from glide.routedecide import loop_exhausted
 from glide.stage import load_stage
 from glide.workercheck import REQUIRED_HEADINGS, check_workers
 
@@ -313,3 +315,25 @@ class TestTheDocsMatchTheCode:
             codes.EXIT_INTERRUPTED,
         ):
             assert str(code) in text
+
+
+class TestTheRevisionLoop:
+    """The shipped revision loop reaches its bound instead of failing early."""
+
+    def test_a_second_review_pass_routes_back_to_revise(self) -> None:
+        """Routing from review back to revise on its second pass is not a cap hit."""
+        run = SimpleNamespace(
+            pipe=load(PIPELINE),
+            rerun_step=None,
+            visits={"draft": 1, "review": 2, "revise": 1},
+        )
+        assert loop_exhausted(run, "review", "revise") is False
+
+    def test_the_loop_is_bounded_by_the_review_cap(self) -> None:
+        """Review's own cap stops the loop once review has run its rounds."""
+        run = SimpleNamespace(
+            pipe=load(PIPELINE),
+            rerun_step=None,
+            visits={"draft": 1, "review": 4, "revise": 3},
+        )
+        assert loop_exhausted(run, "review", "revise") is True

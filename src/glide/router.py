@@ -122,9 +122,10 @@ def drive(
         # signal line carrying it counts, so a mid-run echo of the bare signal
         # word can neither close the session nor route the pipeline.
         nonce = secrets.token_hex(NONCE_BYTES)
-        task_path = write_task(run, current, prompt + NONCE_FOOTER.format(nonce=nonce))
+        signed = prompt + NONCE_FOOTER.format(nonce=nonce)
+        task_path = write_task(run, current, signed)
         attempt = run.visits[current]
-        invoke_path, resume_file = frame_resume(run, current, prompt, attempt, reframe)
+        invoke_path, resume_file = frame_resume(run, current, signed, attempt, reframe)
         reframe = False
         write_resume(
             run,
@@ -213,7 +214,7 @@ def frame_resume(
     Args:
         run: The run being driven.
         step_id: The step being invoked.
-        prompt: The rendered prompt.
+        prompt: The rendered prompt, nonce footer included.
         attempt: The attempt number.
         reframe: Whether this invocation is a re-attempt.
 

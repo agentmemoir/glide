@@ -5,7 +5,7 @@
 Split out of the run application so that module stays under the line limit. The
 recovery sequence is unchanged: hold the saved harness map, record the operator's
 signal through ``mark_done``, write the outcome, and clear the resume state
-unless the run is still blocked.
+unless the run is still blocked or advanced.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 from glide.cliparse import EXIT_OK, EXIT_TERMINAL, emit, note
 from glide.errors import Fail
 from glide.markdone import mark_done
-from glide.outcomerecord import write_outcome
+from glide.outcomerecord import ADVANCED, write_outcome
 from glide.planstore import load_driver_plan, load_plan
 from glide.run import Run
 from glide.runprep import BLOCKED, clear_resume, write_result
@@ -57,10 +57,13 @@ def recover(run: Run, args: Any) -> int:
     step_id, signal = args.mark_done
     _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
-    write_result(run, outcome)
+    # An advance leaves the run resumable at its target: run.json and resume.json
+    # stay as the commit wrote them, and result.json names the next tick.
+    if outcome["state"] != ADVANCED:
+        write_result(run, outcome)
+        if outcome["state"] != BLOCKED:
+            clear_resume(run)
     write_outcome(run, outcome)
-    if outcome["state"] != BLOCKED:
-        clear_resume(run)
     emit(outcome)
     state = str(outcome["state"])
     advanced = state == "advanced" or state in run.pipe.ends

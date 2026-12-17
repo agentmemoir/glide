@@ -19,6 +19,7 @@ from glide.cliparse import EXIT_OK
 from glide.outcomerecord import RESULT_FILENAME
 from glide.runlog import latest_run_log
 from glide.runner_app import execute, recover
+from glide.runprep import guard_finished
 from steps import edge_step, one_step
 from test_authority import build_run
 
@@ -102,3 +103,19 @@ def test_mark_done_appends_its_signal_after_a_blocked_line(
 
     lines = [line for line in log_path.read_text().splitlines() if line.strip()]
     assert lines[-1] == "S_DONE"
+
+
+def test_mark_done_that_advances_leaves_the_run_resumable(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An advancing recovery keeps resume.json at the target, so the next run continues."""
+    steps = {"s": edge_step(S_DONE="t"), "t": one_step()}
+    run = _blocked_run(build, tmp_path, monkeypatch, steps)
+
+    assert _mark_done(run) == EXIT_OK
+
+    marker = run.run_dir / "run.json"
+    assert not marker.exists() or json.loads(marker.read_text())["state"] != "advanced"
+    resume = json.loads((run.run_dir / "resume.json").read_text())
+    assert resume["current"] == "t"
+    guard_finished(run, False)
