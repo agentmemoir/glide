@@ -30,6 +30,8 @@ The one exception is `--help`: it prints usage text to stdout, where command-lin
 
 A check that cannot be answered in the current environment is reported as **skipped**, never as a failure: a missing model catalog is an environment gap, and reporting it as a failure would train you to ignore red output.
 
+`doctor` exits `0` when every step has at least one installed harness CLI, and `2` when a step has none, so a script can gate on it. The JSON report goes to stdout either way. Its `all_installed` field is `false` whenever any listed CLI is missing, even when each step has an installed fallback, so only a step with no installed CLI fails the command.
+
 ## Pipeline Flags
 
 Shared by `run`, `selftest`, and `doctor`.

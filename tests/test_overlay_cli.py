@@ -145,7 +145,7 @@ def test_doctor_reports_only_effective_ids_and_overlay_source(
     )
     assert (
         main(["doctor", "--pipeline", str(pipe), "--harness-overlay", str(overlay)])
-        == 0
+        == 2
     )
     report = json.loads(capsys.readouterr().out)
     assert report["harnesses"] == [
