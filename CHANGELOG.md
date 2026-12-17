@@ -6,6 +6,12 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A loop step with no `max_rounds` is capped by `default_rounds`, so it ends at its `on_exhausted` state instead of running to the 10,000-step guard. A loop with no `on_exhausted` that reaches its cap now fails with a config error. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- `--from-step` runs the named step even when it already has a completion record, and refuses a ledger whose `steps` entries are missing from `order`. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- A resume that fast-forwards to the next step no longer labels that step's first attempt as resumed. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- A resume state that names an end state is accepted, and the run finishes from its ledger instead of failing as corrupt. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- The attempt number of a resume prompt, `<step>-resume-r<N>.md`, is recorded, so usage files and session names no longer collide with attempt 1. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- `on_exhausted` must name an end state; a step name is refused when the pipeline loads. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - `--mark-done` writes `<run_dir>/result.json`, so a recovered blocked run no longer reads as blocked. A recovery that moves the run on records `repair_pending`, with `next` set to the step it moved to. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - `--mark-done` on a blocked step appends the operator's signal to the run log after the blocked line, so the log and `ledger.json` agree. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - `glide doctor` and `glide selftest` find a harness CLI in `~/.local/bin` and `~/.opencode/bin` the way `glide run` does, so an installed CLI is no longer reported as missing. ([#114](https://github.com/agentmemoir/glide/pull/114))
