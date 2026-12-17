@@ -68,7 +68,10 @@ def restore(
         pending = read_pending(run.run_dir)
         return None if pending is None else replay(run, pending, transcript, events)
     snapshot = maybe_record(resumed)
-    if snapshot is None or snapshot.get("current") not in run.steps:
+    if snapshot is None or (
+        snapshot.get("current") not in run.steps
+        and snapshot.get("current") not in pipe.ends
+    ):
         raise Fail("resume.json is corrupt or its step resolves nowhere")
     resumed = snapshot
     run.outputs = dict(resumed.get("outputs", {}))
@@ -78,6 +81,14 @@ def restore(
     current = str(resumed["current"])
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
+    if current in pipe.ends:
+        # An edge into an end state committed the run as finished, and the resume
+        # state was not cleared. A pending commit is replayed first, as usual.
+        pending = read_pending(run.run_dir)
+        if pending is not None:
+            return replay(run, pending, transcript, events)
+        verify_ledger(run, run.outputs, None)
+        return result(run, current, transcript, events)
 
     expected_sha = resumed.get("task_sha256")
     if isinstance(expected_sha, str) and expected_sha:
@@ -112,10 +123,17 @@ def restore(
     if retry is not None and retry in run.steps:
         current = retry
 
-    completed = already_completed(run, current, run.visits.get(current))
+    rerun = resumed.get("rerun") == current
+    if rerun:
+        run.reframe = False
+    completed = (
+        None if rerun else already_completed(run, current, run.visits.get(current))
+    )
     if completed is not None:
         clear_marker(run)
         verify_ledger(run, run.outputs, current)
+        # The step finished, so whatever it routes to is a fresh attempt.
+        run.reframe = False
         routed = completed.get("routed_to")
         if routed in pipe.ends:
             return result(run, str(routed), transcript, events)
@@ -124,6 +142,8 @@ def restore(
             write_resume(run, current, transcript, events)
             return current
     verify_ledger(run, run.outputs, current)
+    if rerun:
+        return current
     record = repair_from_evidence(run, current)
     if record is not None:
         outcome = result(run, REPAIR_PENDING, transcript, events)

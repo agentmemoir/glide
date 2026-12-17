@@ -262,14 +262,15 @@ def _check_round_cap(
     Raises:
         Fail: The step is at its cap and ``force`` was not given.
     """
-    if force or blocked or target is None or "max_rounds" not in step:
+    if force or blocked or target is None:
         return
+    cap = run.pipe.rounds_for(step_id)
     if target in run.pipe.ends or target not in run.visits:
         return
-    if run.visits.get(step_id, 0) < step["max_rounds"]:
+    if run.visits.get(step_id, 0) < cap:
         return
     raise Fail(
-        f"--mark-done: step {step_id} is at max_rounds ({step['max_rounds']}); "
+        f"--mark-done: step {step_id} is at max_rounds ({cap}); "
         f"routing to {target} would end as "
         f"{step.get('on_exhausted', 'config_error')}. Add --force to override."
     )

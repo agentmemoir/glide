@@ -220,8 +220,16 @@ class TestResumeChangedTaskHash:
     ) -> None:
         """A completed step in a loop preserves its output on task mismatch."""
         steps = {
-            "a": edge_step(A_DONE="b"),
-            "b": edge_step(B_LOOP="a", B_DONE="completed"),
+            "a": {
+                **edge_step(A_DONE="b"),
+                "max_rounds": 3,
+                "on_exhausted": "completed",
+            },
+            "b": {
+                **edge_step(B_LOOP="a", B_DONE="completed"),
+                "max_rounds": 2,
+                "on_exhausted": "completed",
+            },
         }
         run = build_run(build, steps, tmp_path)
         round_a = 0
