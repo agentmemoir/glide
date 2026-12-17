@@ -9,7 +9,8 @@ Exit codes are the contract:
 
 * ``0`` — the run completed.
 * ``1`` — a terminal non-complete outcome: rejected, blocked, or exhausted.
-* ``2`` — a config error, or a declined harness plan. A declined plan reports
+* ``2`` — a config error, a declined harness plan, or a ``doctor`` report with
+  a step that has no installed harness CLI. A declined plan reports
   ``state: aborted`` instead, because nothing ran and nothing was claimed.
 * ``130`` — the operator pressed Ctrl-C. The resume state is kept, so the same
   command continues.
@@ -332,18 +333,16 @@ def _doctor(args: argparse.Namespace) -> int:
     Returns:
         The report or config-error exit code.
     """
-    from glide.selftest import doctor
+    from glide.selftest import run_doctor
 
     if not args.pipeline:
         return missing_pipeline("glide doctor")
     try:
         pipe = load_pipeline(Path(args.pipeline))
-        report = doctor(pipe, getattr(args, "harness_overlay", None))
+        return run_doctor(pipe, getattr(args, "harness_overlay", None))
     except Fail as err:
         emit(config_error_payload(err))
         return EXIT_CONFIG
-    emit(report)
-    return EXIT_OK
 
 
 __all__: list[str] = ["build_parser", "build_run", "main"]

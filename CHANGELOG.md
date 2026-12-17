@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `glide doctor` exits `2` when a step has no installed harness CLI, instead of `0`, so a script can gate on it. The JSON report is unchanged. ([#104](https://github.com/agentmemoir/glide/pull/104))
 - The README quickstart installs from a checkout with `uv tool install --force .` until the first release, because no release is published and the index name does not resolve yet. Its platform line lists the Python versions of the CI matrix, 3.11 to 3.15. ([#102](https://github.com/agentmemoir/glide/pull/102))
 - The test helper that finds a directory this host will execute gives each probe its own file name. Two probes that run in one directory at the same time no longer overwrite or delete each other, so a directory that runs files is no longer reported as one that does not. The probe file is now removed on every path, and a new test starts two probes at once in one directory to check both points.
 - The test suite now runs in CI on Python 3.14 and 3.15, and the package classifiers list both, so the declared Python range is tested at its top end. ([#86](https://github.com/agentmemoir/glide/pull/86))
