@@ -230,7 +230,7 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
     ends = require_names(
         mapping["ends"], "pipeline ends", "pipeline ends must be a list of state names"
     )
-    if mapping["start"] not in steps:
+    if not isinstance(mapping["start"], str) or mapping["start"] not in steps:
         raise Fail(f"start {mapping['start']!r} resolves to no step")
     for end in ends:
         if end in steps:
