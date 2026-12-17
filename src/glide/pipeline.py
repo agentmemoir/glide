@@ -28,7 +28,7 @@ import yaml
 
 from glide.errors import Fail
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
-from glide.jsonio import require_mapping, require_names
+from glide.jsonio import maybe_record, require_mapping, require_names
 from glide.stage import Stage, load_stage
 from glide.stepcheck import (
     check_bindings,
@@ -321,8 +321,12 @@ def _validate_step(
         f"step {sid}: bindings",
         f"step {sid}: bindings must be a mapping",
     )
-    if "snapshot" in record and set(record["snapshot"] or {}) != {"from", "to"}:
-        raise Fail(f"step {sid}: snapshot needs exactly from/to")
+    if "snapshot" in record:
+        snapshot = maybe_record(record["snapshot"] or {})
+        if snapshot is None or set(snapshot) != {"from", "to"}:
+            raise Fail(f"step {sid}: snapshot needs exactly from/to")
+        if not all(isinstance(snapshot[key], str) for key in ("from", "to")):
+            raise Fail(f"step {sid}: snapshot needs exactly from/to")
 
     stage_path = (pipe_dir / str(record["stage"])).resolve()
     if not stage_path.is_file():

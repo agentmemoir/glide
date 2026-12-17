@@ -229,6 +229,29 @@ class TestPipelineValidation:
         with pytest.raises(Fail, match="snapshot needs exactly from/to"):
             load(path)
 
+    @pytest.mark.parametrize(
+        "snapshot",
+        [["from", "to"], 5, [["from"], "to"]],
+        ids=["list-of-keys", "scalar", "unhashable-item"],
+    )
+    def test_snapshot_must_be_a_mapping(self, build: Builder, snapshot: Any) -> None:
+        """A list with the right words passed the key check, then crashed the run.
+
+        ``set(["from", "to"])`` equals ``{"from", "to"}``, so a YAML list
+        passed validation; the first live step then indexed it with a string and
+        died with a TypeError. A scalar, or a list holding an unhashable item,
+        made the ``set()`` call itself raise.
+        """
+        path = build({"s": one_step(snapshot=snapshot)})
+        with pytest.raises(Fail, match="snapshot needs exactly from/to"):
+            load(path)
+
+    def test_snapshot_paths_must_be_strings(self, build: Builder) -> None:
+        """A non-string path reached ``Path()`` at run time and raised a TypeError."""
+        path = build({"s": one_step(snapshot={"from": 5, "to": "x.json"})})
+        with pytest.raises(Fail, match="snapshot needs exactly from/to"):
+            load(path)
+
     def test_default_rounds_must_be_positive(self, build: Builder) -> None:
         """The pipeline-wide round cap is validated like a step's."""
         path = build({"s": one_step()})
