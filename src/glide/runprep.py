@@ -49,8 +49,8 @@ class AlreadyFinished(Fail):
 def guard_finished(run: Run, fresh: bool) -> None:
     """Refuse to rerun a run that already finished.
 
-    A blocked run *is* resumable, so its stale terminal marker is dropped and the
-    run falls through to the resume path.
+    A blocked run *is* resumable, so it falls through to the resume path. Its
+    record stays until the run writes its own outcome, so a refused start keeps it.
 
     Args:
         run: The run about to start.
@@ -69,7 +69,6 @@ def guard_finished(run: Run, fresh: bool) -> None:
     record = maybe_record(decoded)
     state = record.get("state", "?") if record is not None else "unparseable"
     if state == BLOCKED:
-        marker.unlink()
         return
     raise AlreadyFinished(f"run already finished as {state}; --fresh to start over")
 

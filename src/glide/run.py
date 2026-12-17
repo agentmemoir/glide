@@ -192,7 +192,9 @@ class Run(HarnessLookup):
             self.harness_use = load_rotation(self.state_dir, self.rotation_key)
             self._rotation_base = dict(self.harness_use)
 
-    def merge_rotation(self, resumed: dict[str, Any]) -> None:
+    def merge_rotation(
+        self, resumed: dict[str, Any], *, recovered_step: str | None = None
+    ) -> None:
         """Max-merge the durable counters with a resume snapshot's.
 
         The larger count wins so a resumed run never rewinds rotation and re-picks
@@ -200,6 +202,9 @@ class Run(HarnessLookup):
 
         Args:
             resumed: The resume snapshot.
+            recovered_step: The step a `--mark-done` recovery records. Its snapshot
+                entry is the option index of the invocation that stopped, not a slot
+                count, so the step keeps its durable count and no slot is consumed.
 
         Returns:
             Nothing.
@@ -213,6 +218,8 @@ class Run(HarnessLookup):
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 continue
             merged[step_id] = max(merged.get(step_id, 0), count)
+        if recovered_step is not None:
+            merged[recovered_step] = durable.get(recovered_step, 0)
         self.harness_use = merged
         self._rotation_base = dict(durable)
 

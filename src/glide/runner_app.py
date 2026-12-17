@@ -51,6 +51,7 @@ from glide.planstore import (
 from glide.preview import preview
 from glide.recoverapp import recover
 from glide.recovery import REPAIR_PENDING
+from glide.refusal import RefusedStart, before_start
 from glide.router import drive
 from glide.run import Run
 from glide.runlock import RunBusy, run_lock
@@ -99,7 +100,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
             on_interrupt(run)
         emit(interrupted_payload(run.run_dir, run.hook_records()))
         return EXIT_INTERRUPTED
-    except (RunBusy, AlreadyFinished) as err:
+    except (RunBusy, AlreadyFinished, RefusedStart) as err:
         # Another process owns the run, or it already finished: this one must not
         # touch its records.
         emit(config_error_payload(err))
@@ -165,10 +166,10 @@ def live(run: Run, args: Any) -> int:
         Fail: The run already finished, or the driver failed.
     """
     guard_finished(run, getattr(args, "fresh", False))
-    resumed = load_resume(run, args)
     # Deciding the map before the pre_run hook stops it claiming anything.
     fresh = bool(getattr(args, "fresh", False))
     replan = bool(getattr(args, "replan", False))
+    resumed = before_start(lambda: load_resume(run, args))
     customize = bool(getattr(args, "customize_harness", False))
     had_saved = _plan_file_exists(run)
     preserved = preserve_owner_edit(run.run_dir, fresh)
@@ -177,7 +178,7 @@ def live(run: Run, args: Any) -> int:
         # save finds a staged copy: repair from it instead of steering the
         # operator into --replan, which would discard the edit.
         preserved = repair_staged_plan(run.run_dir)
-    _check_resumed_map(run, resumed, replan)
+    before_start(lambda: _check_resumed_map(run, resumed, replan))
     if preserved is not None:
         plan = _decide_preserved(run, preserved, resumed)
     else:

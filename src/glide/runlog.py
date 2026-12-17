@@ -160,9 +160,13 @@ def read_log(log_path: Path) -> str:
         The log text.
 
     Raises:
-        Fail: The log is empty or whitespace only.
+        Fail: The log is missing, unreadable, empty or whitespace only.
     """
-    text = log_text(Path(log_path).read_bytes())
+    try:
+        raw = Path(log_path).read_bytes()
+    except OSError as err:
+        raise Fail(f"run log missing or unreadable: {log_path} ({err})") from err
+    text = log_text(raw)
     if not text.strip():
         raise Fail(f"run log empty: {log_path}")
     return text

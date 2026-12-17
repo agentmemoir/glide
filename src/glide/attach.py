@@ -256,6 +256,8 @@ def run_plain(
         )
     except FileNotFoundError as err:
         raise Fail(f"harness binary missing ({cmd[0]} not on PATH)") from err
+    except OSError as err:
+        raise Fail(f"harness {cmd[0]} could not start ({err})") from err
     poll_loop(proc, log_path, when, nonce, lambda: 0)
     if not log_path.is_file():
         # No log and no terminal is the common shape here: several harness CLIs

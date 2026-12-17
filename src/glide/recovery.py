@@ -153,6 +153,11 @@ def restore(
     return current
 
 
+def _is_count(value: object) -> bool:
+    """Return whether a visit or rotation count is a non-negative integer."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     """Refuse a resume snapshot whose fields are not the shape the engine writes.
 
@@ -171,11 +176,19 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
         if not isinstance(resumed.get(key, {}), dict):
             raise Fail(f"resume.json {key} is not a mapping: {path}")
     for key in ("visits", "harness_use"):
-        if not all(isinstance(n, int) for n in resumed.get(key, {}).values()):
+        if not all(_is_count(n) for n in resumed.get(key, {}).values()):
             raise Fail(f"resume.json {key} counts are not integers: {path}")
+    if not all(isinstance(v, str) for v in resumed.get("outputs", {}).values()):
+        raise Fail(f"resume.json outputs are not strings: {path}")
     for key in ("transcript", "events"):
-        if not isinstance(resumed.get(key, []), list):
+        items = resumed.get(key, [])
+        if not isinstance(items, list):
             raise Fail(f"resume.json {key} is not a list: {path}")
+        if not all(isinstance(item, dict) for item in cast("list[object]", items)):
+            raise Fail(f"resume.json {key} has an entry that is not a mapping: {path}")
+    prev = resumed.get("prev_step")
+    if prev is not None and not isinstance(prev, str):
+        raise Fail(f"resume.json prev_step is not a string: {path}")
 
 
 def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
@@ -294,11 +307,10 @@ def already_completed(
     if not output_matches(attempt, run.outputs[step_id]):
         return None
     recorded = attempt.get("visits")
-    if (
-        visits is not None
-        and isinstance(recorded, int)
-        and not isinstance(recorded, bool)
-        and recorded != visits
+    if visits is not None and (
+        isinstance(recorded, bool)
+        or not isinstance(recorded, int)
+        or recorded != visits
     ):
         return None
     return cast("dict[str, Any]", attempt)
