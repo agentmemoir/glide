@@ -51,7 +51,7 @@ from glide.planstore import (
 from glide.preview import preview
 from glide.recoverapp import recover
 from glide.recovery import REPAIR_PENDING
-from glide.refusal import RefusedStart, before_start
+from glide.refusal import RefusedStart, refused_start
 from glide.router import drive
 from glide.run import Run
 from glide.runlock import RunBusy, run_lock
@@ -166,56 +166,58 @@ def live(run: Run, args: Any) -> int:
         Fail: The run already finished, or the driver failed.
     """
     guard_finished(run, getattr(args, "fresh", False))
-    # Deciding the map before the pre_run hook stops it claiming anything.
+    # Deciding the map before the pre_run hook stops it claiming anything. A failure
+    # up to that hook is a refused start, so an earlier blocked result.json stays.
     fresh = bool(getattr(args, "fresh", False))
     replan = bool(getattr(args, "replan", False))
-    resumed = before_start(lambda: load_resume(run, args))
     customize = bool(getattr(args, "customize_harness", False))
-    had_saved = _plan_file_exists(run)
-    preserved = preserve_owner_edit(run.run_dir, fresh)
-    if preserved is None and resumed is not None and not replan:
-        # A plain resume after a crash between the --fresh archive and the
-        # save finds a staged copy: repair from it instead of steering the
-        # operator into --replan, which would discard the edit.
-        preserved = repair_staged_plan(run.run_dir)
-    before_start(lambda: _check_resumed_map(run, resumed, replan))
-    if preserved is not None:
-        plan = _decide_preserved(run, preserved, resumed)
-    else:
-        plan, _changed = plan_harnesses(
-            run,
-            fresh=fresh or replan,
-            offsets=plan_offsets(run, resumed),
-            lookup=_lookup(),
-        )
-    if customize:
-        prompt_plan(run, plan, run.display_any)
-    run.plan = plan
-
-    archive_fresh(run, fresh)
-    run.run_dir.mkdir(parents=True, exist_ok=True)
-    if preserved is not None and not _plan_file_exists(run):
-        # The fresh-keep path restores the staged bytes here; the crash-repair
-        # path has already restored them, so the map exists and this is a
-        # no-op.
-        restore_staged_plan(run.run_dir)
-    # The driver writes the map only where the rules allow: a new map, an
-    # explicit --customize-harness, or a --fresh decision. A saved map is never
-    # replaced, so an owner edit survives the run untouched.
-    if preserved is not None or fresh or replan or customize:
-        save_plan(run.run_dir, plan)
-    elif not had_saved and not create_plan(run.run_dir, plan):
-        # Another process won the O_EXCL create: re-read the winner and use it
-        # rather than replacing it.
-        plan, _changed = plan_harnesses(
-            run, offsets=plan_offsets(run, resumed), lookup=_lookup()
-        )
+    with refused_start():
+        resumed = load_resume(run, args)
+        had_saved = _plan_file_exists(run)
+        preserved = preserve_owner_edit(run.run_dir, fresh)
+        if preserved is None and resumed is not None and not replan:
+            # A plain resume after a crash between the --fresh archive and the
+            # save finds a staged copy: repair from it instead of steering the
+            # operator into --replan, which would discard the edit.
+            preserved = repair_staged_plan(run.run_dir)
+        _check_resumed_map(run, resumed, replan)
+        if preserved is not None:
+            plan = _decide_preserved(run, preserved, resumed)
+        else:
+            plan, _changed = plan_harnesses(
+                run,
+                fresh=fresh or replan,
+                offsets=plan_offsets(run, resumed),
+                lookup=_lookup(),
+            )
+        if customize:
+            prompt_plan(run, plan, run.display_any)
         run.plan = plan
-    if run.overlay_path is not None:
-        note(f"harness overlay: {run.overlay_path}")
-    note(render_plan(plan, run.run_dir / PLAN_FILENAME))
-    run.mark_plan_stat()
-    run.hook("pre_run", state="starting")
+
+        archive_fresh(run, fresh)
+        run.run_dir.mkdir(parents=True, exist_ok=True)
+        if preserved is not None and not _plan_file_exists(run):
+            # The fresh-keep path restores the staged bytes here; the crash-repair
+            # path has already restored them, so the map exists and this is a
+            # no-op.
+            restore_staged_plan(run.run_dir)
+        # The driver writes the map only where the rules allow: a new map, an
+        # explicit --customize-harness, or a --fresh decision. A saved map is never
+        # replaced, so an owner edit survives the run untouched.
+        if preserved is not None or fresh or replan or customize:
+            save_plan(run.run_dir, plan)
+        elif not had_saved and not create_plan(run.run_dir, plan):
+            # Another process won the O_EXCL create: re-read the winner and use it
+            # rather than replacing it.
+            plan, _changed = plan_harnesses(
+                run, offsets=plan_offsets(run, resumed), lookup=_lookup()
+            )
+            run.plan = plan
+        if run.overlay_path is not None:
+            note(f"harness overlay: {run.overlay_path}")
+        note(render_plan(plan, run.run_dir / PLAN_FILENAME))
+        run.mark_plan_stat()
+        run.hook("pre_run", state="starting")
 
     from glide.invoke import invoke
 
