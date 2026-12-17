@@ -52,7 +52,7 @@ def recover(run: Run, args: Any) -> int:
         args: The parsed command-line arguments.
 
     Returns:
-        ``0`` when the step advanced, else ``1``.
+        ``0`` when the step advanced or the run completed, else ``1``.
     """
     step_id, signal = args.mark_done
     _hold_saved_map(run)
@@ -66,8 +66,10 @@ def recover(run: Run, args: Any) -> int:
     write_outcome(run, outcome)
     emit(outcome)
     state = str(outcome["state"])
-    advanced = state == "advanced" or state in run.pipe.ends
-    return EXIT_OK if advanced else EXIT_TERMINAL
+    # The same rule as a live run: only completed is success. Any other named end
+    # (rejected, blocked, exhausted) exits 1 whatever the pipeline lists in ends.
+    ok = state == ADVANCED or state == "completed"
+    return EXIT_OK if ok else EXIT_TERMINAL
 
 
 __all__ = ["recover"]

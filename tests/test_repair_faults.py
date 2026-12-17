@@ -193,12 +193,12 @@ def test_a_rewind_fault_keeps_the_resume_on_the_repaired_step(
     real_rewind = repair._rewind_resume
     failed = False
 
-    def flaky_rewind(run_arg: Any, step_id: str) -> None:
+    def flaky_rewind(run_arg: Any, step_id: str, evidence: dict[str, Any]) -> None:
         nonlocal failed
         if not failed:
             failed = True
             raise Fail("injected: rewind failed")
-        real_rewind(run_arg, step_id)
+        real_rewind(run_arg, step_id, evidence)
 
     monkeypatch.setattr(repair, "_rewind_resume", flaky_rewind)
 

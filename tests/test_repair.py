@@ -7,6 +7,7 @@ Source: ``glide/recovery.py`` and ``glide/ledger.py``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -35,9 +36,20 @@ def _snapshot(current: str, **extra: Any) -> dict[str, Any]:
         "prev_step": None,
         "transcript": [],
         "events": [],
+        "task_file": f"{current}-task-r1.md",
+        "task_sha256": hashlib.sha256(_task_text().encode()).hexdigest(),
     }
     snap.update(extra)
     return snap
+
+
+def _task_text() -> str:
+    """Return the task file a finished attempt leaves, byte for byte."""
+    return (
+        "Do the work.\n\n"
+        f"## Signal nonce for this invocation: `{NONCE}`\n\n"
+        "Append this nonce as a separate token after your signal word.\n"
+    )
 
 
 def _finished(run: Any, step_id: str, signal: str) -> None:
@@ -46,11 +58,7 @@ def _finished(run: Any, step_id: str, signal: str) -> None:
     The signal carries the task's nonce, which is what the repair evidence must
     match to prove the current attempt finished.
     """
-    task = (
-        "Do the work.\n\n"
-        f"## Signal nonce for this invocation: `{NONCE}`\n\n"
-        "Append this nonce as a separate token after your signal word.\n"
-    )
+    task = _task_text()
     (run.run_dir / f"{step_id}-task-r1.md").write_text(task)
     (run.run_dir / f"{step_id}-task-r1.log").write_text(f"work\n{signal} {NONCE}\n")
 

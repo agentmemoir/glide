@@ -134,9 +134,10 @@ class TestRoundAwareRecovery:
         drive(run, run.pipe, stub_invoke())
         entry = ledger_of(run.run_dir)["steps"]["s"]
         assert entry["visits"] == 1
+        sha = ledger_of(run.run_dir)["steps"]["s"]["task_sha256"]
         run.visits["s"] = 2
-        assert already_completed(run, "s", 2) is None
-        assert already_completed(run, "s", 1) is not None
+        assert already_completed(run, "s", 2, sha) is None
+        assert already_completed(run, "s", 1, sha) is not None
 
     def test_an_unprovable_entry_still_re_runs(
         self, build: Any, tmp_path: Path
@@ -144,8 +145,9 @@ class TestRoundAwareRecovery:
         """An entry whose output no longer matches is never trusted."""
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
+        sha = ledger_of(run.run_dir)["steps"]["s"]["task_sha256"]
         run.outputs["s"] = "rewritten after the fact"
-        assert already_completed(run, "s", 1) is None
+        assert already_completed(run, "s", 1, sha) is None
 
     def test_a_crash_during_round_two_resumes_at_round_two(
         self, build: Any, tmp_path: Path

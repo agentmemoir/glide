@@ -36,15 +36,27 @@ def matching_output(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_entry_for_the_current_round_proves_it() -> None:
-    attempt = {"routed_to": "b", "visits": 2}
-    assert already_completed(_run(attempt), "a", 2) == attempt
+    attempt = {"routed_to": "b", "visits": 2, "task_sha256": "h"}
+    assert already_completed(_run(attempt), "a", 2, "h") == attempt
 
 
 def test_entry_without_a_visit_count_does_not_prove_the_round() -> None:
-    assert already_completed(_run({"routed_to": "b"}), "a", 2) is None
+    assert (
+        already_completed(_run({"routed_to": "b", "task_sha256": "h"}), "a", 2, "h")
+        is None
+    )
 
 
 @pytest.mark.parametrize("recorded", ["2", True, 2.0, None])
 def test_malformed_visit_count_does_not_prove_the_round(recorded: Any) -> None:
-    attempt = {"routed_to": "b", "visits": recorded}
-    assert already_completed(_run(attempt), "a", 2) is None
+    attempt = {"routed_to": "b", "visits": recorded, "task_sha256": "h"}
+    assert already_completed(_run(attempt), "a", 2, "h") is None
+
+
+@pytest.mark.parametrize("snapshot_sha", [None, "", "other"])
+def test_entry_from_another_invocation_does_not_prove_the_round(
+    snapshot_sha: str | None,
+) -> None:
+    """A commit's routing state has no task hash, and a different hash is another invocation."""
+    attempt = {"routed_to": "b", "visits": 1, "task_sha256": "h"}
+    assert already_completed(_run(attempt), "a", 1, snapshot_sha) is None

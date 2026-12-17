@@ -128,7 +128,9 @@ def restore(
     if rerun:
         run.reframe = False
     completed = (
-        None if rerun else already_completed(run, current, run.visits.get(current))
+        None
+        if rerun
+        else already_completed(run, current, run.visits.get(current), expected_sha)
     )
     if completed is not None:
         clear_marker(run)
@@ -145,7 +147,7 @@ def restore(
     verify_ledger(run, run.outputs, current)
     if rerun:
         return current
-    record = repair_from_evidence(run, current)
+    record = repair_from_evidence(run, current) if expected_sha else None
     if record is not None:
         outcome = result(run, REPAIR_PENDING, transcript, events)
         outcome["repair"] = record
@@ -280,7 +282,10 @@ def _check_targets(run: Any, pending: dict[str, Any]) -> None:
 
 
 def already_completed(
-    run: Any, step_id: str, visits: int | None = None
+    run: Any,
+    step_id: str,
+    visits: int | None = None,
+    task_sha256: str | None = None,
 ) -> dict[str, Any] | None:
     """Return a step's entry when its output already proves it completed.
 
@@ -291,6 +296,7 @@ def already_completed(
             an earlier round proves that round, not this one, so a count
             mismatch leaves the step to run instead of routing to the old
             round's target.
+        task_sha256: The invocation hash the snapshot records, if any.
 
     Returns:
         The ledger entry when it proves completion of *this* round, else
@@ -305,6 +311,8 @@ def already_completed(
     if attempt is None or step_id not in run.outputs:
         return None
     if not output_matches(attempt, run.outputs[step_id]):
+        return None
+    if not task_sha256 or attempt.get("task_sha256") != task_sha256:
         return None
     recorded = attempt.get("visits")
     if visits is not None and (

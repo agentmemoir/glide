@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from glide.authority import load_ledger
-from glide.jsonio import sha_str
+from glide.jsonio import sha_file, sha_str
 from glide.outcomerecord import RESULT_FILENAME
 from glide.plan import save_plan
 from glide.runner_app import execute
@@ -79,6 +79,8 @@ def _synthetic_run(build: Any, tmp_path: Path, monkeypatch: Any) -> Any:
                 "prev_step": None,
                 "transcript": [],
                 "events": [],
+                "task_file": "developer-task-r1.md",
+                "task_sha256": sha_file(run.run_dir / "developer-task-r1.md"),
             }
         )
     )

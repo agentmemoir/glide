@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from builders import stub_invoke
-from glide.cliparse import EXIT_OK
+from glide.cliparse import EXIT_OK, EXIT_TERMINAL
 from glide.outcomerecord import RESULT_FILENAME
 from glide.runlog import latest_run_log
 from glide.runner_app import execute, recover
@@ -34,9 +34,10 @@ def _blocked_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     steps: dict[str, Any],
+    **kwargs: Any,
 ) -> Any:
     """Run the pipeline once, with step `s` ending as blocked."""
-    run = build_run(build, steps, tmp_path)
+    run = build_run(build, steps, tmp_path, **kwargs)
     plan = run.plan
     assert plan is not None
 
@@ -73,6 +74,27 @@ def test_mark_done_rewrites_result_json_for_a_blocked_run(
     record = _record(run)
     assert record["state"] == "done"
     assert record["next"] == "completed"
+
+
+@pytest.mark.parametrize(
+    "signal",
+    ["S_REJECTED", "S_HALT"],
+)
+def test_mark_done_into_a_non_completed_end_exits_terminal(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    signal: str,
+) -> None:
+    """A recovery that ends the run anywhere but completed exits 1, as a live run does."""
+    steps = {"s": edge_step(S_REJECTED="rejected", S_HALT="blocked")}
+    run = _blocked_run(
+        build, tmp_path, monkeypatch, steps, ends=["completed", "rejected", "blocked"]
+    )
+
+    outcome = recover(run, SimpleNamespace(mark_done=("s", signal), force=False))
+
+    assert outcome == EXIT_TERMINAL
 
 
 def test_mark_done_that_advances_records_the_next_step(
