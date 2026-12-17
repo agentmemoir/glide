@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A `post_run`, `on_blocked`, or `on_interrupt` hook that is missing, refused, or passes its deadline is recorded with an `error` and no longer fails the run, as the hook table states. The interrupt hook receives `GLIDE_RUN_ID` and `GLIDE_PIPELINE`, and the interrupted payload lists the hooks that ran. ([#119](https://github.com/agentmemoir/glide/pull/119))
 - `--mark-done` writes `<run_dir>/result.json`, so a recovered blocked run no longer reads as blocked. A recovery that moves the run on records `repair_pending`, with `next` set to the step it moved to. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - `--mark-done` on a blocked step appends the operator's signal to the run log after the blocked line, so the log and `ledger.json` agree. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - `glide doctor` and `glide selftest` find a harness CLI in `~/.local/bin` and `~/.opencode/bin` the way `glide run` does, so an installed CLI is no longer reported as missing. ([#114](https://github.com/agentmemoir/glide/pull/114))

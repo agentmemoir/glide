@@ -103,7 +103,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_CONFIG
     except KeyboardInterrupt:
         on_interrupt(run)
-        emit(interrupted_payload(run.run_dir))
+        emit(interrupted_payload(run.run_dir, run.hook_records()))
         return EXIT_INTERRUPTED
     except Fail as err:
         on_interrupt(run, best_effort=True)
