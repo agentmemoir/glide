@@ -37,6 +37,9 @@ DONE_SOURCE = "completed"
 BLOCKED = "blocked"
 REPAIR_PENDING = "repair_pending"
 
+# The state a `--mark-done` recovery reports when it moves the run on.
+ADVANCED = "advanced"
+
 
 def outcome_record(run: Any, outcome: dict[str, Any]) -> dict[str, Any]:
     """Build the stable outcome record for one finished tick.
@@ -61,6 +64,17 @@ def outcome_record(run: Any, outcome: dict[str, Any]) -> dict[str, Any]:
             else "repaired from evidence; advances on the next tick"
         )
     via, repaired_at = _provenance(run, step, repair)
+    if raw == ADVANCED:
+        # The recovery recorded the step and leaves the next tick to advance, so
+        # the record is repair_pending, with the step the run moved to as next.
+        return {
+            "state": REPAIR_PENDING,
+            "step": step,
+            "next": _as_str(outcome.get("advanced_to")),
+            "reason": reason,
+            "via": via,
+            "repaired_at": repaired_at,
+        }
     # A resumable outcome stays on its step; a terminal outcome names the end it
     # reached.
     if raw in (BLOCKED, REPAIR_PENDING):
