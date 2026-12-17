@@ -31,6 +31,7 @@ class PumpState(Protocol):
     plan: dict[str, Any]
     last_change: float
     last_operator: float
+    busy_since: float
     remind_sent: int
     remind_total: int
     last_gate: str
@@ -41,7 +42,13 @@ class PumpState(Protocol):
 
 
 def service(
-    master: int, state: PumpState, mirror: str, busy: bool, log_size: int, done: bool
+    master: int,
+    state: PumpState,
+    mirror: str,
+    busy: bool,
+    log_size: int,
+    done: bool,
+    quiet_s: float,
 ) -> None:
     """Deliver the idle reminder if it is due and safe.
 
@@ -60,17 +67,22 @@ def service(
         busy: Whether the current screen shows work that is still happening.
         log_size: The run log's current size.
         done: Whether a signal is already visible.
+        quiet_s: How long one quiet interval is, which bounds the busy hold.
     """
     try:
         _insist(master, state, done)
+        busy_for = _busy_for(state, busy, time.time())
         if done or log_size <= 0:
             return None
         if reminder_mod.looks_like_prompt(mirror):
             return _audit_once(state, "prompt-shaped-tail")
-        if busy:
+        if busy and busy_for < quiet_s:
             # A console still showing turn markers belongs to an agent that is
             # mid-thought, and telling a working agent it may be finished is how
-            # an unfinished step comes to look finished.
+            # an unfinished step comes to look finished. The hold lasts one quiet
+            # interval of continuous busy. After that the reminder follows its
+            # schedule, so a screen that repaints forever cannot hold it for the
+            # whole run (glide issue #89).
             return _audit_once(state, "busy-tail")
         now = time.time()
         due, gate, detail = reminder_mod.reminder_decision(
@@ -135,6 +147,29 @@ def hold_recovery(state: PumpState, busy: bool, quiet_s: float) -> bool:
             "so the engine could not confirm progress",
         )
     return False
+
+
+def _busy_for(state: PumpState, busy: bool, now: float) -> float:
+    """How long the screen has shown a busy marker without a break.
+
+    Called on every poll, so the age is kept even on a poll that returns early.
+    A live TUI repaints its screen forever, so the marker never leaves it, and a
+    hold without an age would last for the whole run.
+
+    Args:
+        state: The loop's carried state.
+        busy: Whether the current screen shows work that is still happening.
+        now: Current time.
+
+    Returns:
+        Seconds of continuous busy, or ``0.0`` when the screen is not busy.
+    """
+    if not busy:
+        state.busy_since = 0.0
+        return 0.0
+    if state.busy_since == 0.0:
+        state.busy_since = now
+    return now - state.busy_since
 
 
 def _insist(master: int, state: PumpState, done: bool) -> None:
