@@ -16,6 +16,8 @@ from typing import Any
 from builders import HARNESS_A
 from conftest import ledger_of
 from glide.migration import audit, migrate
+from steps import one_step
+from test_authority import build_run
 
 
 class TestMigration:
@@ -83,3 +85,17 @@ class TestMigration:
         entry = ledger_of(tmp_path)["steps"]["s"]
         assert entry["superseded_task_files"] == ["s-task-r1.md"]
         assert (tmp_path / "s-task-r1.md").is_file()
+
+
+class TestMigratedAuthority:
+    """A backfilled entry passes the same authority check as a live completion."""
+
+    def test_a_migrated_entry_passes_the_authority_check(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """The raw harness id is not a display name, so it must not be stored as one."""
+        run = build_run(build, {"s": one_step()}, tmp_path)
+        TestMigration()._legacy(run.run_dir, visits=1, candidates=1)
+        assert migrate(run.run_dir)["migrated"] == ["s"]
+        assert "agent" not in ledger_of(run.run_dir)["steps"]["s"]
+        assert run.prove_authority("s") is not None

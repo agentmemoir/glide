@@ -196,7 +196,7 @@ def saved_options(
             lacks harness and display strings, or the saved options list is
             present but empty.
     """
-    if not use_saved or step_id not in recorded:
+    if step_id not in recorded:
         return run.options(step_id, lookup)
     saved_path = plan_path(run.run_dir)
     prefix = f"plan: fix {saved_path}: " if saved_path else "plan: "
@@ -204,7 +204,7 @@ def saved_options(
     if entry is None:
         raise Fail(f"{prefix}saved {step_id} must be an object")
     options = entry.get("options")
-    if options is None:
+    if not use_saved or options is None:
         return run.options(step_id, lookup)
     if not isinstance(options, list) or not options:
         raise Fail(f"{prefix}saved {step_id} options must be a nonempty list")

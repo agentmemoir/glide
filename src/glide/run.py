@@ -113,7 +113,7 @@ class Run(HarnessLookup):
         if self.pipe.run_id:
             try:
                 return self.pipe.run_id.format(**self.inputs, run_dir=str(self.run_dir))
-            except (KeyError, ValueError, IndexError) as err:
+            except (KeyError, ValueError, IndexError, TypeError, AttributeError) as err:
                 raise Fail(f"run_id template formats badly ({err})") from err
         return str(self.run_dir.name)
 

@@ -18,7 +18,6 @@ pass write anything back.
 
 from __future__ import annotations
 
-import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -78,11 +77,6 @@ def migrate_legacy_entry(
     migrated["task_sha256"] = sha_file(Path(run_dir) / chosen)
     migrated["authoritative"] = True
     migrated["migrated_legacy"] = True
-    if not migrated.get("agent") and isinstance(migrated.get("harness"), str):
-        # Attribution is best-effort here: a migration must never fail over a
-        # display name it cannot prove, and the raw id is the honest fallback.
-        with contextlib.suppress(Exception):
-            migrated["agent"] = str(migrated["harness"])
     migrated.setdefault(
         "superseded_task_files", [name for name in candidates if name != chosen]
     )

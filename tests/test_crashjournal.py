@@ -20,7 +20,7 @@ from glide.commit import COMMIT_VERSION, clear_pending, read_pending, write_pend
 from glide.errors import Fail
 from glide.recovery import already_completed
 from glide.router import drive
-from steps import one_step
+from steps import edge_step, one_step
 from test_authority import build_run
 
 
@@ -196,3 +196,43 @@ class TestRoundAwareRecovery:
         outcome = drive(run, run.pipe, invoke, snapshot)
         # The resumed run re-enters approver, not the old round's reviewer.
         assert outcome["events"][0]["step"] == "approver"
+
+
+class TestPendingEdgeIntoEndState:
+    """A replayed commit that routes into an end state finishes the run.
+
+    Source: recovery.py ``replay``. A crash after the commit's pending record
+    was written leaves ``resume.json`` pointing at the end state. Resume must
+    return the finished result, not look the end state up as a step.
+    """
+
+    def test_a_replayed_edge_into_an_end_state_finishes_the_run(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The crash leaves the pending record; the replay ends at the end state."""
+        from glide import routelog
+
+        steps = {"a": edge_step(A_DONE="completed")}
+        run = build_run(build, steps, tmp_path)
+
+        def crash(run_dir: Path) -> None:
+            """Stop after the pending record is written, before it is cleared.
+
+            Args:
+                run_dir: The run directory.
+
+            Raises:
+                RuntimeError: Always, to simulate a crash at that boundary.
+            """
+            raise RuntimeError(f"crash before clearing {run_dir}")
+
+        monkeypatch.setattr(routelog, "clear_pending", crash)
+        with pytest.raises(RuntimeError, match="crash before clearing"):
+            drive(run, run.pipe, stub_invoke())
+        assert read_pending(run.run_dir) is not None
+        monkeypatch.undo()
+
+        resumed = build_run(build, steps, tmp_path)
+        outcome = drive(resumed, resumed.pipe, stub_invoke(), resume_of(run.run_dir))
+        assert outcome["state"] == "completed"
+        assert read_pending(run.run_dir) is None

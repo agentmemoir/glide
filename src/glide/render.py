@@ -64,7 +64,7 @@ def resolve(
     if isinstance(src, str):
         try:
             return str(src.format(**ctx))
-        except (KeyError, ValueError, IndexError) as err:
+        except (KeyError, ValueError, IndexError, TypeError, AttributeError) as err:
             raise Fail(
                 f"step {step_id}: binding {src!r} formats badly ({err})"
             ) from err
