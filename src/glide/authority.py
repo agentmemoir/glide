@@ -124,6 +124,26 @@ def strip_nonce_footer(text: str) -> str:
     return text[:index].rstrip() + "\n"
 
 
+def pinned_paths(ledger: dict[str, Any]) -> set[str]:
+    """Return every artifact path that a ledger entry pins.
+
+    A pinned artifact is proof of a completed round, so cleanup must not delete it.
+
+    Args:
+        ledger: The authoritative ledger record of completions.
+
+    Returns:
+        The relative paths, as the entries record them.
+    """
+    pinned: set[str] = set()
+    for entry in (maybe_record(ledger.get("steps")) or {}).values():
+        record = maybe_record(entry)
+        artifacts = maybe_record(record.get("artifacts")) if record else None
+        if artifacts:
+            pinned.update(str(rel) for rel in artifacts)
+    return pinned
+
+
 def load_ledger(run_dir: Path) -> dict[str, Any] | None:
     """Read and shape-check the run ledger.
 
@@ -282,6 +302,7 @@ def output_matches(entry: dict[str, Any], output: str) -> bool:
 
 
 __all__ = [
+    "pinned_paths",
     "ATTEMPT_AUTHORITY",
     "LEDGER_FILENAME",
     "NONCE_FOOTER",

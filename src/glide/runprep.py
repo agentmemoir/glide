@@ -27,8 +27,8 @@ from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
-from glide.ledger import verify_ledger
 from glide.recovery import check_resume_shape
+from glide.resumecheck import verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
 
@@ -106,7 +106,7 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         decoded, "resume.json", f"resume.json is not a mapping: {path}"
     )
     check_resume_shape(run, resumed, path)
-    verify_ledger(run, resumed.get("outputs", {}), resumed.get("current"))
+    verify_resume(run, resumed)
     if want_from:
         rebase_on_step(run, resumed, want_from)
     note(

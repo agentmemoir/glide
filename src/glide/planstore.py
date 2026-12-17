@@ -244,6 +244,7 @@ def create_plan(run_dir: Path | None, plan: dict[str, Any]) -> bool:
 
 
 __all__ = [
+    "hold_saved_plan",
     "DRIVER_FILENAME",
     "PLAN_FILENAME",
     "PLAN_VERSION",
@@ -256,3 +257,23 @@ __all__ = [
     "save_plan",
     "snapshot_plan",
 ]
+
+
+def hold_saved_plan(run: Any) -> None:
+    """Hold the saved harness map on a run, so a resume reads its display names.
+
+    A ledger entry names its agent by the display name the saved map gives the
+    harness. The map is decided after the resume check, so it is read here. An
+    unreadable map is left to the repair paths, which run after the check.
+
+    Args:
+        run: The run being continued.
+    """
+    if run.plan is not None:
+        return
+    try:
+        saved = load_plan(run.run_dir)
+    except Fail:
+        return
+    if saved is not None:
+        run.plan = saved

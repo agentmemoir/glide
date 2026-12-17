@@ -15,11 +15,14 @@ from builders import HARNESS_A, HARNESS_B, HARNESS_C, NAMES, ledger_of, stub_inv
 from glide.cliparse import EXIT_OK
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
+from glide.pipeline import load
 from glide.plan import plan_harnesses, save_plan
 from glide.router import drive
+from glide.run import Run
 from glide.runner_app import execute
+from glide.runprep import load_resume
 from planfix import always
-from steps import one_step
+from steps import edge_step, one_step
 from test_authority import build_run
 
 LOCAL = "opencode:local/model@high"
@@ -277,3 +280,40 @@ def test_no_overlay_plan_bytes_stay_unchanged(
     assert resumed == {**expected, "steps": {"s": resumed_entry, "t": resumed_entry}}
     assert changed is True
     assert plan_path.read_text() == expected_wire
+
+
+def _stub_lookup(name: str) -> str:
+    """Resolve every harness to a stub path, as the other plan tests do."""
+    return f"/stub/{name}"
+
+
+def test_resume_with_the_overlay_removed_still_proves_its_completed_step(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved names prove a step the overlay ran, even with the overlay gone.
+
+    Source: runprep.load_resume verifies the ledger before the saved harness map is
+    loaded, so `display_any` used the current overlay names and rejected the entry.
+    """
+    # The engine's PATH lookup is replaced, so the test needs no executable on PATH.
+    monkeypatch.setattr("glide.runharness.harness_lookup", _stub_lookup)
+    steps = {"a": edge_step(A_DONE="b"), "b": one_step()}
+    run = build_run(build, steps, tmp_path)
+    run.overlay = Overlay(stages={"a": [LOCAL]}, names={LOCAL: "Local Model"})
+    run.plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    save_plan(run.run_dir, run.plan)
+    run.persist_rotation = False
+    outcome = drive(run, run.pipe, stub_invoke({"a": "A_DONE", "b": "B_BLOCKED"}))
+    assert outcome["state"] == "blocked"
+    assert ledger_of(run.run_dir)["steps"]["a"]["agent"] == "Local Model"
+
+    # A resumed run has no decided map yet: the saved one is read by the resume check.
+    resumed = Run(
+        load(build(steps)), tmp_path, {"run_number": 1}, run.run_dir, tmp_path, "rk"
+    )
+    assert resumed.overlay is None
+    snapshot = load_resume(
+        resumed, SimpleNamespace(resume=True, from_step=None, fresh=False)
+    )
+    assert snapshot is not None
+    assert snapshot["current"] == "b"

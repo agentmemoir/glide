@@ -25,7 +25,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
-from glide.authority import load_ledger, output_matches
+from glide.authority import load_ledger, output_matches, pinned_paths
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_inside, sha_file
@@ -211,14 +211,14 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     if pending is not None and pending.get("step") == current:
         clear_pending(run.run_dir)
     step = run.steps.get(current, {})
+    pinned = pinned_paths(ledger)
     required = step.get("require_file")
-    if isinstance(required, str) and required:
+    if isinstance(required, str) and required and required not in pinned:
         require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
     snapshot = maybe_record(step.get("snapshot"))
-    if snapshot and isinstance(snapshot.get("to"), str) and snapshot["to"]:
-        require_inside(run.run_dir, snapshot["to"], "snapshot.to").unlink(
-            missing_ok=True
-        )
+    to = snapshot.get("to") if snapshot else None
+    if isinstance(to, str) and to and to not in pinned:
+        require_inside(run.run_dir, to, "snapshot.to").unlink(missing_ok=True)
 
 
 def replay(

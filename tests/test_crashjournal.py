@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from glide.commit import COMMIT_VERSION, clear_pending, read_pending, write_pend
 from glide.errors import Fail
 from glide.recovery import already_completed
 from glide.router import drive
+from glide.runprep import load_resume
 from steps import edge_step, one_step
 from test_authority import build_run
 
@@ -237,4 +239,55 @@ class TestPendingEdgeIntoEndState:
         resumed = build_run(build, steps, tmp_path)
         outcome = drive(resumed, resumed.pipe, stub_invoke(), resume_of(run.run_dir))
         assert outcome["state"] == "completed"
+        assert read_pending(run.run_dir) is None
+
+
+class TestCrashAfterLedgerWrite:
+    """A crash between the ledger write and the resume write can be resumed.
+
+    Source: commit.py `apply_pending`. The ledger is written first, then the resume
+    snapshot. The stale pre-invocation snapshot has no output for the step, so resume
+    must verify the ledger against the pending commit's outputs, not the snapshot's.
+    """
+
+    def test_resume_replays_a_commit_whose_ledger_entry_was_written(
+        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The pending commit is replayed, the harness is not run again for `a`."""
+        from glide import commit
+
+        steps = {"a": edge_step(A_DONE="b"), "b": one_step()}
+        run = build_run(build, steps, tmp_path)
+        run.persist_rotation = False
+        real_write = commit.write_json_atomic
+
+        def crash_before_resume(path: Path, data: Any) -> None:
+            """Write everything except the resume snapshot, then crash.
+
+            Args:
+                path: The file to write.
+                data: Its contents.
+
+            Raises:
+                RuntimeError: When the file is the resume snapshot.
+            """
+            if Path(path).name == "resume.json":
+                raise RuntimeError("crash after the ledger write")
+            real_write(path, data)
+
+        monkeypatch.setattr(commit, "write_json_atomic", crash_before_resume)
+        with pytest.raises(RuntimeError, match="crash after the ledger write"):
+            drive(run, run.pipe, stub_invoke())
+        monkeypatch.undo()
+        assert read_pending(run.run_dir) is not None
+        assert "a" in ledger_of(run.run_dir)["steps"]
+
+        resumed = build_run(build, steps, tmp_path)
+        snapshot = load_resume(
+            resumed, SimpleNamespace(resume=True, from_step=None, fresh=False)
+        )
+        assert snapshot is not None
+        outcome = drive(resumed, resumed.pipe, stub_invoke({"b": "B_DONE"}), snapshot)
+        assert outcome["state"] == "completed"
+        assert [event["step"] for event in outcome["events"]] == ["a", "b"]
         assert read_pending(run.run_dir) is None
