@@ -9,34 +9,32 @@ reported on stdout only, so the blocked outcome of an earlier attempt stays on d
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TypeVar
+import contextlib
+from collections.abc import Generator
 
-from glide.errors import Fail
-
-T = TypeVar("T")
+from glide.errors import Aborted, Fail
 
 
 class RefusedStart(Fail):
     """A start refused by configuration, before the run changed anything."""
 
 
-def before_start(check: Callable[[], T]) -> T:
-    """Run a check made before the run starts, reporting its failure as a refusal.
+@contextlib.contextmanager
+def refused_start() -> Generator[None]:
+    """Report every failure raised in the block as a refused start.
 
-    Args:
-        check: The check to run.
-
-    Returns:
-        What the check returns.
+    A declined harness plan is not a refusal: it keeps its own `aborted` payload.
 
     Raises:
-        RefusedStart: The check failed.
+        RefusedStart: A check in the block failed. Its cause is the original
+            failure, so the payload can still name a hook that refused.
     """
     try:
-        return check()
+        yield
+    except Aborted:
+        raise
     except Fail as err:
         raise RefusedStart(str(err)) from err
 
 
-__all__ = ["RefusedStart", "before_start"]
+__all__ = ["RefusedStart", "refused_start"]

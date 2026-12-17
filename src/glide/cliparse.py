@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from glide.errors import Aborted, Fail, HookFailure
+from glide.refusal import RefusedStart
 
 # The exit codes, in one place so every subcommand agrees on them.
 EXIT_OK = 0
@@ -157,9 +158,13 @@ def config_error_payload(error: Exception) -> dict[str, Any]:
     if isinstance(error, Aborted):
         return {"state": "aborted", "reason": str(error)}
     payload: dict[str, Any] = {"state": "config_error", "error": str(error)}
-    if isinstance(error, HookFailure):
-        payload["hook_point"] = error.point
-        payload["hook_exit"] = error.exit_code
+    # A refused start keeps the failure it wraps, so a refused hook still names itself.
+    hook: BaseException | None = (
+        error.__cause__ if isinstance(error, RefusedStart) else error
+    )
+    if isinstance(hook, HookFailure):
+        payload["hook_point"] = hook.point
+        payload["hook_exit"] = hook.exit_code
     return payload
 
 
