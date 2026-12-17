@@ -62,6 +62,7 @@ class HookRecord:
         exit_code: The command's exit status, or ``None`` when it never ran.
         duration_ms: Wall-clock milliseconds the command took.
         skipped: The point was reached but had no runnable hook.
+        error: Why a recorded hook did not run cleanly, or None.
     """
 
     point: str
@@ -71,6 +72,7 @@ class HookRecord:
     exit_code: int | None = None
     duration_ms: int | None = None
     skipped: bool = False
+    error: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         """Return the record in the shape written to the run's state.
@@ -86,6 +88,7 @@ class HookRecord:
             "exit_code": self.exit_code,
             "duration_ms": self.duration_ms,
             "skipped": self.skipped,
+            "error": self.error,
         }
 
 
@@ -126,14 +129,18 @@ def run_hook(
 
     Returns:
         The invocation record. A point with no hook is recorded as skipped, so
-        the run's record still shows the point was reached.
+        the run's record still shows the point was reached. A ``RECORDED`` point
+        that could not run, was refused, or passed its deadline is recorded with
+        its ``error`` and does not raise.
 
     Raises:
         Fail: The point is not a known lifecycle point.
-        HookMissing: The command was not found.
+        HookMissing: The command was not found, at a ``GATING`` point.
         HookRefused: The command exists but the kernel refused to execute it,
-            which is what a filesystem mounted ``noexec`` gives.
-        HookFailure: The command ran and exited nonzero, and the point gates.
+            which is what a filesystem mounted ``noexec`` gives, at a ``GATING``
+            point.
+        HookFailure: The command ran and exited nonzero, or passed its deadline,
+            at a ``GATING`` point.
     """
     if point not in LIFECYCLE_POINTS:
         raise Fail(f"{point!r} is not a lifecycle point")
@@ -143,10 +150,50 @@ def run_hook(
         return _skipped(point, argv, source)
     started = time.monotonic()
     try:
+        returncode, stderr = _spawn(
+            point, argv, {**context, "hook_point": point}, cwd, base_env
+        )
+    except (HookMissing, HookRefused, HookFailure) as err:
+        if LIFECYCLE_POINTS[point] == GATING:
+            raise
+        # A command that never ran has no status. A deadline kill has one.
+        status = None if isinstance(err, (HookMissing, HookRefused)) else err.exit_code
+        return _timed(point, argv, source, started, status, error=str(err))
+    record = _timed(point, argv, source, started, returncode)
+    if returncode != 0 and LIFECYCLE_POINTS[point] == GATING:
+        raise HookFailure(point, returncode, _first_line(stderr))
+    return record
+
+
+def _spawn(
+    point: str,
+    argv: Argv,
+    context: dict[str, str],
+    cwd: Path,
+    base_env: dict[str, str] | None,
+) -> tuple[int, str]:
+    """Run one hook command and return its exit status and stderr.
+
+    Args:
+        point: The lifecycle point, which sets the deadline.
+        argv: The command as an argument list.
+        context: The context values, already including the hook point.
+        cwd: The working directory for the hook.
+        base_env: The environment to build on, defaulting to the current one.
+
+    Returns:
+        The command's exit status and its captured stderr.
+
+    Raises:
+        HookRefused: The kernel refused to start the command.
+        HookMissing: The command was not found.
+        HookFailure: The command passed its deadline and was killed.
+    """
+    try:
         result = subprocess.run(  # noqa: S603 - argv list, never a shell string
             list(argv),
             cwd=str(cwd),
-            env=hook_environment({**context, "hook_point": point}, base_env),
+            env=hook_environment(context, base_env),
             capture_output=True,
             text=True,
             timeout=INTERRUPT_TIMEOUT_S if point == "on_interrupt" else HOOK_TIMEOUT_S,
@@ -162,18 +209,40 @@ def run_hook(
         raise HookFailure(point, TIMEOUT_EXIT, f"exceeded its deadline: {err}") from err
     except OSError as err:
         raise HookMissing(point, " ".join(argv), str(err)) from err
-    elapsed = int((time.monotonic() - started) * 1000)
-    record = HookRecord(
+    return result.returncode, result.stderr
+
+
+def _timed(
+    point: str,
+    argv: Argv,
+    source: str,
+    started: float,
+    exit_code: int | None,
+    *,
+    error: str | None = None,
+) -> HookRecord:
+    """Build the record for a hook that was reached and tried to run.
+
+    Args:
+        point: The lifecycle point.
+        argv: The command as an argument list.
+        source: Where the declaration came from.
+        started: The monotonic time the attempt began.
+        exit_code: The command's status, or ``None`` when it never ran.
+        error: Why it did not run cleanly, when it did not.
+
+    Returns:
+        The invocation record.
+    """
+    return HookRecord(
         point=point,
         command=list(argv),
         command_sha256=command_hash(argv),
         source=source,
-        exit_code=result.returncode,
-        duration_ms=elapsed,
+        exit_code=exit_code,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        error=error,
     )
-    if result.returncode != 0 and LIFECYCLE_POINTS[point] == GATING:
-        raise HookFailure(point, result.returncode, _first_line(result.stderr))
-    return record
 
 
 def run_interrupt_hook(
@@ -187,8 +256,8 @@ def run_interrupt_hook(
         cwd: The working directory for the hook.
 
     Returns:
-        The invocation record, or a skipped record when it could not run. A
-        failure here is deliberately swallowed: the operator is already
+        The invocation record. A hook that could not run carries its ``error``
+        and no exit status. A failure here is deliberately swallowed: the operator is already
         cancelling and must not be held up by the very hook told to report it.
     """
     try:

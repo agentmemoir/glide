@@ -248,16 +248,23 @@ class Run(HarnessLookup):
         record = run_hook(
             self.hooks or HookSet(),
             point,
-            {
-                "run_dir": str(self.run_dir),
-                "run_id": self.run_id,
-                "pipeline": str(self.pipe_path or ""),
-                **context,
-            },
+            {**self.hook_context(), **context},
             cwd=self.repo,
         )
         self.hook_log.append(record)
         return record
+
+    def hook_context(self) -> dict[str, str]:
+        """Return the context every lifecycle hook is told, through the environment.
+
+        Returns:
+            The run directory, run id, and pipeline path, as strings.
+        """
+        return {
+            "run_dir": str(self.run_dir),
+            "run_id": self.run_id,
+            "pipeline": str(self.pipe_path or ""),
+        }
 
     def hook_records(self) -> list[dict[str, Any]]:
         """Return every hook invocation this run recorded.

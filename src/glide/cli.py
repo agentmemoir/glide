@@ -9,7 +9,8 @@ Exit codes are the contract:
 
 * ``0`` — the run completed.
 * ``1`` — a terminal non-complete outcome: rejected, blocked, or exhausted.
-* ``2`` — a config error, or a declined harness plan. A declined plan reports
+* ``2`` — a config error, a declined harness plan, or a ``doctor`` report with
+  a step that has no installed harness CLI. A declined plan reports
   ``state: aborted`` instead, because nothing ran and nothing was claimed.
 * ``130`` — the operator pressed Ctrl-C. The resume state is kept, so the same
   command continues.
@@ -240,9 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error(
             "--customize-harness applies only to a run that starts harnesses: not "
-            "with --fuzz, --autoexit, --nudgecheck, --selftest, --doctor, "
-            "--audit-ledger, --migrate-ledger, --repin-head, --mark-done, "
-            "--reset-rotation, or --check-workers"
+            "with --mark-done, --reset-rotation, --audit-ledger, --migrate-ledger, "
+            "--repin-head, or the subcommands fuzz, autoexit, nudgecheck, selftest, "
+            "doctor or check-workers"
         )
     return _run(args)
 
@@ -261,7 +262,7 @@ def _run(args: argparse.Namespace) -> int:
     run = build_run(args)
     if run is None:
         return EXIT_CONFIG
-    if args.reset_rotation:
+    if args.reset_rotation and not args.dry_run:
         path = reset_rotation(run.state_dir, run.rotation_key)
         emit({"reset_rotation": path.name, "reset": True})
         return EXIT_OK
@@ -281,7 +282,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
         pipe = load_pipeline(Path(args.pipeline))
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
-        run_dir = (repo / pipe.run_dir.format(**inputs)).resolve()
+        run_dir = (repo / pipe.format_run_dir(inputs)).resolve()
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
         explicit = getattr(args, "harness_overlay", None)
@@ -332,18 +333,16 @@ def _doctor(args: argparse.Namespace) -> int:
     Returns:
         The report or config-error exit code.
     """
-    from glide.selftest import doctor
+    from glide.selftest import run_doctor
 
     if not args.pipeline:
         return missing_pipeline("glide doctor")
     try:
         pipe = load_pipeline(Path(args.pipeline))
-        report = doctor(pipe, getattr(args, "harness_overlay", None))
+        return run_doctor(pipe, getattr(args, "harness_overlay", None))
     except Fail as err:
         emit(config_error_payload(err))
         return EXIT_CONFIG
-    emit(report)
-    return EXIT_OK
 
 
 __all__: list[str] = ["build_parser", "build_run", "main"]

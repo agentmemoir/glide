@@ -12,10 +12,12 @@ A host's own concerns—claiming a unit of work before a run starts, syncing a c
 | `pre_step` | before each step invocation | that step does not run |
 | `post_step` | after a step's accepted signal, before routing | that step's completion is blocked |
 | `post_run` | once, after the terminal state | recorded; never changes the outcome |
-| `on_blocked` | on a blocked or rejected terminal state | recorded; never changes the outcome |
+| `on_blocked` | on a blocked state, or any other terminal state that is not `completed`, such as `rejected` or an `on_exhausted` state | recorded; never changes the outcome |
 | `on_interrupt` | on Ctrl-C or a signal | recorded; can never change the exit code |
 
 The set is **closed**. Adding a point is an engine change, not a config edit. An open-ended set would let a host invent a moment the engine never promised to honour, and a typo in a point name would disable a gate silently. Both are why an unknown point is refused.
+
+`post_step` also runs before `--mark-done` records a step and before automatic repair records one, so a step is recorded done only after its hook passes.
 
 Which points *gate* and which are only *recorded* is fixed by the engine, not chosen by the host. A gate is a promise: a run that continued past `pre_run` would be doing something the host did not permit, and a step recorded complete before its own `post_step` ran has been recorded on incomplete evidence. A recorded point cannot change the outcome—a notification that failed did not un-complete the run —but it is still recorded, so a broken notification is visible rather than silent.
 
@@ -61,6 +63,8 @@ The reason it is not the *only* declaration is drift: a host-local registry as t
 
 Every hook that ran is written into the run's own state—`run.json` and the result payload—with its point, its command, a hash of that command, whether the declaration came from the pipeline or from an override, and its exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached.
 
+A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was killed at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
+
 That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command.
 
 ```json
@@ -70,7 +74,8 @@ That hash is what makes an override *visible* after the fact: the record shows t
  "source": "override",
  "exit_code": 0,
  "duration_ms": 214,
- "skipped": false}
+ "skipped": false,
+ "error": null}
 ```
 
 ## The Engine Keeps No State of Its Own

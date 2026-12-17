@@ -163,16 +163,22 @@ def config_error_payload(error: Exception) -> dict[str, Any]:
     return payload
 
 
-def interrupted_payload(run_dir: Path) -> dict[str, Any]:
+def interrupted_payload(run_dir: Path, hooks: list[dict[str, Any]]) -> dict[str, Any]:
     """Build the payload for an operator interrupt.
 
     Args:
         run_dir: The run directory.
+        hooks: The hook records the run kept, the interrupt hook's among them.
 
     Returns:
-        The payload, naming the resume file so the operator can continue.
+        The payload, naming the resume file so the operator can continue, and the
+        hooks that ran.
     """
-    return {"state": "interrupted", "resume": str(run_dir / "resume.json")}
+    return {
+        "state": "interrupted",
+        "resume": str(run_dir / "resume.json"),
+        "hooks": hooks,
+    }
 
 
 __all__ = [
