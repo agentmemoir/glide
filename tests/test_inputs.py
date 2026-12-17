@@ -10,12 +10,13 @@ neither can the operator reading its output.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from glide.errors import Fail
-from glide.inputs import InputSpec, resolve_inputs, validate_inputs
+from glide.inputs import InputSpec, require_paths, resolve_inputs, validate_inputs
 
 
 class TestInputSpecs:
@@ -105,3 +106,26 @@ class TestRoundCap:
 
         with pytest.raises(Fail, match="default_rounds must be a positive int"):
             check_default_rounds(bad)
+
+
+class TestPathInputs:
+    """A ``path`` input names a file under the repository root, checked before the run starts."""
+
+    def test_missing_file_is_refused_and_named(self, tmp_path: Path) -> None:
+        """A task file that does not exist must stop the run, and the error must name it."""
+        specs = validate_inputs({"task": {"type": "path", "required": True}})
+        resolved = resolve_inputs(specs, {"task": "TASK.md"})
+        with pytest.raises(Fail, match="input 'task' names no file: 'TASK.md'"):
+            require_paths(specs, resolved, tmp_path)
+
+    def test_existing_file_is_accepted(self, tmp_path: Path) -> None:
+        """A path that names a file under the repository root passes the check."""
+        (tmp_path / "TASK.md").write_text("task\n", encoding="utf-8")
+        specs = validate_inputs({"task": {"type": "path", "required": True}})
+        resolved = resolve_inputs(specs, {"task": "TASK.md"})
+        require_paths(specs, resolved, tmp_path)
+
+    def test_string_input_is_not_checked(self, tmp_path: Path) -> None:
+        """Only a path-typed input names a file, so a string input is left alone."""
+        specs = validate_inputs({"label": "not-a-file"})
+        require_paths(specs, resolve_inputs(specs, {}), tmp_path)

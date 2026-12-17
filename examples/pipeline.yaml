@@ -33,7 +33,7 @@ state_dir: "runs"
 inputs:
   run_number: {type: int, required: true, description: "Which run this is"}
   task:
-    type: str
+    type: path
     required: true
     description: "Path to the task description every stage works from"
   max_revisions:
