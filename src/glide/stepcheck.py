@@ -63,9 +63,9 @@ def check_target(sid: str, target: Any, steps: dict[str, Any], ends: list[str]) 
         ends: Every terminal state name.
 
     Raises:
-        Fail: The target resolves nowhere.
+        Fail: The target is not a name, or resolves nowhere.
     """
-    if target not in steps and target not in ends:
+    if not isinstance(target, str) or (target not in steps and target not in ends):
         raise Fail(f"step {sid}: edge target {target!r} resolves nowhere")
 
 
@@ -129,7 +129,7 @@ def check_source(sid: str, name: str, src: Any, steps: dict[str, Any]) -> None:
     ):
         raise Fail(f"step {sid}: binding {name!r} has unknown source {src!r}")
     for key in ("output", "task"):
-        if key in src and src[key] not in steps:
+        if key in src and (not isinstance(src[key], str) or src[key] not in steps):
             raise Fail(f"step {sid}: binding {name!r} {key} step resolves nowhere")
     if "join" in src:
         if not isinstance(src["join"], list) or not src["join"]:

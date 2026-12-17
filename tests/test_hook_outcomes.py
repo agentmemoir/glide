@@ -17,7 +17,8 @@ from typing import Any
 
 from builders import stub_invoke
 from conftest import hook_script
-from glide.cliparse import EXIT_INTERRUPTED
+from glide.cliparse import EXIT_CONFIG, EXIT_INTERRUPTED
+from glide.errors import Fail
 from glide.hooks import resolve_hooks
 from glide.runner_app import execute
 from steps import edge_step, one_step
@@ -260,3 +261,37 @@ class TestInterruptHookContext:
         assert payload["state"] == "interrupted"
         assert payload["hooks"][-1]["point"] == "on_interrupt"
         assert payload["hooks"][-1]["exit_code"] == 0
+
+
+class TestFailureIsNotAnInterrupt:
+    """A failure is not an interrupt, so on_interrupt does not run for it."""
+
+    def test_a_failure_runs_no_interrupt_hook(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: Any,
+        hooks_dir: Path,
+    ) -> None:
+        """Source: docs/hooks.md, on_interrupt runs "on Ctrl-C or a signal".
+
+        A hook that runs for a Fail is an action the run never records, so the
+        operator cannot see it happened.
+        """
+        fired = tmp_path / "fired.txt"
+        hook_script(hooks_dir / "i.sh", f'echo fired > "{fired}"')
+
+        def refuse(*_: Any, **__: Any) -> None:
+            raise Fail("harness unavailable")
+
+        run = _run(
+            build,
+            tmp_path,
+            monkeypatch,
+            {"on_interrupt": [str(hooks_dir / "i.sh")]},
+            stub_invoke(),
+        )
+        monkeypatch.setattr("glide.runner_app.drive", refuse)
+
+        assert execute(run, _args()) == EXIT_CONFIG
+        assert not fired.exists()
