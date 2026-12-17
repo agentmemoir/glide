@@ -50,7 +50,7 @@ Watching a run by its stdout payload or its `run.json` marker ties a caller to t
 | `reason` | the completing signal, the blocked line, or the repair error |
 | `via` / `repaired_at` | the completion provenance, when a ledger entry has it |
 
-`done` is the engine's `completed` success. Any other terminal end, such as `rejected`, is `failed`. `blocked` and `repair_pending` are the resumable outcomes. An engine failure with no router result writes a `failed` record with the error text. This file is the contract a watcher reads; `run.json` and the stdout payload keep their own shapes.
+`done` is the engine's `completed` success. Any other terminal end, such as `rejected`, is `failed`. `blocked` and `repair_pending` are the resumable outcomes. A `--mark-done` that moves the run on writes `repair_pending`, with `next` set to the step the run moved to. An engine failure with no router result writes a `failed` record with the error text. This file is the contract a watcher reads; `run.json` and the stdout payload keep their own shapes.
 
 ## The run result
 

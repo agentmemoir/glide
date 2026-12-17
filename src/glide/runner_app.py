@@ -149,6 +149,7 @@ def recover(run: Run, args: Any) -> int:
     _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
     write_result(run, outcome)
+    write_outcome(run, outcome)
     if outcome["state"] != BLOCKED:
         clear_resume(run)
     emit(outcome)
