@@ -15,6 +15,8 @@ A host's own concerns—claiming a unit of work before a run starts, syncing a c
 | `on_blocked` | on a blocked state, or any other terminal state that is not `completed`, such as `rejected` or an `on_exhausted` state | recorded; never changes the outcome |
 | `on_interrupt` | on Ctrl-C or a signal | recorded; can never change the exit code |
 
+A signal means SIGINT, SIGTERM or SIGHUP. The last two are what a kill or a closed terminal sends; they take the Ctrl-C path.
+
 The set is **closed**. Adding a point is an engine change, not a config edit. An open-ended set would let a host invent a moment the engine never promised to honour, and a typo in a point name would disable a gate silently. Both are why an unknown point is refused.
 
 `post_step` also runs before `--mark-done` records a step and before automatic repair records one, so a step is recorded done only after its hook passes.

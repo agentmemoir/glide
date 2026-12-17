@@ -168,6 +168,11 @@ def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
     Counting the target's visits instead would let a loop that alternates between
     two steps run forever, because neither ever accumulates visits on its own.
 
+    The visit that reruns a step named with ``--from-step`` is exempt: the operator
+    asked for that step to run, and a cap reached by its earlier visits would stop
+    the rerun with no way to continue. Later visits count again. See PHILOSOPHY.md,
+    belief 2 and belief 6 (glide issue #132).
+
     Args:
         run: The run being driven.
         step_id: The step that signalled.
@@ -176,6 +181,8 @@ def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
     Returns:
         Whether the cap is reached.
     """
+    if run.rerun_step == step_id:
+        return False
     return target in run.visits and run.visits[step_id] >= run.pipe.rounds_for(step_id)
 
 

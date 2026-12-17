@@ -34,6 +34,7 @@ from glide.cliparse import (
 )
 from glide.errors import Aborted, Fail
 from glide.harness.registry import harness_lookup
+from glide.interruptsig import interrupt_on_signals
 from glide.migration import audit, migrate
 from glide.outcomerecord import write_failed_outcome, write_outcome
 from glide.plan import decide_plan, plan_harnesses, render_plan
@@ -87,7 +88,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
             if writes:
                 raise Fail(f"--dry-run cannot combine with {', '.join(writes)}")
             return preview(run, args)
-        with run_lock(run.run_dir):
+        with run_lock(run.run_dir), interrupt_on_signals():
             return _write(run, args)
     except Aborted as err:
         emit(config_error_payload(err))

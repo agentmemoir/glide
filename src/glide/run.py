@@ -33,7 +33,7 @@ from glide.hookrun import HookRecord, run_hook
 from glide.hooks import HookSet
 from glide.pipeline import Pipeline
 from glide.plan import StepSource
-from glide.rotation import load_rotation, save_rotation
+from glide.rotation import load_rotation, update_rotation
 from glide.runharness import HarnessLookup
 
 
@@ -84,6 +84,11 @@ class Run(HarnessLookup):
         self.outputs: dict[str, str] = {}
         self.visits: dict[str, int] = {}
         self.harness_use: dict[str, int] = {}
+        # The counts this run loaded from the durable file. A save adds only the
+        # gain over them, so another run's slots survive (see update_rotation).
+        self._rotation_base: dict[str, int] = {}
+        # The step --from-step named, until its one rerun visit has routed.
+        self.rerun_step: str | None = None
         self.prev_step: str | None = None
         self.plan: dict[str, Any] | None = None
         self.plan_stat: tuple[int, int] | None = None
@@ -185,6 +190,7 @@ class Run(HarnessLookup):
         """
         if self.persist_rotation and self.rotation_key:
             self.harness_use = load_rotation(self.state_dir, self.rotation_key)
+            self._rotation_base = dict(self.harness_use)
 
     def merge_rotation(self, resumed: dict[str, Any]) -> None:
         """Max-merge the durable counters with a resume snapshot's.
@@ -208,6 +214,7 @@ class Run(HarnessLookup):
                 continue
             merged[step_id] = max(merged.get(step_id, 0), count)
         self.harness_use = merged
+        self._rotation_base = dict(durable)
 
     def save_rotation(self) -> None:
         """Persist the run's rotation counters.
@@ -223,7 +230,10 @@ class Run(HarnessLookup):
             return
         if not self.rotation_key:
             raise Fail("rotation persistence needs a key")
-        save_rotation(self.state_dir, self.rotation_key, dict(self.harness_use))
+        self.harness_use = update_rotation(
+            self.state_dir, self.rotation_key, self.harness_use, self._rotation_base
+        )
+        self._rotation_base = dict(self.harness_use)
 
     # ------------------------------------------------------------- hooks --
 

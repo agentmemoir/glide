@@ -18,6 +18,10 @@ jobs:
     name: submit uv.lock
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # contents: write is what the dependency graph submission API requires, and the
+    # third-party step submits with this job's token. It is set on this job only;
+    # the workflow default is read. The checkout keeps no credentials, and the
+    # action is pinned to a commit SHA. No other job or step is granted it.
     permissions:
       contents: write
     steps:

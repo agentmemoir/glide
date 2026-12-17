@@ -93,6 +93,7 @@ def drive(
     transcript: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
     current = restore(run, pipe, resumed, transcript, events)
+    run.rerun_step = None if resumed is None else resumed.get("rerun")
     if isinstance(current, dict):
         return current
     # A fresh start with nothing to replay begins at the pipeline's start step.
@@ -163,6 +164,7 @@ def drive(
             via_mirror,
         )
         decision = decide(run, current, step, signal, event)
+        run.rerun_step = None
         if decision.get("blocked"):
             transcript.append(transcript_row(current, harness, agent, signal))
             events.append(event)
