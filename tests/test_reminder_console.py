@@ -266,28 +266,31 @@ def _drive_frame_harness(
     )
 
 
-def test_a_busy_screen_holds_the_reminder(
+def test_a_busy_screen_holds_the_reminder_for_one_quiet_interval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A working full-screen agent gets no reminder, and the wait is recorded.
+    """A repainting busy screen holds one reminder for one quiet interval, then not.
 
     The status line is written at the start of every frame, so it never reaches
-    the end of the console stream, while it is current on screen. The engine
-    read the end of the stream, called busy work idle, and both the reminder
-    and the recovery line fired while five subagents were still running.
+    the end of the console stream, while it is current on screen. The engine read
+    the end of the stream, called busy work idle, and both the reminder and the
+    recovery line fired while five subagents were still running.
 
-    The frame is the size of a screen, so the status line is far from the end
-    of the console stream. The last assertions say the old tail read would
-    have missed it, so this case cannot pass by falling back to the tail.
+    The busy hold on the reminder has an age, like the recovery line's. A screen
+    that repaints forever kept the marker on screen for the whole run, so the
+    reminder was never typed (glide issue #89). After one quiet interval of
+    continuous busy the reminder is typed, and the hold is recorded as ``busy-tail``
+    before it.
 
-    Source: ptypump.py, "A live TUI repaints its console forever", and
-    pumpreminder.py, "A console still showing turn markers belongs to an agent
-    that is mid-thought".
+    Source: pumpreminder.py, "A console still showing turn markers belongs to an
+    agent that is mid-thought", and ptypump.py, "A live TUI repaints its console
+    forever".
     """
-    typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop", "busy-screen")
-    assert "REMINDER" not in typed
-    assert "reminder #" not in sidecar
-    assert "busy-tail" in sidecar
+    typed, sidecar = _drive_frame_harness(tmp_path, monkeypatch, "loop", "reminder #1")
+    assert "REMINDER" in typed
+    assert "suppressed by busy-tail" in sidecar
+    assert sidecar.count("suppressed by busy-tail") == 1
+    assert sidecar.index("suppressed by busy-tail") < sidecar.index("reminder #1")
     assert "busy-screen" in sidecar
     capture = (tmp_path / "step-task-r1.tui.log").read_bytes()
     assert "esc to interrupt" in capture.decode()

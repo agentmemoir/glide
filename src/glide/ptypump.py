@@ -87,6 +87,7 @@ class State:
         self.last_gate = ""
         self.last_hold = ""
         self.hold_since = 0.0
+        self.busy_since = 0.0
         self.last_operator = 0.0
         self.submit_base = file_size(log_path)
         self.submit_next = time.time() + SUBMIT_FIRST_S if autosubmit else None
@@ -167,8 +168,8 @@ def pump(
         # scrolled off the top does not count. A marker counts only while the
         # console still grows, so a frozen screen that shows one is a stall and
         # is still reported. A marker on a screen that keeps changing holds the
-        # recovery line for one quiet interval, so a program that repaints
-        # forever cannot hide a stall.
+        # recovery line and the reminder for one quiet interval, so a program that
+        # repaints forever cannot hide a stall.
         now = time.time()
         alive = now - state.last_console < QUIET_S
         rows = screen_rows(master)
@@ -197,7 +198,7 @@ def pump(
             returncode = proc.poll()
         if returncode is not None:
             return
-        pumpreminder.service(master, state, mirror, busy, log_size, done)
+        pumpreminder.service(master, state, mirror, busy, log_size, done, QUIET_S)
         if (
             returncode is None
             and not done
