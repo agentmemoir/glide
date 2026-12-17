@@ -176,6 +176,46 @@ def doctor(pipe: Pipeline, explicit: Path | None = None) -> dict[str, Any]:
     return report
 
 
+def unavailable_steps(pipe: Pipeline, explicit: Path | None = None) -> list[str]:
+    """List the steps with no installed CLI for any harness they list.
+
+    Args:
+        pipe: The validated pipeline.
+        explicit: An overlay path that takes precedence over the sibling.
+
+    Returns:
+        The step ids, in pipeline order, that cannot run on this machine.
+    """
+    overlay = overlay_for(pipe, explicit)
+    blocked: list[str] = []
+    for step_id, stage in pipe.stages.items():
+        harnesses = (
+            overlay.stages.get(step_id, stage.harnesses) if overlay else stage.harnesses
+        )
+        if not any(shutil.which(binary_for(harness)) for harness in harnesses):
+            blocked.append(step_id)
+    return blocked
+
+
+def run_doctor(pipe: Pipeline, explicit: Path | None = None) -> int:
+    """Emit the doctor report, and fail when a step cannot run on this machine.
+
+    Args:
+        pipe: The validated pipeline.
+        explicit: An overlay path that takes precedence over the sibling.
+
+    Returns:
+        ``0`` when every step has an installed harness CLI, else ``2``. The JSON
+        report goes to stdout either way.
+    """
+    report = doctor(pipe, explicit)
+    blocked = unavailable_steps(pipe, explicit)
+    cliparse.emit(report)
+    for step_id in blocked:
+        cliparse.note(f"step {step_id}: no harness CLI is installed")
+    return cliparse.EXIT_CONFIG if blocked else cliparse.EXIT_OK
+
+
 def run_selftest(run: Run, live: bool = False) -> int:
     """Run the static harness checks and report.
 
