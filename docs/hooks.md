@@ -12,7 +12,7 @@ A host's own concerns—claiming a unit of work before a run starts, syncing a c
 | `pre_step` | before each step invocation | that step does not run |
 | `post_step` | after a step's accepted signal, before routing | that step's completion is blocked |
 | `post_run` | once, after the terminal state | recorded; never changes the outcome |
-| `on_blocked` | on a blocked or rejected terminal state | recorded; never changes the outcome |
+| `on_blocked` | on a blocked state, or any other terminal state that is not `completed`, such as `rejected` or an `on_exhausted` state | recorded; never changes the outcome |
 | `on_interrupt` | on Ctrl-C or a signal | recorded; can never change the exit code |
 
 The set is **closed**. Adding a point is an engine change, not a config edit. An open-ended set would let a host invent a moment the engine never promised to honour, and a typo in a point name would disable a gate silently. Both are why an unknown point is refused.
