@@ -71,7 +71,7 @@ def artifact_is_empty(path: Path) -> bool:
         Fail: The artifact exists but could not be read.
     """
     try:
-        text = Path(path).read_text()
+        text = Path(path).read_text(errors="replace")
     except OSError as err:
         raise Fail(f"required artifact is unreadable: {path}") from err
     try:
@@ -295,8 +295,8 @@ def snapshot_before(run: Any, step_id: str) -> None:
     if not snapshot:
         return
     run_dir = Path(run.run_dir)
-    src = run_dir / snapshot["from"]
-    dst = run_dir / snapshot["to"]
+    src = require_inside(run_dir, snapshot["from"], "snapshot.from")
+    dst = require_inside(run_dir, snapshot["to"], "snapshot.to")
     if dst.exists() or not src.exists():
         return
     dst.parent.mkdir(parents=True, exist_ok=True)

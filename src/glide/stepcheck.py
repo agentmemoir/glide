@@ -14,6 +14,7 @@ literal ``{{BRACES}}`` to a coding agent.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from glide.errors import Fail
@@ -29,6 +30,27 @@ _EXTRA_KEYS = frozenset({"sep"})
 
 # Steps and terminal states, for resolving an edge target.
 Targets = tuple[dict[str, Any], list[str]]
+
+
+_STEP_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
+def check_step_id(sid: object) -> None:
+    """Refuse a step id that cannot safely name a file in the run directory.
+
+    Step ids become part of task, log, and resume file names.
+
+    Args:
+        sid: The step id, as the YAML key.
+
+    Raises:
+        Fail: The id is not a plain name.
+    """
+    if not isinstance(sid, str) or not _STEP_ID_RE.fullmatch(sid):
+        raise Fail(
+            f"step id {sid!r} must be a plain name: letters, digits, '_', '-' or '.', "
+            "starting with a letter, digit or '_'"
+        )
 
 
 def check_target(sid: str, target: Any, steps: dict[str, Any], ends: list[str]) -> None:

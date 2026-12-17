@@ -26,7 +26,7 @@ from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
-from glide.jsonio import maybe_record, require_mapping
+from glide.jsonio import maybe_record, require_inside, require_mapping
 from glide.ledger import verify_ledger
 from glide.rotation import load_rotation
 from glide.run import Run
@@ -165,7 +165,7 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
     }
     required = run.steps[step_id].get("require_file")
     if required:
-        path = run.run_dir / required
+        path = require_inside(run.run_dir, required, "require_file")
         info["require_file"] = {
             "path": str(path),
             "exists": path.is_file(),
