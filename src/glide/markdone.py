@@ -31,7 +31,6 @@ from typing import Any
 
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
-from glide.gate import require_not_refused
 from glide.jsonio import maybe_record, require_mapping
 from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
@@ -73,7 +72,6 @@ def mark_done(
     if step_id not in run.steps:
         raise Fail(f"--mark-done {step_id!r} resolves to no step")
     step = run.steps[step_id]
-    require_not_refused(run, step_id)
     line = (signal or "").strip()
     if not line:
         raise Fail("--mark-done needs a non-empty signal")
@@ -102,6 +100,8 @@ def mark_done(
     if not blocked and target is not None:
         target = skip_target(run, step_id, step, {}) or target
     _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
+    if not blocked:
+        run.hook("post_step", step=step_id, signal=line, routed_to=target or "")
 
     # The harness that did the work is the one the saved map names for this step.
     # There is no rotation fallback: an unreadable map is held from the last
