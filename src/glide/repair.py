@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.authority import task_files
-from glide.errors import Fail
+from glide.errors import Fail, HookFailure
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -143,6 +143,11 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         record.update(status="ok", error=None, attempted_at=_utc_now())
         write_json_atomic(marker_path(run), record)
         clear_marker(run)
+    except HookFailure:
+        # The post_step hook refused the completion. The step stays open and no
+        # retry is queued, so the next resume runs the hook again.
+        clear_marker(run)
+        raise
     except (Fail, OSError) as err:
         record.update(status="failed", error=str(err), attempted_at=_utc_now())
         # The ledger entry may already exist and the resume may already point at

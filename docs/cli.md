@@ -30,6 +30,8 @@ The one exception is `--help`: it prints usage text to stdout, where command-lin
 
 A check that cannot be answered in the current environment is reported as **skipped**, never as a failure: a missing model catalog is an environment gap, and reporting it as a failure would train you to ignore red output.
 
+`doctor` exits `0` when every step has at least one installed harness CLI, and `2` when a step has none, so a script can gate on it. The JSON report goes to stdout either way. Its `all_installed` field is `false` whenever any listed CLI is missing, even when each step has an installed fallback, so only a step with no installed CLI fails the command.
+
 ## Pipeline Flags
 
 Shared by `run`, `selftest`, and `doctor`.
@@ -46,7 +48,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. |
 | `--customize-harness` | Choose each stage's harness before the job starts. |
 | `--reset-rotation` | Delete this pipeline's rotation file and exit. |
-| `--mark-done STEP SIGNAL` | Record `STEP` as finished with `SIGNAL` and advance without invoking any harness. |
+| `--mark-done STEP SIGNAL` | Record `STEP` as finished with `SIGNAL` and advance without invoking any harness. The step's `post_step` hook runs first, and a refusal stops the command. |
 | `--force` | With `--mark-done`, allow advancing past a `max_rounds` loop cap. |
 | `--audit-ledger` | Report ledger authority gaps without changing files. |
 | `--migrate-ledger` | Backfill deterministic ledger task pointers. |

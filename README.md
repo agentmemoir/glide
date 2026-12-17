@@ -13,9 +13,9 @@ Start it in the evening and read the results in the morning.
 # Quickstart
 
 ```bash
-# Install the CLI. uv is the toolchain.
-uv tool install glide-code
-uv add glide-code             # or depend on it from a project
+# Install the CLI from a checkout of this repository. uv is the toolchain.
+# No release is published yet. After the first release, `uv tool install glide-code` works too.
+uv tool install --force .
 
 # Report which harness CLIs the pipeline needs, and whether they are installed.
 # Run this first: a run needs at least one of them on PATH.
@@ -36,7 +36,7 @@ The installed `glide` command and `python -m glide` share one entry point.
 
 # Platform Support
 
-glide is tested on macOS and Linux, and CI runs the gate on Ubuntu with Python 3.11, 3.12, and 3.13.
+glide is tested on macOS and Linux, and CI runs the gate on Ubuntu with Python 3.11, 3.12, 3.13, 3.14, and 3.15.
 
 The attached-session path needs a pty, which POSIX systems provide. Where the `pty` modules are absent, a step still runs, but there is no console capture and no idle reminder, and the step announces that on stderr rather than pretending the mechanism is in place.
 
