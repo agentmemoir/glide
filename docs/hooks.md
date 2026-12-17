@@ -63,6 +63,8 @@ The reason it is not the *only* declaration is drift: a host-local registry as t
 
 Every hook that ran is written into the run's own state—`run.json` and the result payload—with its point, its command, a hash of that command, whether the declaration came from the pipeline or from an override, and its exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached.
 
+A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was killed at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
+
 That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command.
 
 ```json
@@ -72,7 +74,8 @@ That hash is what makes an override *visible* after the fact: the record shows t
  "source": "override",
  "exit_code": 0,
  "duration_ms": 214,
- "skipped": false}
+ "skipped": false,
+ "error": null}
 ```
 
 ## The Engine Keeps No State of Its Own

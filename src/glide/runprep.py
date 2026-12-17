@@ -299,7 +299,7 @@ def on_interrupt(run: Run, best_effort: bool = False) -> None:
     """
     try:
         hooks = run.hooks or HookSet()
-        record = run_interrupt_hook(hooks, {"run_dir": str(run.run_dir)}, cwd=run.repo)
+        record = run_interrupt_hook(hooks, run.hook_context(), cwd=run.repo)
     except Exception:  # noqa: BLE001 - an interrupt hook can never raise out
         return
     if not best_effort:
