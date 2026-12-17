@@ -139,7 +139,7 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
             via="auto-repair",
             repaired_at=record["attempted_at"],
         )
-        _rewind_resume(run, step_id)
+        _rewind_resume(run, step_id, evidence)
         record.update(status="ok", error=None, attempted_at=_utc_now())
         write_json_atomic(marker_path(run), record)
         clear_marker(run)
@@ -154,7 +154,7 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         # the next step, so pull it back before reporting. Both are best effort:
         # the marker is the durable retry signal.
         with contextlib.suppress(Fail, OSError):
-            _rewind_resume(run, step_id)
+            _rewind_resume(run, step_id, evidence)
         with contextlib.suppress(Fail, OSError):
             write_json_atomic(marker_path(run), record)
     return record
@@ -235,15 +235,19 @@ def _task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
     return path, (match.group(1) if match else None)
 
 
-def _rewind_resume(run: Any, step_id: str) -> None:
+def _rewind_resume(run: Any, step_id: str, evidence: dict[str, Any]) -> None:
     """Point the resume state back at the repaired step.
 
     ``mark_done`` advances the resume target. The repair must not start the next
     step on this tick, so the target is restored while its output stays written.
+    The rewound state names the repaired invocation's task file and hash, as a
+    pre-invocation snapshot does, so the next tick proves that round and no
+    other: a commit's routing state carries no hash and proves nothing.
 
     Args:
         run: The run being driven.
         step_id: The repaired step.
+        evidence: The evidence the repair recorded, with the task file and hash.
 
     Raises:
         Fail: The resume state is missing or unreadable.
@@ -252,9 +256,15 @@ def _rewind_resume(run: Any, step_id: str) -> None:
     snapshot = require_mapping(
         read_json(path), "resume.json", f"cannot read {path.name}"
     )
-    if snapshot.get("current") == step_id:
-        return
-    write_json_atomic(path, dict(snapshot, current=step_id))
+    write_json_atomic(
+        path,
+        dict(
+            snapshot,
+            current=step_id,
+            task_file=evidence["task_file"],
+            task_sha256=evidence["task_sha256"],
+        ),
+    )
 
 
 def _utc_now() -> str:

@@ -8,6 +8,7 @@ share, and ``glide/repair.py``. Issues: agentmemoir/glide#88 and #106.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -37,16 +38,28 @@ def _snapshot(current: str) -> dict[str, Any]:
         "prev_step": None,
         "transcript": [],
         "events": [],
+        "task_file": f"{current}-task-r1.md",
+        "task_sha256": _task_sha(),
     }
 
 
-def _finished(run: Any, step_id: str, signal: str) -> None:
-    """Write the task snapshot and run log a finished, unsignalled attempt leaves."""
-    task = (
+def _task_text() -> str:
+    """Return the task file a finished attempt leaves, byte for byte."""
+    return (
         "Do the work.\n\n"
         f"## Signal nonce for this invocation: `{NONCE}`\n\n"
         "Append this nonce as a separate token after your signal word.\n"
     )
+
+
+def _task_sha() -> str:
+    """Return the hash of the task file, which a pre-invocation snapshot records."""
+    return hashlib.sha256(_task_text().encode()).hexdigest()
+
+
+def _finished(run: Any, step_id: str, signal: str) -> None:
+    """Write the task snapshot and run log a finished, unsignalled attempt leaves."""
+    task = _task_text()
     (run.run_dir / f"{step_id}-task-r1.md").write_text(task)
     (run.run_dir / f"{step_id}-task-r1.log").write_text(f"work\n{signal} {NONCE}\n")
 
