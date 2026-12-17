@@ -48,7 +48,7 @@ glide doctor --pipeline pipeline.yaml
 glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 ```
 
-That records the completion through the same journal the router uses, with no harness invoked. Verify the work first: `--mark-done` takes your word for it. Do not run it while the live run is still attached: two processes writing one run directory produce two completion records for one step, and the rotation counters are written from the recovery's own view of them, which can lower them ([#43](https://github.com/agentmemoir/glide/issues/43)).
+That records the completion through the same journal the router uses, with no harness invoked. Verify the work first: `--mark-done` takes your word for it. A declared `post_step` hook still runs first; if it refuses, the step is not recorded. Do not run it while the live run is still attached: two processes writing one run directory produce two completion records for one step, and the rotation counters are written from the recovery's own view of them, which can lower them ([#43](https://github.com/agentmemoir/glide/issues/43)).
 
 ## The signal is written but the step does not advance
 
