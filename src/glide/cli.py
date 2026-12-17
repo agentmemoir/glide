@@ -34,7 +34,7 @@ from glide.cliparse import (
 from glide.errors import Fail
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.hooks import resolve_hooks
-from glide.inputs import resolve_inputs
+from glide.inputs import require_paths, resolve_inputs
 from glide.pipeline import load as load_pipeline
 from glide.rotation import reset_rotation, rotation_key_for, state_dir
 from glide.run import Run
@@ -282,6 +282,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
         pipe = load_pipeline(Path(args.pipeline))
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
+        require_paths(pipe.inputs, inputs, repo)
         run_dir = (repo / pipe.format_run_dir(inputs)).resolve()
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
