@@ -21,6 +21,7 @@ from conftest import hook_script
 from glide.errors import Fail, HookFailure, HookMissing, HookRefused
 from glide.hookrun import (
     ENV_PREFIX,
+    TIMEOUT_EXIT,
     hook_environment,
     run_hook,
     run_interrupt_hook,
@@ -132,6 +133,58 @@ class TestRunning:
             run_hook(resolve_hooks({}), "nope", {}, cwd=tmp_path)  # type: ignore[arg-type]
 
 
+class TestRecordedFailures:
+    """A recorded point that cannot run is recorded with its error, not raised."""
+
+    def test_a_missing_recorded_hook_is_recorded(self, tmp_path: Path) -> None:
+        """A missing notification does not stop the run it reports on."""
+        record = run_hook(
+            resolve_hooks({"on_blocked": [str(tmp_path / "absent.sh")]}),
+            "on_blocked",
+            {},
+            cwd=tmp_path,
+        )
+        assert record.exit_code is None
+        assert record.error is not None
+        assert "could not be run" in record.error
+
+    def test_a_refused_recorded_hook_is_recorded(
+        self, hooks_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A noexec refusal is recorded as a refusal, with no exit status."""
+        hook_script(hooks_dir / "ok.sh", "exit 0")
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr("glide.hookrun.subprocess.run", refuse)
+        record = run_hook(
+            resolve_hooks({"post_run": [str(hooks_dir / "ok.sh")]}),
+            "post_run",
+            {},
+            cwd=tmp_path,
+        )
+        assert record.exit_code is None
+        assert record.error is not None
+        assert "refused execution" in record.error
+
+    def test_a_recorded_deadline_is_recorded_as_124(
+        self, hooks_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A killed hook ran, so it keeps the deadline status."""
+        monkeypatch.setattr("glide.hookrun.HOOK_TIMEOUT_S", 0.2)
+        hook_script(hooks_dir / "slow.sh", "exec sleep 5")
+        record = run_hook(
+            resolve_hooks({"post_run": [str(hooks_dir / "slow.sh")]}),
+            "post_run",
+            {},
+            cwd=tmp_path,
+        )
+        assert record.exit_code == TIMEOUT_EXIT
+        assert record.error is not None
+        assert "deadline" in record.error
+
+
 class TestContext:
     """What a hook is told, and what it is not."""
 
@@ -218,7 +271,9 @@ class TestInterruptHook:
             {},
             cwd=tmp_path,
         )
-        assert record.skipped
+        assert record.exit_code is None
+        assert record.error is not None
+        assert "could not be run" in record.error
 
     def test_it_runs_in_the_working_directory(
         self, hooks_dir: Path, tmp_path: Path

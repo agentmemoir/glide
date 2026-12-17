@@ -22,6 +22,7 @@ the harness twice.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger, output_matches
@@ -152,6 +153,31 @@ def restore(
     return current
 
 
+def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
+    """Refuse a resume snapshot whose fields are not the shape the engine writes.
+
+    Args:
+        run: The run being continued.
+        resumed: The decoded snapshot.
+        path: The resume file, for the message.
+
+    Raises:
+        Fail: The current step is unknown, or a field has the wrong shape.
+    """
+    current = resumed.get("current")
+    if not isinstance(current, str) or current not in (*run.steps, *run.pipe.ends):
+        raise Fail(f"resume.json names no known step: {path}")
+    for key in ("outputs", "visits", "harness_use"):
+        if not isinstance(resumed.get(key, {}), dict):
+            raise Fail(f"resume.json {key} is not a mapping: {path}")
+    for key in ("visits", "harness_use"):
+        if not all(isinstance(n, int) for n in resumed.get(key, {}).values()):
+            raise Fail(f"resume.json {key} counts are not integers: {path}")
+    for key in ("transcript", "events"):
+        if not isinstance(resumed.get(key, []), list):
+            raise Fail(f"resume.json {key} is not a list: {path}")
+
+
 def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     """Reset a step to re-run from scratch when its task input hash mismatched.
 
@@ -200,6 +226,7 @@ def replay(
     Raises:
         Fail: The pending commit could not be applied.
     """
+    _check_targets(run, pending)
     after = apply_pending(run, pending, _note, run.save_rotation)
     clear_pending(run.run_dir)
     transcript[:] = list(after.get("transcript", []))
@@ -209,6 +236,29 @@ def replay(
             run, str(pending.get("terminal_state", "completed")), transcript, events
         )
     return str(after.get("current", run.pipe.start))
+
+
+def _check_targets(run: Any, pending: dict[str, Any]) -> None:
+    """Refuse a pending commit that names a step or end state this pipeline lacks.
+
+    Args:
+        run: The run being driven.
+        pending: The pending commit, shape already checked.
+
+    Raises:
+        Fail: The step, the resume target or the terminal state is unknown.
+    """
+    if pending["step"] not in run.steps:
+        raise Fail(f"pending commit names unknown step {pending['step']!r}")
+    current = pending["resume_after"].get("current")
+    if current not in (*run.steps, *run.pipe.ends):
+        raise Fail(f"pending commit resumes at an unknown target {current!r}")
+    if pending.get("kind") == KIND_TERMINAL and (
+        pending.get("terminal_state") not in run.pipe.ends
+    ):
+        raise Fail(
+            f"pending commit ends at an unknown state {pending.get('terminal_state')!r}"
+        )
 
 
 def already_completed(
