@@ -31,6 +31,7 @@ from typing import Any
 
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
+from glide.gate import require_not_refused
 from glide.jsonio import maybe_record, require_mapping
 from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
@@ -72,6 +73,7 @@ def mark_done(
     if step_id not in run.steps:
         raise Fail(f"--mark-done {step_id!r} resolves to no step")
     step = run.steps[step_id]
+    require_not_refused(run, step_id)
     line = (signal or "").strip()
     if not line:
         raise Fail("--mark-done needs a non-empty signal")

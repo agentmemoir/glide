@@ -32,7 +32,8 @@ from typing import Any
 
 from glide.authority import NONCE_FOOTER
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
-from glide.errors import Fail
+from glide.errors import Fail, HookFailure
+from glide.gate import clear_refusal, record_refusal
 from glide.jsonio import sha_file
 from glide.ledger import snapshot_before
 from glide.recovery import restore
@@ -170,12 +171,17 @@ def drive(
             # operator can fix the blocker and continue. Nothing is consumed.
             write_resume(run, current, transcript, events)
             return result(run, "blocked", transcript, events)
-        run.hook(
-            "post_step",
-            step=current,
-            signal=signal,
-            routed_to=decision.get("routed_to"),
-        )
+        try:
+            run.hook(
+                "post_step",
+                step=current,
+                signal=signal,
+                routed_to=decision.get("routed_to"),
+            )
+        except HookFailure as err:
+            record_refusal(run, current, err)
+            raise
+        clear_refusal(run)
         transcript.append(transcript_row(current, harness, agent, signal))
         events.append(event)
         terminal = bool(decision.get("terminal"))

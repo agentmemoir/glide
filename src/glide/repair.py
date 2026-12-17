@@ -31,6 +31,7 @@ from typing import Any
 
 from glide.authority import task_files
 from glide.errors import Fail
+from glide.gate import refused
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -110,7 +111,8 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     its ledger entry through the crash journal, then rewinds the resume state to
     the same step, so no later step starts before the next tick re-proves the
     entry. Every failure after evidence is found records ``failed`` and returns
-    the record; only a missing evidence set returns ``None``.
+    the record; only a missing evidence set, or a step whose post_step gate
+    refused, returns ``None``.
 
     Args:
         run: The run being driven.
@@ -120,6 +122,8 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         The repair record when a repair was attempted, or ``None`` when no
         evidence exists and the caller should keep the re-run behaviour.
     """
+    if refused(run, step_id):
+        return None
     evidence = _evidence(run, step_id)
     if evidence is None:
         return None
