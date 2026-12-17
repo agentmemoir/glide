@@ -11,13 +11,14 @@ validated up front so the core can treat them as trusted.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_mapping
 
 # Accepted values for an input spec's ``type``.
-INPUT_TYPES = frozenset({"str", "int"})
+INPUT_TYPES = frozenset({"str", "int", "path"})
 
 # Keys an input spec mapping may carry, beyond the shorthand.
 _SPEC_KEYS = frozenset({"type", "default", "required", "description"})
@@ -29,7 +30,8 @@ class InputSpec:
 
     Attributes:
         name: The input's name, as passed to ``--input name=value``.
-        type: ``"str"`` or ``"int"``.
+        type: ``"str"``, ``"int"``, or ``"path"``. A path names a file under the
+            repository root; see :func:`require_paths`.
         default: The value used when the operator supplies none.
         required: Whether the run must not start without it.
         description: Optional help text.
@@ -135,6 +137,35 @@ def resolve_inputs(
     return resolved
 
 
+def require_paths(
+    specs: dict[str, InputSpec], resolved: dict[str, str | int], repo: Path
+) -> None:
+    """Refuse a ``path`` input that names no file.
+
+    A relative path is taken from the repository root, the directory the run
+    executes against. The check runs before any step starts, so a missing file
+    stops the run before a prompt is written, and the error names the file.
+
+    Args:
+        specs: The declared inputs.
+        resolved: The resolved input values.
+        repo: The repository root.
+
+    Raises:
+        Fail: A path input names no file.
+    """
+    for name, spec in specs.items():
+        if spec.type != "path" or name not in resolved:
+            continue
+        given = Path(str(resolved[name]))
+        target = given if given.is_absolute() else repo / given
+        if not target.is_file():
+            raise Fail(
+                f"input {name!r} names no file: {str(resolved[name])!r} "
+                f"(looked for {target})"
+            )
+
+
 def check_default_rounds(value: Any) -> int:
     """Validate the pipeline-wide round cap.
 
@@ -156,6 +187,7 @@ __all__ = [
     "INPUT_TYPES",
     "InputSpec",
     "check_default_rounds",
+    "require_paths",
     "resolve_inputs",
     "validate_inputs",
 ]

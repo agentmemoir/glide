@@ -10,7 +10,7 @@ run_dir: "runs/example-{run_number:06d}"
 state_dir: "runs"
 inputs:
   run_number: {type: int, required: true}
-  task: {type: str, required: true}
+  task: {type: path, required: true}
   max_revisions: {type: int, default: 3}
 start: draft
 ends: [completed, rejected, blocked]
@@ -56,12 +56,14 @@ A bare value is shorthand for a string input with that default. A mapping may ad
 
 ```yaml
 inputs:
-  task: {type: str, required: true}
+  task: {type: path, required: true}
   max_revisions: {type: int, default: 3}
   label: run-name          # same as {type: str, default: run-name}
 ```
 
-`type` is `str` or `int`. It is enforced: an `int` input handed `--input n=seven` stops with a config error rather than formatting the word `seven` into every prompt. That is the whole point of declaring the type.
+`type` is `str`, `int`, or `path`. It is enforced: an `int` input handed `--input n=seven` stops with a config error rather than formatting the word `seven` into every prompt. That is the whole point of declaring the type.
+
+A `path` input names a file. A relative path is taken from the repository root. A path that names no file stops the run with a config error before any step starts, and the error names the file.
 
 Override from the command line with `--input name=value`, repeatable. A required input with no value and no default stops the run.
 

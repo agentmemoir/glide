@@ -7,6 +7,7 @@ The project is in beta and has run in production since September 2026, from a so
 ## [Unreleased]
 
 - `on_interrupt` runs only on Ctrl-C or a signal, as `docs/hooks.md` states, so a run that fails no longer runs it without a record. A routing target, binding source or `start` that is a list or mapping is a config error, not a traceback. ([#140](https://github.com/agentmemoir/glide/issues/140), [#141](https://github.com/agentmemoir/glide/issues/141))
+- A pipeline input declared `type: path` must name an existing file, relative to the repository root. A missing file stops the run with a config error before any step starts, and the error names the file. The example pipeline declares `task` as a path. ([#138](https://github.com/agentmemoir/glide/issues/138))
 - A loop step with no `max_rounds` is capped by `default_rounds`, so it ends at its `on_exhausted` state instead of running to the 10,000-step guard. A loop with no `on_exhausted` that reaches its cap now fails with a config error. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - `--from-step` runs the named step even when it already has a completion record, and refuses a ledger whose `steps` entries are missing from `order`. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - A resume that fast-forwards to the next step no longer labels that step's first attempt as resumed. ([#133](https://github.com/agentmemoir/glide/pull/133))
