@@ -11,6 +11,7 @@ from __future__ import annotations
 import fcntl
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,7 +19,8 @@ import pytest
 from builders import stub_invoke
 from glide.cli import main
 from glide.cliparse import EXIT_CONFIG
-from glide.runlock import LOCK_FILENAME, run_lock
+from glide.runlock import LOCK_FILENAME, RunBusy, run_lock
+from glide.runprep import archive_fresh
 from steps import one_step
 
 
@@ -66,3 +68,19 @@ def test_the_lock_is_released_when_its_block_ends(tmp_path: Path) -> None:
         fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         os.close(probe)
+
+
+def test_a_fresh_archive_keeps_the_run_directory_locked(tmp_path: Path) -> None:
+    """`--fresh` archives the run's files but not its lock, so a second process is refused.
+
+    Before the fix the archive moved the whole directory, lock file included. The
+    holder kept the moved inode, and a second process locked a new file.
+    """
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "ledger.json").write_text("{}")
+    run: Any = SimpleNamespace(run_dir=run_dir)
+    with run_lock(run_dir):
+        archive_fresh(run, fresh=True)
+        with pytest.raises(RunBusy), run_lock(run_dir):
+            pass

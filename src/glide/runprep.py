@@ -42,6 +42,10 @@ RESUME_FILENAME = "resume.json"
 BLOCKED = "blocked"
 
 
+class AlreadyFinished(Fail):
+    """A run that already reached a terminal state was asked to run again."""
+
+
 def guard_finished(run: Run, fresh: bool) -> None:
     """Refuse to rerun a run that already finished.
 
@@ -53,7 +57,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
         fresh: Whether the operator asked to start over.
 
     Raises:
-        Fail: The run already reached a terminal state.
+        AlreadyFinished: The run already reached a terminal state.
     """
     marker = run.run_dir / RESULT_FILENAME
     if not marker.is_file() or fresh:
@@ -67,7 +71,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
     if state == BLOCKED:
         marker.unlink()
         return
-    raise Fail(f"run already finished as {state}; --fresh to start over")
+    raise AlreadyFinished(f"run already finished as {state}; --fresh to start over")
 
 
 def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
@@ -227,8 +231,15 @@ def archive_fresh(run: Run, fresh: bool) -> None:
         return
     from glide.cliparse import note
 
+    # The lock file stays in the run directory. A process that holds it keeps this
+    # inode, so moving it would let a second process lock a new file.
+    from glide.runlock import LOCK_FILENAME
+
     backup = Path(f"{run.run_dir}.prev-{int(time.time())}")
-    shutil.move(str(run.run_dir), str(backup))
+    backup.mkdir()
+    for child in run.run_dir.iterdir():
+        if child.name != LOCK_FILENAME:
+            shutil.move(str(child), str(backup / child.name))
     note(json.dumps({"fresh": True, "archived": str(backup)}))
 
 
@@ -320,6 +331,7 @@ __all__ = [
     "BLOCKED",
     "RESULT_FILENAME",
     "RESUME_FILENAME",
+    "AlreadyFinished",
     "archive_fresh",
     "assess",
     "clear_resume",
