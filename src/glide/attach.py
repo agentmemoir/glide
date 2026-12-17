@@ -95,14 +95,6 @@ class KillStep(Exception):
     """
 
 
-class PtyUnavailable(Exception):
-    """The pty could not be set up, so a plain spawn is a safe fallback.
-
-    Raised only *before* a child is spawned. Anything after that fails the step
-    rather than re-spawning the harness.
-    """
-
-
 def poll_stable(done: bool, grew: bool, stable: int) -> int:
     """Advance the auto-exit stability counter.
 
@@ -283,7 +275,6 @@ __all__ = [
     "GRACE_S",
     "QUIET_S",
     "KillStep",
-    "PtyUnavailable",
     "POLL_S",
     "STABLE_POLLS",
     "SUBMIT_FIRST_S",

@@ -172,7 +172,7 @@ class TestAuthoritativeAttempt:
     def test_no_entry_returns_none(self, tmp_path: Path) -> None:
         """A step with no completion has no attempt."""
         (tmp_path / "ledger.json").write_text('{"order": [], "steps": {}}')
-        assert authoritative_attempt(tmp_path, "s", lambda h: h) is None
+        assert authoritative_attempt(tmp_path, "s") is None
 
     def test_a_pre_authority_entry_is_refused_by_name(self, tmp_path: Path) -> None:
         """The read path never migrates; it names the command that does.
@@ -185,7 +185,7 @@ class TestAuthoritativeAttempt:
             json.dumps({"order": ["s"], "steps": {"s": {"harness": HARNESS_A}}})
         )
         with pytest.raises(Fail, match="--migrate-ledger"):
-            authoritative_attempt(tmp_path, "s", lambda h: h)
+            authoritative_attempt(tmp_path, "s")
 
     def test_a_tampered_snapshot_is_refused(self, tmp_path: Path) -> None:
         """The hash is the proof; changing the file changes the proof.
@@ -213,7 +213,7 @@ class TestAuthoritativeAttempt:
             )
         )
         with pytest.raises(Fail, match="changed since completion"):
-            authoritative_attempt(tmp_path, "s", lambda h: h)
+            authoritative_attempt(tmp_path, "s")
 
     def test_a_snapshot_outside_the_run_directory_is_refused(
         self, tmp_path: Path
@@ -242,7 +242,7 @@ class TestAuthoritativeAttempt:
             )
         )
         with pytest.raises(Fail, match="escapes the run directory"):
-            authoritative_attempt(tmp_path, "s", lambda h: h)
+            authoritative_attempt(tmp_path, "s")
 
     def test_a_task_file_with_the_wrong_name_is_refused(self, tmp_path: Path) -> None:
         """The name shape is checked so a resume prompt cannot be named instead."""
@@ -264,10 +264,10 @@ class TestAuthoritativeAttempt:
             )
         )
         with pytest.raises(Fail, match="wrong name"):
-            authoritative_attempt(tmp_path, "s", lambda h: h)
+            authoritative_attempt(tmp_path, "s")
 
-    def test_attribution_must_agree_with_the_harness(self, tmp_path: Path) -> None:
-        """A record that names one model in each of two fields is not trustworthy."""
+    def test_a_non_text_attribution_is_refused(self, tmp_path: Path) -> None:
+        """The display field is a label; a value that is not text is malformed."""
         (tmp_path / "s-task-r1.md").write_text("x")
         (tmp_path / "ledger.json").write_text(
             json.dumps(
@@ -277,7 +277,7 @@ class TestAuthoritativeAttempt:
                         "s": {
                             "signal": "S_DONE",
                             "harness": HARNESS_A,
-                            "agent": "Some Other Model",
+                            "agent": 7,
                             "authoritative": True,
                             "task_file": "s-task-r1.md",
                             "task_sha256": sha_str("x"),
@@ -286,8 +286,8 @@ class TestAuthoritativeAttempt:
                 }
             )
         )
-        with pytest.raises(Fail, match="harness and agent disagree"):
-            authoritative_attempt(tmp_path, "s", lambda h: h)
+        with pytest.raises(Fail, match="non-text agent"):
+            authoritative_attempt(tmp_path, "s")
 
 
 class TestOutputMatching:

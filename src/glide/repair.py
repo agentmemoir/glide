@@ -32,7 +32,6 @@ from typing import Any
 from glide.authority import NONCE_MARKER, task_files
 from glide.errors import Fail, HookFailure
 from glide.jsonio import (
-    maybe_record,
     read_json,
     require_inside,
     require_mapping,
@@ -40,11 +39,14 @@ from glide.jsonio import (
     write_json_atomic,
 )
 from glide.markdone import mark_done
+from glide.repairmarker import (
+    REPAIR_FILENAME,
+    clear_marker,
+    marker_path,
+    read_marker,
+)
 from glide.runlog import latest_run_log, log_text
 from glide.signals import find_signal, is_blocked, signal_head
-
-# The atomic repair record, beside the resume state.
-REPAIR_FILENAME = "repair.json"
 
 # The non-halting result of a tick that wrote a repair and launched nothing.
 REPAIR_PENDING = "repair_pending"
@@ -54,27 +56,6 @@ RETRY_STATUSES = ("pending", "failed")
 
 # The per-invocation nonce token in a task file's footer.
 _FOOTER_NONCE_RE = re.compile(r" `([^`\s]+)`")
-
-
-def marker_path(run: Any) -> Path:
-    """Return the repair marker's path for a run."""
-    return Path(run.run_dir) / REPAIR_FILENAME
-
-
-def read_marker(run: Any) -> dict[str, Any] | None:
-    """Read the repair marker, tolerating a missing or unreadable file.
-
-    Args:
-        run: The run being driven.
-
-    Returns:
-        The record, or ``None`` when it is absent, unreadable, or not an object.
-    """
-    try:
-        decoded = read_json(marker_path(run))
-    except Fail:
-        return None
-    return maybe_record(decoded)
 
 
 def retry_step(run: Any) -> str | None:
@@ -91,16 +72,6 @@ def retry_step(run: Any) -> str | None:
         return None
     step = record.get("step")
     return step if isinstance(step, str) and step else None
-
-
-def clear_marker(run: Any) -> None:
-    """Remove the repair marker, ignoring an absent file.
-
-    Args:
-        run: The run being driven.
-    """
-    with contextlib.suppress(OSError):
-        marker_path(run).unlink(missing_ok=True)
 
 
 def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:

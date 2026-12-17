@@ -32,6 +32,7 @@ from glide.commit import (
 )
 from glide.jsonio import run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
+from glide.repairmarker import clear_marker, read_marker
 
 
 def transcript_row(
@@ -159,6 +160,22 @@ def write_resume(
     write_json_atomic(run.run_dir / "resume.json", payload)
 
 
+def _retire_marker(run: Any, step_id: str) -> None:
+    """Drop a repair marker that names this step once a normal commit lands.
+
+    A marker asks the next tick to retry its step. A completion accepted through
+    the normal path ends that retry, and a marker left behind would rewind every
+    later resume to the finished step.
+
+    Args:
+        run: The run being driven.
+        step_id: The step whose completion was accepted.
+    """
+    marker = read_marker(run)
+    if marker is not None and marker.get("step") == step_id:
+        clear_marker(run)
+
+
 def commit(
     run: Any,
     step_id: str,
@@ -238,6 +255,8 @@ def commit(
     if repaired_at is not None:
         record["repaired_at"] = repaired_at
     write_pending(run.run_dir, record)
+    if repaired_at is None:
+        _retire_marker(run, step_id)
     apply_pending(run, record, note_completion, run.save_rotation)
     clear_pending(run.run_dir)
 

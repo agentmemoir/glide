@@ -155,12 +155,7 @@ class Run(HarnessLookup):
             Fail: The entry is malformed, tampered, or outside the run directory.
         """
 
-        def display(harness: str) -> str:
-            if step_id in self.stages:
-                return self.display_name(step_id, harness)
-            return self.display_any(harness)
-
-        return authoritative_attempt(self.run_dir, step_id, display)
+        return authoritative_attempt(self.run_dir, step_id)
 
     def display_any(self, harness: str) -> str:
         """Return a harness id's display name from whichever stage declares it.
