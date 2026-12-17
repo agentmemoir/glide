@@ -5,6 +5,10 @@
 Source: `glide/recoverapp.py`, `glide/markdone.py`. A live run fires `post_step`
 before a step is recorded, `post_run` on a finished state, and `on_blocked` on any
 state that is not `completed`. `post_run` does not fire on a blocked state.
+
+The hooks run `/bin/sh` with an argument list, not a script written into the
+temporary directory, so the tests also pass on a host whose temporary storage
+refuses execution.
 """
 
 from __future__ import annotations
@@ -15,7 +19,6 @@ from typing import Any
 
 import pytest
 
-from conftest import hook_script
 from glide.cliparse import EXIT_OK, EXIT_TERMINAL
 from glide.hooks import resolve_hooks
 from glide.runner_app import recover
@@ -32,10 +35,9 @@ def _hooks(run: Any, tmp_path: Path, points: list[str], log: Path) -> None:
         points: The lifecycle points to declare.
         log: The file the hooks append to.
     """
-    declared: dict[str, list[str]] = {}
-    for point in points:
-        script = hook_script(tmp_path / f"{point}.sh", f"echo {point} >> {log}")
-        declared[point] = [str(script)]
+    declared: dict[str, list[str]] = {
+        point: ["/bin/sh", "-c", f"echo {point} >> {log}"] for point in points
+    }
     run.hooks = resolve_hooks(declared, tmp_path / "no-override.toml")
 
 

@@ -15,8 +15,10 @@ from builders import HARNESS_A, HARNESS_B, HARNESS_C, NAMES, ledger_of, stub_inv
 from glide.cliparse import EXIT_OK
 from glide.errors import Fail
 from glide.harness.overlay import Overlay
+from glide.pipeline import load
 from glide.plan import plan_harnesses, save_plan
 from glide.router import drive
+from glide.run import Run
 from glide.runner_app import execute
 from glide.runprep import load_resume
 from planfix import always
@@ -281,13 +283,14 @@ def test_no_overlay_plan_bytes_stay_unchanged(
 
 
 def test_resume_with_the_overlay_removed_still_proves_its_completed_step(
-    build: Any, tmp_path: Path
+    build: Any, tmp_path: Path, fake_path: Any
 ) -> None:
     """The saved names prove a step the overlay ran, even with the overlay gone.
 
     Source: runprep.load_resume verifies the ledger before the saved harness map is
     loaded, so `display_any` used the current overlay names and rejected the entry.
     """
+    fake_path("opencode")
     steps = {"a": edge_step(A_DONE="b"), "b": one_step()}
     run = build_run(build, steps, tmp_path)
     run.overlay = Overlay(stages={"a": [LOCAL]}, names={LOCAL: "Local Model"})
@@ -298,9 +301,10 @@ def test_resume_with_the_overlay_removed_still_proves_its_completed_step(
     assert outcome["state"] == "blocked"
     assert ledger_of(run.run_dir)["steps"]["a"]["agent"] == "Local Model"
 
-    resumed = build_run(build, steps, tmp_path)
     # A resumed run has no decided map yet: the saved one is read by the resume check.
-    resumed.plan = None
+    resumed = Run(
+        load(build(steps)), tmp_path, {"run_number": 1}, run.run_dir, tmp_path, "rk"
+    )
     assert resumed.overlay is None
     snapshot = load_resume(
         resumed, SimpleNamespace(resume=True, from_step=None, fresh=False)
