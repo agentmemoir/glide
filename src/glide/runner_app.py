@@ -225,7 +225,10 @@ def live(run: Run, args: Any) -> int:
         write_outcome(run, outcome)
         emit(outcome)
         return EXIT_OK
-    run.hook("post_run" if state != BLOCKED else "on_blocked", state=state)
+    if state != BLOCKED:
+        run.hook("post_run", state=state)
+    if state != "completed":
+        run.hook("on_blocked", state=state)
     write_result(run, outcome)
     write_outcome(run, outcome)
     if state != BLOCKED:

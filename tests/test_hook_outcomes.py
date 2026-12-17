@@ -20,7 +20,7 @@ from conftest import hook_script
 from glide.cliparse import EXIT_INTERRUPTED
 from glide.hooks import resolve_hooks
 from glide.runner_app import execute
-from steps import one_step
+from steps import edge_step, one_step
 from test_authority import build_run
 
 RUN_JSON = "run.json"
@@ -37,6 +37,8 @@ def _run(
     monkeypatch: Any,
     declared: dict[str, Any],
     invoke: Any,
+    steps: dict[str, Any] | None = None,
+    ends: tuple[str, ...] | None = None,
 ) -> Any:
     """Build a run with the declared hooks and a stub harness.
 
@@ -46,11 +48,14 @@ def _run(
         monkeypatch: The pytest monkeypatch fixture.
         declared: The pipeline's hooks block.
         invoke: The stub harness.
+        steps: The step definitions; one completing step when omitted.
+        ends: The pipeline's end states, when it needs more than `completed`.
 
     Returns:
         The run, not yet executed.
     """
-    run = build_run(build, {"s": one_step()}, tmp_path)
+    kwargs: dict[str, Any] = {} if ends is None else {"ends": ends}
+    run = build_run(build, steps or {"s": one_step()}, tmp_path, **kwargs)
     run.hooks = resolve_hooks(declared, tmp_path / "no-override.toml")
     plan = run.plan
     assert plan is not None
@@ -131,6 +136,65 @@ class TestRecordedFailureKeepsTheOutcome:
 
         state = json.loads((run.run_dir / RUN_JSON).read_text())
         assert state["state"] == "blocked"
+
+
+class TestOnBlockedEndStates:
+    """`on_blocked` runs on every terminal state that is not `completed`."""
+
+    def test_a_rejected_run_fires_on_blocked_with_the_state(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: Any,
+        hooks_dir: Path,
+    ) -> None:
+        """Source: hooks.md on_blocked row; running.md exit 1 names rejected.
+
+        Source: PHILOSOPHY.md belief 8, "Needs You. The system cannot continue
+        alone." A rejected run cannot continue alone, so on_blocked fires for it.
+        """
+        seen = tmp_path / "seen.txt"
+        hook_script(hooks_dir / "b.sh", f'echo "$GLIDE_STATE" > "{seen}"')
+        run = _run(
+            build,
+            tmp_path,
+            monkeypatch,
+            {"on_blocked": [str(hooks_dir / "b.sh")]},
+            stub_invoke({"s": "S_REJECTED"}),
+            steps={"s": edge_step(S_REJECTED="rejected")},
+            ends=("completed", "rejected"),
+        )
+
+        assert execute(run, _args()) == 1
+
+        assert seen.read_text().strip() == "rejected"
+        points = [record.as_json()["point"] for record in run.hook_log]
+        assert "on_blocked" in points
+        assert "post_run" in points
+
+    def test_a_completed_run_does_not_fire_on_blocked(
+        self,
+        build: Any,
+        tmp_path: Path,
+        monkeypatch: Any,
+        hooks_dir: Path,
+    ) -> None:
+        """Source: hooks.md, on_blocked is for a non-completed terminal state."""
+        seen = tmp_path / "seen.txt"
+        hook_script(hooks_dir / "b.sh", f'echo "$GLIDE_STATE" > "{seen}"')
+        run = _run(
+            build,
+            tmp_path,
+            monkeypatch,
+            {"on_blocked": [str(hooks_dir / "b.sh")]},
+            stub_invoke(),
+        )
+
+        assert execute(run, _args()) == 0
+
+        assert not seen.exists()
+        points = [record.as_json()["point"] for record in run.hook_log]
+        assert "on_blocked" not in points
 
 
 class TestInterruptHookContext:
