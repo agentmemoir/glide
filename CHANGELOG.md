@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A step id must be a plain name. A malformed or non-UTF-8 stage or pipeline file, and a `run_dir` template that does not format, exit as config errors instead of tracebacks. An undecodable required artifact is read with replacement characters. A `require_file` or `snapshot` path must stay inside the run directory. ([#113](https://github.com/agentmemoir/glide/pull/113))
 - The idle reminder's busy hold has an age. A screen that keeps showing a busy marker while it repaints now holds the reminder for one quiet interval of continuous busy, then the reminder is typed on its normal schedule, so a repainting screen can no longer hold it for the whole run. The suppression is still recorded as `busy-tail` in `reminders.log`. ([#105](https://github.com/agentmemoir/glide/pull/105))
 - A step with a `post_step` hook is recorded done only after that hook passes. Auto-repair and `--mark-done` run the hook before they record a step, as the router does, so a run that stopped after a step's signal no longer completes the step without the hook. A refused hook stops the run with its reason and leaves the step open. ([#103](https://github.com/agentmemoir/glide/pull/103))
 - `glide doctor` exits `2` when a step has no installed harness CLI, instead of `0`, so a script can gate on it. The JSON report is unchanged. ([#104](https://github.com/agentmemoir/glide/pull/104))
