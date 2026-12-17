@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from glide.commit import KIND_ADVANCE, KIND_TERMINAL
+from glide.commit import KIND_ADVANCE, KIND_TERMINAL, resume_outputs
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_mapping
 from glide.ledger import verify_ledger
@@ -82,7 +82,7 @@ def mark_done(
     if log_path is None:
         raise Fail(f"--mark-done: no run log for step {step_id}")
     resumed = _load_resume(run, step_id)
-    run.outputs = dict(resumed.get("outputs", {}))
+    run.outputs = resume_outputs(run.run_dir, resumed)
     run.visits = dict(resumed.get("visits", {}))
     run.merge_rotation(resumed, recovered_step=step_id)
     run.prev_step = resumed.get("prev_step")
