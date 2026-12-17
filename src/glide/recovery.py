@@ -83,8 +83,7 @@ def restore(
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
     if current in pipe.ends:
-        # An edge into an end state committed the run as finished, and the resume
-        # state was not cleared. A pending commit is replayed first, as usual.
+        # An edge into an end state finished the run; a pending commit replays first.
         pending = read_pending(run.run_dir)
         if pending is not None:
             return replay(run, pending, transcript, events)
@@ -144,6 +143,7 @@ def restore(
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
             return current
+        raise Fail(f"ledger proves {current!r} completed but records no valid route")
     verify_ledger(run, run.outputs, current)
     if rerun:
         return current

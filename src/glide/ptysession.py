@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
+from glide.procgroup import KILL_SIGNAL, descendants, send
 
 try:  # pragma: no cover - platform dependent, not exercised by the suite
     import fcntl
@@ -222,7 +223,7 @@ def reap(proc: subprocess.Popen[bytes]) -> int:
         try:
             returncode = proc.wait(timeout=REAP_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            send(proc, KILL_SIGNAL, descendants(proc.pid))
             returncode = proc.wait(timeout=REAP_TIMEOUT_S)
     return int(returncode)
 
