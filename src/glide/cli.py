@@ -241,9 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error(
             "--customize-harness applies only to a run that starts harnesses: not "
-            "with --fuzz, --autoexit, --nudgecheck, --selftest, --doctor, "
-            "--audit-ledger, --migrate-ledger, --repin-head, --mark-done, "
-            "--reset-rotation, or --check-workers"
+            "with --mark-done, --reset-rotation, --audit-ledger, --migrate-ledger, "
+            "--repin-head, or the subcommands fuzz, autoexit, nudgecheck, selftest, "
+            "doctor or check-workers"
         )
     return _run(args)
 
