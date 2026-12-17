@@ -83,7 +83,7 @@ class TestNonceFooter:
         """A prompt written before nonces existed must still read correctly."""
         assert strip_nonce_footer("Do the work.\n") == "Do the work.\n"
 
-    def test_only_the_first_footer_is_cut(self) -> None:
+    def test_only_the_final_footer_is_cut(self) -> None:
         """Cutting at the marker, not at the end, keeps trailing text."""
         text = "A\n\n## Signal nonce for this invocation: `x`\n\nB"
         assert "B" not in strip_nonce_footer(text)
