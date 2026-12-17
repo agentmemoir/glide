@@ -30,17 +30,19 @@ jobs:
           sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
           echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Sync environment
         run: uv sync --locked
-      # Everything except the test suite: coverage runs the suite once, in the
-      # coverage job below, so running it here too would repeat it for no extra
-      # signal.
+      # The suite runs on every version the package declares, so a break on one
+      # of them fails here. The coverage job runs the suite again on 3.13 for
+      # the report.
+      - name: Test suite
+        run: uv run pytest -q
       - name: Static gates and policy scans
         run: make lint fmt-check typecheck typecheck-strict lines prose leakscan noexecscan
       # Only the hermetic checks run here. example-dryrun and example-selftest
@@ -71,9 +73,9 @@ jobs:
           sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
           echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           python-version: "3.13"
           enable-cache: true
@@ -87,7 +89,7 @@ jobs:
       - name: Coverage report and HTML
         run: make coverage-html
       - name: Upload the HTML coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-html
           path: htmlcov/
@@ -105,9 +107,9 @@ jobs:
           sudo mount -t tmpfs -o noexec,nosuid,nodev,mode=1777 tmpfs /dev/shm
           echo "TMPDIR=/mnt/noexec" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           python-version: "3.13"
           enable-cache: true
@@ -137,12 +139,16 @@ jobs:
         env:
           GLIDE_PYTEST_TMP_ROOT: /mnt/noexec/pytest
           EXPECTED_FAILURES: |
+            tests/test_hook_outcomes.py::TestInterruptHookContext::test_it_receives_the_run_id_and_pipeline
+            tests/test_hook_outcomes.py::TestInterruptHookContext::test_the_interrupted_payload_names_the_hooks_that_ran
+            tests/test_hook_outcomes.py::TestRecordedFailureKeepsTheOutcome::test_a_post_run_hook_past_its_deadline_still_completes_the_run
             tests/test_hookrecord.py::TestRecording::test_the_source_is_recorded
             tests/test_hookrun.py::TestContext::test_context_travels_in_the_environment
             tests/test_hookrun.py::TestContext::test_the_hook_point_is_always_named
             tests/test_hookrun.py::TestInterruptHook::test_a_failure_never_raises
             tests/test_hookrun.py::TestInterruptHook::test_it_runs_and_is_recorded
             tests/test_hookrun.py::TestInterruptHook::test_it_runs_in_the_working_directory
+            tests/test_hookrun.py::TestRecordedFailures::test_a_recorded_deadline_is_recorded_as_124
             tests/test_hookrun.py::TestRunning::test_a_gating_failure_stops_the_run
             tests/test_hookrun.py::TestRunning::test_a_recorded_failure_does_not_raise
             tests/test_hookrun.py::TestRunning::test_a_zero_exit_proceeds

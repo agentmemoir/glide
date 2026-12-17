@@ -178,10 +178,12 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     step = run.steps.get(current, {})
     required = step.get("require_file")
     if isinstance(required, str) and required:
-        (run.run_dir / required).unlink(missing_ok=True)
+        require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
     snapshot = maybe_record(step.get("snapshot"))
     if snapshot and isinstance(snapshot.get("to"), str) and snapshot["to"]:
-        (run.run_dir / snapshot["to"]).unlink(missing_ok=True)
+        require_inside(run.run_dir, snapshot["to"], "snapshot.to").unlink(
+            missing_ok=True
+        )
 
 
 def replay(

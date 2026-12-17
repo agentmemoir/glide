@@ -95,7 +95,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
     except KeyboardInterrupt:
         if not dry_run:
             on_interrupt(run)
-        emit(interrupted_payload(run.run_dir))
+        emit(interrupted_payload(run.run_dir, run.hook_records()))
         return EXIT_INTERRUPTED
     except RunBusy as err:
         # Another process owns the run: this one must not touch its records.

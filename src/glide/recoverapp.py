@@ -15,6 +15,7 @@ from typing import Any
 from glide.cliparse import EXIT_OK, EXIT_TERMINAL, emit, note
 from glide.errors import Fail
 from glide.markdone import mark_done
+from glide.outcomerecord import write_outcome
 from glide.planstore import load_driver_plan, load_plan
 from glide.run import Run
 from glide.runprep import BLOCKED, clear_resume, write_result
@@ -57,6 +58,7 @@ def recover(run: Run, args: Any) -> int:
     _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
     write_result(run, outcome)
+    write_outcome(run, outcome)
     if outcome["state"] != BLOCKED:
         clear_resume(run)
     emit(outcome)

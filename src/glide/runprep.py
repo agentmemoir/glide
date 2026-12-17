@@ -26,7 +26,7 @@ from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
-from glide.jsonio import maybe_record, read_json, require_mapping
+from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
 from glide.ledger import verify_ledger
 from glide.recovery import check_resume_shape
 from glide.rotation import load_rotation
@@ -166,7 +166,7 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
     }
     required = run.steps[step_id].get("require_file")
     if required:
-        path = run.run_dir / required
+        path = require_inside(run.run_dir, required, "require_file")
         info["require_file"] = {
             "path": str(path),
             "exists": path.is_file(),
@@ -300,7 +300,7 @@ def on_interrupt(run: Run, best_effort: bool = False) -> None:
     """
     try:
         hooks = run.hooks or HookSet()
-        record = run_interrupt_hook(hooks, {"run_dir": str(run.run_dir)}, cwd=run.repo)
+        record = run_interrupt_hook(hooks, run.hook_context(), cwd=run.repo)
     except Exception:  # noqa: BLE001 - an interrupt hook can never raise out
         return
     if not best_effort:

@@ -17,7 +17,6 @@ train the operator to ignore red output, which is how a real failure gets missed
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +25,7 @@ from glide.checkresult import check
 from glide.errors import Fail
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.harness.providers import provider_for
-from glide.harness.registry import binary_for
+from glide.harness.registry import binary_for, harness_lookup
 from glide.pipeline import Pipeline
 from glide.plan import load_plan, plan_harnesses, plan_path
 from glide.run import Run
@@ -56,7 +55,7 @@ def check_binaries(
             if harness in seen:
                 continue
             seen.add(harness)
-            found = shutil.which(binary_for(harness))
+            found = harness_lookup(binary_for(harness))
             results.append(
                 check(f"{harness} binary", found is not None, found or "not on PATH")
             )
@@ -124,7 +123,7 @@ def _model_check(harness: str) -> dict[str, Any]:
     from glide.harness.launch import resolve_harness
 
     ref = resolve_harness(harness)
-    if not shutil.which(binary_for(harness)):
+    if not harness_lookup(binary_for(harness)):
         return check(f"{harness} model listed", None, "binary not on PATH")
     ok, detail = provider_for(ref.cli).model_check(ref)
     return check(f"{harness} model listed", ok, detail)
@@ -150,7 +149,7 @@ def doctor(pipe: Pipeline, explicit: Path | None = None) -> dict[str, Any]:
             if harness in seen:
                 continue
             binary = binary_for(harness)
-            found = shutil.which(binary)
+            found = harness_lookup(binary)
             seen[harness] = {
                 "harness": harness,
                 "display": (
@@ -192,7 +191,7 @@ def unavailable_steps(pipe: Pipeline, explicit: Path | None = None) -> list[str]
         harnesses = (
             overlay.stages.get(step_id, stage.harnesses) if overlay else stage.harnesses
         )
-        if not any(shutil.which(binary_for(harness)) for harness in harnesses):
+        if not any(harness_lookup(binary_for(harness)) for harness in harnesses):
             blocked.append(step_id)
     return blocked
 
