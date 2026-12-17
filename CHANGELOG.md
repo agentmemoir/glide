@@ -6,6 +6,9 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `--mark-done` writes `<run_dir>/result.json`, so a recovered blocked run no longer reads as blocked. A recovery that moves the run on records `repair_pending`, with `next` set to the step it moved to. ([#114](https://github.com/agentmemoir/glide/pull/114))
+- `--mark-done` on a blocked step appends the operator's signal to the run log after the blocked line, so the log and `ledger.json` agree. ([#114](https://github.com/agentmemoir/glide/pull/114))
+- `glide doctor` and `glide selftest` find a harness CLI in `~/.local/bin` and `~/.opencode/bin` the way `glide run` does, so an installed CLI is no longer reported as missing. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - The idle reminder's busy hold has an age. A screen that keeps showing a busy marker while it repaints now holds the reminder for one quiet interval of continuous busy, then the reminder is typed on its normal schedule, so a repainting screen can no longer hold it for the whole run. The suppression is still recorded as `busy-tail` in `reminders.log`. ([#105](https://github.com/agentmemoir/glide/pull/105))
 - A step with a `post_step` hook is recorded done only after that hook passes. Auto-repair and `--mark-done` run the hook before they record a step, as the router does, so a run that stopped after a step's signal no longer completes the step without the hook. A refused hook stops the run with its reason and leaves the step open. ([#103](https://github.com/agentmemoir/glide/pull/103))
 - `glide doctor` exits `2` when a step has no installed harness CLI, instead of `0`, so a script can gate on it. The JSON report is unchanged. ([#104](https://github.com/agentmemoir/glide/pull/104))
