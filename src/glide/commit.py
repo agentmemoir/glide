@@ -150,29 +150,34 @@ def clear_pending(run_dir: Path) -> None:
         raise Fail(f"cannot clear the pending commit ({err})") from err
 
 
-def pending_outputs(record: dict[str, Any]) -> dict[str, Any]:
-    """Return the step outputs the run holds once this pending commit is applied.
+def resume_outputs(run_dir: Path, snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Return the step outputs a resume must prove against the ledger.
 
     A crash after the ledger write leaves a resume snapshot from before the step ran.
-    A resume checks the ledger against these outputs, not against that snapshot.
+    While a pending commit waits, the run will hold the commit's outputs, so the
+    check uses those instead of the snapshot's.
 
     Args:
-        record: The pending commit, with its shape already checked.
+        run_dir: The run directory.
+        snapshot: The resume snapshot.
 
     Returns:
-        The outputs, with the commit's own output added when it carries one.
+        The outputs to verify against.
 
     Raises:
-        Fail: The resume snapshot has no mapping of outputs.
+        Fail: The pending commit's resume snapshot has no mapping of outputs.
     """
+    pending = read_pending(Path(run_dir))
+    if pending is None:
+        return dict(snapshot.get("outputs", {}))
     resume_after = require_mapping(
-        record.get("resume_after"),
+        pending.get("resume_after"),
         "pending commit resume snapshot",
         "pending commit has no resume snapshot",
     )
     outputs = dict(nested_record(resume_after, "outputs", "resume outputs"))
-    if "output" in record:
-        outputs[str(record["step"])] = record["output"]
+    if "output" in pending:
+        outputs[str(pending["step"])] = pending["output"]
     return outputs
 
 
@@ -263,7 +268,7 @@ __all__ = [
     "REQUIRED_KEYS",
     "apply_pending",
     "clear_pending",
-    "pending_outputs",
+    "resume_outputs",
     "pending_path",
     "read_pending",
     "write_pending",

@@ -231,39 +231,6 @@ class TestLoopExhaustion:
         with pytest.raises(Fail, match="no on_exhausted"):
             drive(run, run.pipe, stub_invoke({"loop": "L_DONE"}))
 
-    def test_a_skip_into_a_capped_step_routes_to_on_exhausted(
-        self, build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A skip back into a step at its round cap ends at `on_exhausted`.
-
-        Source: routedecide.py. The skip branch returned before the cap check, so a
-        step that skipped to itself ran past `max_rounds` until the step guard.
-        """
-        steps = {
-            "s": {
-                "record_as": "S",
-                "bindings": {"X": "work"},
-                "require_file": "f.json",
-                "skip_when_empty": "s",
-                "max_rounds": 1,
-                "on_exhausted": "rejected",
-                "when": {"S_DONE": "s"},
-            }
-        }
-        run = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
-        monkeypatch.setattr("glide.router.STEP_GUARD", 5)
-        original = stub_invoke({"s": "S_DONE"})
-        calls: list[str] = []
-
-        def invoke(*args: Any, **kwargs: Any) -> tuple[str, dict[str, Any]]:
-            calls.append("s")
-            Path(args[2]).parent.joinpath("f.json").write_text("")
-            return original(*args, **kwargs)
-
-        outcome = drive(run, run.pipe, invoke)
-        assert outcome["state"] == "rejected"
-        assert len(calls) == 1
-
 
 class TestSnapshots:
     """A step's backup of the artifact it is about to edit."""

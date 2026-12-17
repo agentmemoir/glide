@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger
-from glide.commit import pending_outputs, read_pending
+from glide.commit import resume_outputs
 from glide.dominate import dominators
 from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
@@ -29,7 +29,7 @@ from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
 from glide.ledger import verify_ledger
-from glide.planstore import load_plan
+from glide.planstore import hold_saved_plan
 from glide.recovery import check_resume_shape
 from glide.rotation import load_rotation
 from glide.run import Run
@@ -75,26 +75,6 @@ def guard_finished(run: Run, fresh: bool) -> None:
     raise AlreadyFinished(f"run already finished as {state}; --fresh to start over")
 
 
-def _hold_saved_plan(run: Run) -> None:
-    """Hold the saved harness map, so the ledger check reads its display names.
-
-    A ledger entry names its agent by the display name the saved map gives the
-    harness. The map is decided after this check, so it is read here. An unreadable
-    map is left to the repair paths, which run after this check.
-
-    Args:
-        run: The run being continued.
-    """
-    if run.plan is not None:
-        return
-    try:
-        saved = load_plan(run.run_dir)
-    except Fail:
-        return
-    if saved is not None:
-        run.plan = saved
-
-
 def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     """Load the resume state, when continuing.
 
@@ -128,13 +108,8 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         decoded, "resume.json", f"resume.json is not a mapping: {path}"
     )
     check_resume_shape(run, resumed, path)
-    _hold_saved_plan(run)
-    pending = read_pending(run.run_dir)
-    if pending is None:
-        outputs = resumed.get("outputs", {})
-    else:
-        outputs = pending_outputs(pending)
-    verify_ledger(run, outputs, resumed.get("current"))
+    hold_saved_plan(run)
+    verify_ledger(run, resume_outputs(run.run_dir, resumed), resumed.get("current"))
     if want_from:
         rebase_on_step(run, resumed, want_from)
     note(

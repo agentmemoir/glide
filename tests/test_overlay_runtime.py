@@ -282,15 +282,21 @@ def test_no_overlay_plan_bytes_stay_unchanged(
     assert plan_path.read_text() == expected_wire
 
 
+def _stub_lookup(name: str) -> str:
+    """Resolve every harness to a stub path, as the other plan tests do."""
+    return f"/stub/{name}"
+
+
 def test_resume_with_the_overlay_removed_still_proves_its_completed_step(
-    build: Any, tmp_path: Path, fake_path: Any
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The saved names prove a step the overlay ran, even with the overlay gone.
 
     Source: runprep.load_resume verifies the ledger before the saved harness map is
     loaded, so `display_any` used the current overlay names and rejected the entry.
     """
-    fake_path("opencode")
+    # The engine's PATH lookup is replaced, so the test needs no executable on PATH.
+    monkeypatch.setattr("glide.runharness.harness_lookup", _stub_lookup)
     steps = {"a": edge_step(A_DONE="b"), "b": one_step()}
     run = build_run(build, steps, tmp_path)
     run.overlay = Overlay(stages={"a": [LOCAL]}, names={LOCAL: "Local Model"})

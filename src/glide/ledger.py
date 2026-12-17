@@ -283,6 +283,26 @@ def _verify_artifacts(
             raise Fail(f"ledger: step {sid} artifact {rel} changed since completion")
 
 
+def pinned_paths(ledger: dict[str, Any]) -> set[str]:
+    """Return every artifact path that a ledger entry pins.
+
+    A pinned artifact is proof of a completed round, so cleanup must not delete it.
+
+    Args:
+        ledger: The authoritative ledger record of completions.
+
+    Returns:
+        The relative paths, as the entries record them.
+    """
+    pinned: set[str] = set()
+    for entry in (maybe_record(ledger.get("steps")) or {}).values():
+        record = maybe_record(entry)
+        artifacts = maybe_record(record.get("artifacts")) if record else None
+        if artifacts:
+            pinned.update(str(rel) for rel in artifacts)
+    return pinned
+
+
 def snapshot_before(run: Any, step_id: str) -> None:
     """Copy a step's ``snapshot.from`` to its ``snapshot.to``, once.
 
@@ -325,5 +345,6 @@ __all__ = [
     "contained",
     "note_completion",
     "snapshot_before",
+    "pinned_paths",
     "verify_ledger",
 ]
