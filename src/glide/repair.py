@@ -224,7 +224,7 @@ def _task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
         return None
     path = run.run_dir / names[-1]
     try:
-        text = path.read_text()
+        text = path.read_text(errors="replace")
     except OSError:
         return None
     match = _NONCE_RE.search(text)
