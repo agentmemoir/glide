@@ -17,8 +17,8 @@ import pytest
 
 from builders import stub_invoke
 from glide.cli import main
-from glide.cliparse import EXIT_CONFIG, EXIT_OK
-from glide.runlock import LOCK_FILENAME
+from glide.cliparse import EXIT_CONFIG
+from glide.runlock import LOCK_FILENAME, run_lock
 from steps import one_step
 
 
@@ -53,16 +53,14 @@ def test_a_second_process_is_refused_while_the_run_is_held(
     assert not (run_dir / "ledger.json").exists()
 
 
-def test_a_finished_run_releases_its_lock(
-    build: Any,
-    tmp_path: Path,
-    all_installed: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The lock lasts for one process: a later run on the same directory starts."""
-    monkeypatch.setattr("glide.invoke.invoke", stub_invoke({"s": "S_DONE"}))
-    pipe = build({"s": one_step()}, inputs={"run_number": 1})
-    assert main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path)]) == EXIT_OK
+def test_the_lock_is_released_when_its_block_ends(tmp_path: Path) -> None:
+    """A finished run's lock is released, so a later run on the directory can start.
+
+    This takes the lock directly: a full run would need a harness CLI that can
+    execute, which the noexec CI job does not provide.
+    """
+    with run_lock(tmp_path / "run"):
+        pass
     probe = os.open(tmp_path / "run" / LOCK_FILENAME, os.O_RDWR)
     try:
         fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
