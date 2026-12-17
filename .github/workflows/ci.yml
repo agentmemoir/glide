@@ -137,12 +137,16 @@ jobs:
         env:
           GLIDE_PYTEST_TMP_ROOT: /mnt/noexec/pytest
           EXPECTED_FAILURES: |
+            tests/test_hook_outcomes.py::TestInterruptHookContext::test_it_receives_the_run_id_and_pipeline
+            tests/test_hook_outcomes.py::TestInterruptHookContext::test_the_interrupted_payload_names_the_hooks_that_ran
+            tests/test_hook_outcomes.py::TestRecordedFailureKeepsTheOutcome::test_a_post_run_hook_past_its_deadline_still_completes_the_run
             tests/test_hookrecord.py::TestRecording::test_the_source_is_recorded
             tests/test_hookrun.py::TestContext::test_context_travels_in_the_environment
             tests/test_hookrun.py::TestContext::test_the_hook_point_is_always_named
             tests/test_hookrun.py::TestInterruptHook::test_a_failure_never_raises
             tests/test_hookrun.py::TestInterruptHook::test_it_runs_and_is_recorded
             tests/test_hookrun.py::TestInterruptHook::test_it_runs_in_the_working_directory
+            tests/test_hookrun.py::TestRecordedFailures::test_a_recorded_deadline_is_recorded_as_124
             tests/test_hookrun.py::TestRunning::test_a_gating_failure_stops_the_run
             tests/test_hookrun.py::TestRunning::test_a_recorded_failure_does_not_raise
             tests/test_hookrun.py::TestRunning::test_a_zero_exit_proceeds
