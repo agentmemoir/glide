@@ -130,9 +130,10 @@ def _make_step(
     step["when"] = {
         f"SIG{n}": rng.choice([*ids, *_ENDS]) for n in range(rng.randint(1, 2))
     }
-    if rng.random() < 0.4:
-        step["max_rounds"] = rng.randint(1, 3)
-        step["on_exhausted"] = rng.choice(_ENDS)
+    # A routing step always declares its cap: a revisit without one is a config
+    # error under the default cap, so a random cycle must never be generated bare.
+    step["max_rounds"] = rng.randint(1, 3)
+    step["on_exhausted"] = rng.choice(_ENDS)
     if rng.random() < 0.3:
         step["require_file"] = "f.json"
         if rng.random() < 0.5:

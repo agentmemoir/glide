@@ -19,7 +19,7 @@ That split is what lets a host script parse a result without scraping human text
 |---|---|
 | `0` | The run completed, or a dry run validated. |
 | `1` | A terminal non-complete outcome: rejected, blocked, or exhausted. Also a non-clean ledger audit. |
-| `2` | A config error, a declined harness plan, or a usage error. |
+| `2` | A config error, a declined harness plan, a usage error, or a `doctor` report in which a step has no installed harness CLI. |
 | `130` | The operator pressed Ctrl-C. The resume state is kept. |
 
 Every run outcome writes a JSON payload on stdout, including a dry run and a refusal. A config error reports `{"state": "config_error", "error": ...}`; a declined or aborted harness plan reports `{"state": "aborted", "reason": ...}` instead, because nothing ran and nothing was claimed. A hook failure adds `hook_point` and `hook_exit`. The one stdout exception is `--help`, which prints usage text.
@@ -121,7 +121,7 @@ The values live in `src/glide/reminder.py` as module constants. No configuration
 
 | setting | default | meaning |
 | --- | --- | --- |
-| `IDLE_REMIND_S` | 300 s | Quiet time before the first reminder. It measures no progress in the step's run log, and the reminder waits while the current screen shows a busy marker. The marker is looked for on one screen of the current frame, and it counts only while the screen keeps changing. |
+| `IDLE_REMIND_S` | 300 s | Quiet time before the first reminder. It measures no progress in the step's run log, and the reminder waits while the current screen shows a busy marker, for one quiet interval of continuous busy. The marker is looked for on one screen of the current frame, and it counts only while the screen keeps changing. |
 | `IDLE_REMIND_BACKOFF` | 2.0 | Each later reminder waits this much longer than the one before it. |
 | `IDLE_REMIND_MAX` | 3 | Reminders allowed per uninterrupted quiet period. |
 | `IDLE_REMIND_TOTAL_MAX` | 12 | Reminders allowed per invocation, however many quiet periods it has. |
