@@ -137,7 +137,7 @@ def test_doctor_reports_only_effective_ids_and_overlay_source(
     capsys: Any,
 ) -> None:
     """An explicit overlay changes the actual doctor command's report."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
+    monkeypatch.setattr("glide.selftest.harness_lookup", _missing_binary)
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = tmp_path / "chosen.json"
     overlay.write_text(
@@ -145,7 +145,7 @@ def test_doctor_reports_only_effective_ids_and_overlay_source(
     )
     assert (
         main(["doctor", "--pipeline", str(pipe), "--harness-overlay", str(overlay)])
-        == 0
+        == 2
     )
     report = json.loads(capsys.readouterr().out)
     assert report["harnesses"] == [
@@ -167,7 +167,7 @@ def test_selftest_reports_effective_ids_and_sibling_source(
     capsys: Any,
 ) -> None:
     """The model catalog and binary checks see the same replacement list."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
+    monkeypatch.setattr("glide.selftest.harness_lookup", _missing_binary)
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = pipe.with_name(".pipeline.json")
     overlay.write_text(json.dumps({"stages": {"s": [LOCAL]}}))
@@ -237,7 +237,7 @@ def test_selftest_checks_saved_overlay_options(
         return []
 
     monkeypatch.setattr(
-        "glide.selftest.shutil.which",
+        "glide.selftest.harness_lookup",
         lookup,
     )
     model_checks: list[str] = []
@@ -293,7 +293,7 @@ def test_selftest_reports_a_saved_harness_only_edit(
         model_checks.append(harness)
         return {"check": harness, "ok": True, "detail": "listed"}
 
-    monkeypatch.setattr("glide.selftest.shutil.which", which)
+    monkeypatch.setattr("glide.selftest.harness_lookup", which)
     monkeypatch.setattr("glide.selftest._model_check", model_check)
     model_checks: list[str] = []
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
@@ -331,7 +331,7 @@ def test_doctor_without_overlay_has_original_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An absent sibling adds no report keys or display changes."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _missing_binary)
+    monkeypatch.setattr("glide.selftest.harness_lookup", _missing_binary)
     path = build({"s": one_step()}, inputs={"run_number": 1})
     assert doctor(load(path)) == {
         "pipeline": str(path),
