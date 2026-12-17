@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from glide.errors import Fail
+from glide.jsonio import read_json, write_bytes_atomic
 from glide.planstore import PLAN_FILENAME, driver_path, plan_path
 
 # Where a terminal retry stages owner-edited bytes: beside the run directory,
@@ -87,12 +88,28 @@ def preserve_owner_edit(run_dir: Path | None, fresh: bool) -> bytes | None:
     if current == snapshot:
         return None
     try:
-        stage.write_bytes(current)
+        write_bytes_atomic(stage, current)
     except OSError as err:
         raise Fail(
             f"plan: cannot stage {PLAN_FILENAME} beside the run directory ({err})"
         ) from err
     return current
+
+
+def _plan_ok(path: Path) -> bool:
+    """Return whether a plan file parses as a JSON record.
+
+    Args:
+        path: The plan or staged file.
+
+    Returns:
+        ``False`` when the file is missing, unreadable or not a record.
+    """
+    try:
+        read_json(path, absent_ok=False)
+    except (OSError, ValueError, Fail):
+        return False
+    return True
 
 
 def restore_staged_plan(run_dir: Path) -> None:
@@ -109,7 +126,7 @@ def restore_staged_plan(run_dir: Path) -> None:
     if path is None:
         raise Fail("plan: the run has no run directory to restore the harness map into")
     try:
-        path.write_bytes(stage.read_bytes())
+        write_bytes_atomic(path, stage.read_bytes())
         stage.unlink()
     except OSError as err:
         raise Fail(f"plan: cannot restore {PLAN_FILENAME} ({err})") from err
@@ -138,14 +155,14 @@ def repair_staged_plan(run_dir: Path | None) -> bytes | None:
         return None
     path = plan_path(run_dir)
     stage = staged_path(run_dir)
-    if path is None or path.is_file():
+    if path is None or (path.is_file() and (_plan_ok(path) or not _plan_ok(stage))):
         return None
     try:
         data = stage.read_bytes()
     except OSError:
         return None
     try:
-        path.write_bytes(data)
+        write_bytes_atomic(path, data)
         stage.unlink()
     except OSError as err:
         raise Fail(f"plan: cannot restore {PLAN_FILENAME} ({err})") from err

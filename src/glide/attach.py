@@ -39,6 +39,7 @@ from typing import Any
 
 from glide.errors import Fail
 from glide.nudge import touch_activity
+from glide.procgroup import KILL_SIGNAL, descendants, remaining, send, wait_gone
 from glide.quiet import QUIET_S, nudge_log, wanted_signal
 from glide.runlog import log_text, read_log
 from glide.signals import log_done
@@ -123,26 +124,25 @@ def poll_stable(done: bool, grew: bool, stable: int) -> int:
 
 
 def terminate(proc: subprocess.Popen[bytes]) -> None:
-    """Close a child session with escalating signals.
+    """Close a child session with escalating signals, and everything it started.
 
-    The signal is already durable in the run log, so even a hard kill loses
-    nothing.
+    Each signal goes to the harness, its process group and the descendants found
+    when the close began. The signal is already durable in the run log, so even
+    a hard kill loses nothing.
 
     Args:
         proc: The running child.
     """
-    for sig, wait_s in ((signal.SIGINT, TERM_S), (signal.SIGTERM, KILL_S)):
-        if proc.poll() is not None:
+    tree = descendants(proc.pid) if proc.poll() is None else []
+    for sig, wait_s in (
+        (signal.SIGINT, TERM_S),
+        (signal.SIGTERM, KILL_S),
+        (KILL_SIGNAL, KILL_S),
+    ):
+        if not remaining(proc, tree):
             return
-        try:
-            proc.send_signal(sig)
-            proc.wait(timeout=wait_s)
-        except (subprocess.TimeoutExpired, ProcessLookupError, OSError):
-            continue
-    if proc.poll() is None:
-        proc.kill()
-        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-            proc.wait(timeout=KILL_S)
+        send(proc, sig, tree)
+        wait_gone(proc, tree, wait_s)
 
 
 def restore_terminal() -> None:
