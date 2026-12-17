@@ -103,7 +103,6 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_CONFIG
     except Fail as err:
         if not dry_run:
-            on_interrupt(run, best_effort=True)
             write_failed_outcome(run, err)
         emit(config_error_payload(err))
         return EXIT_CONFIG

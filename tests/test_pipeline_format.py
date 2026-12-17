@@ -175,6 +175,40 @@ class TestPipelineValidation:
         with pytest.raises(Fail, match="resolves nowhere"):
             load(path)
 
+    @pytest.mark.parametrize("target", [["review"], {"to": "review"}])
+    def test_edge_target_must_not_be_unhashable(
+        self, build: Builder, target: Any
+    ) -> None:
+        """A list or mapping target is refused as a config error, not a TypeError.
+
+        Source: glide/stepcheck.py, check_target. The membership test on an
+        unhashable target raised past the config-error handler, so stdout held
+        no JSON payload.
+        """
+        path = build({"s": edge_step(S_DONE=target)})
+        with pytest.raises(Fail, match="resolves nowhere"):
+            load(path)
+
+    @pytest.mark.parametrize("source", [{"output": ["s"]}, {"task": {"s": 1}}])
+    def test_binding_source_step_must_not_be_unhashable(
+        self, build: Builder, source: Any
+    ) -> None:
+        """A list or mapping step name in a binding source is a config error.
+
+        Source: glide/stepcheck.py, check_source.
+        """
+        path = build({"s": one_step(bindings={"X": source})})
+        with pytest.raises(Fail, match="resolves nowhere"):
+            load(path)
+
+    def test_start_must_not_be_unhashable(self, tmp_path: Path) -> None:
+        """A list start is refused as a config error, not a TypeError.
+
+        Source: glide/pipeline.py, validate.
+        """
+        with pytest.raises(Fail, match="resolves to no step"):
+            validate(minimal_pipeline(start=["s"]), tmp_path)
+
     @pytest.mark.parametrize("rounds", [0, -1, "3", 1.5, True])
     def test_max_rounds_must_be_a_positive_int(
         self, build: Builder, rounds: Any

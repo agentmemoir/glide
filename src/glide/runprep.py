@@ -285,17 +285,14 @@ def clear_resume(run: Run) -> None:
     (run.run_dir / RESUME_FILENAME).unlink(missing_ok=True)
 
 
-def on_interrupt(run: Run, best_effort: bool = False) -> None:
-    """Run the interrupt hook, leaving the resume state alone.
+def on_interrupt(run: Run) -> None:
+    """Run the interrupt hook after a Ctrl-C or a signal, leaving the resume state alone.
 
-    The hook is best-effort on every path: it must not change the exit code, and on
-    the failure path it must not replace the real error the operator needs to see.
-    The resume state is never touched here, because it is the operator's way back
-    in.
+    The hook is best-effort: it must not change the exit code. The resume state is
+    never touched here, because it is the operator's way back in.
 
     Args:
         run: The run that was interrupted.
-        best_effort: Whether this is a failure path rather than a real interrupt.
 
     Returns:
         Nothing.
@@ -305,8 +302,7 @@ def on_interrupt(run: Run, best_effort: bool = False) -> None:
         record = run_interrupt_hook(hooks, run.hook_context(), cwd=run.repo)
     except Exception:  # noqa: BLE001 - an interrupt hook can never raise out
         return
-    if not best_effort:
-        run.hook_log.append(record)
+    run.hook_log.append(record)
 
 
 def with_suppressed_errors() -> Any:
