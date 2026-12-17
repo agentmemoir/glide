@@ -36,7 +36,7 @@ from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
 from glide.runlog import latest_run_log, log_text
-from glide.signals import find_signal, is_blocked, signal_head
+from glide.signals import clean_line, find_signal, is_blocked, signal_head
 
 # The resume state file.
 RESUME_FILENAME = "resume.json"
@@ -89,10 +89,11 @@ def mark_done(
     verify_ledger(run, run.outputs, step_id)
 
     when = list(step["when"]) if "when" in step else None
-    if find_signal(log_text(log_path.read_bytes()), when) is None:
+    last = (log_text(log_path.read_bytes()).strip().splitlines() or [""])[-1].strip()
+    if last != line:
         append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
-    if find_signal(text, when) is None:
+    if find_signal(text, when) != clean_line(line):
         raise Fail(
             f"--mark-done: appended signal is not parseable from {log_path}; "
             "refusing to advance"

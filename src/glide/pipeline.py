@@ -30,7 +30,12 @@ from glide.errors import Fail
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
 from glide.jsonio import require_mapping, require_names
 from glide.stage import Stage, load_stage
-from glide.stepcheck import check_bindings, check_source, check_target
+from glide.stepcheck import (
+    check_bindings,
+    check_source,
+    check_step_id,
+    check_target,
+)
 
 # Pipeline format version this engine handles.
 PIPELINE_VERSION = 1
@@ -110,6 +115,25 @@ class Pipeline:
     path: Path | None = None
     dir: Path | None = None
 
+    def format_run_dir(self, inputs: dict[str, Any]) -> str:
+        """Format the run directory template over the resolved inputs.
+
+        Args:
+            inputs: The resolved input values.
+
+        Returns:
+            The run directory, relative to the repository.
+
+        Raises:
+            Fail: The template names a missing input or is malformed.
+        """
+        try:
+            return self.run_dir.format(**inputs)
+        except (KeyError, IndexError, ValueError) as err:
+            raise Fail(
+                f"run_dir template {self.run_dir!r} formats badly ({err})"
+            ) from err
+
     def stage_path(self, step_id: str) -> Path:
         """Resolve a step's stage file relative to the pipeline's directory.
 
@@ -162,7 +186,7 @@ def load(path: Path) -> Pipeline:
     path = Path(path).resolve()
     try:
         text = path.read_text()
-    except OSError as err:
+    except (OSError, UnicodeDecodeError) as err:
         raise Fail(f"pipeline: cannot read {path} ({err})") from err
     try:
         raw = yaml.safe_load(text)
@@ -212,6 +236,8 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         if end in steps:
             raise Fail(f"end state {end!r} collides with a step id")
 
+    for sid in steps:
+        check_step_id(sid)
     stages: dict[str, Stage] = {}
     for sid, step in steps.items():
         stages[sid] = _validate_step(sid, step, steps, ends, Path(pipe_dir))

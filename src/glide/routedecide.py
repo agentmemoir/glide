@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import Any
 
 from glide.errors import Fail
+from glide.jsonio import require_inside
 from glide.ledger import artifact_is_empty
 from glide.signals import END_TOKENS, is_blocked, match_signal, signal_head
 
@@ -149,7 +150,7 @@ def skip_target(
     if rel is None:
         empty = True
     else:
-        path = run.run_dir / rel
+        path = require_inside(run.run_dir, rel, "require_file")
         if not path.is_file():
             raise Fail(f"step {step_id}: signal received but {path} missing")
         empty = artifact_is_empty(path)

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ def test_doctor_exits_2_when_the_step_has_no_installed_harness(
     capsys: Any,
 ) -> None:
     """A pipeline whose only step has no installed CLI fails the command."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _installed())
+    monkeypatch.setattr("glide.selftest.harness_lookup", _installed())
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     assert main(["doctor", "--pipeline", str(pipe)]) == 2
     report = json.loads(capsys.readouterr().out)
@@ -48,7 +49,7 @@ def test_doctor_exits_0_when_every_step_has_an_installed_harness(
     capsys: Any,
 ) -> None:
     """A pipeline whose step has its CLI installed passes the command."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _installed(HARNESS_A))
+    monkeypatch.setattr("glide.selftest.harness_lookup", _installed(HARNESS_A))
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     assert main(["doctor", "--pipeline", str(pipe)]) == 0
     assert json.loads(capsys.readouterr().out)["all_installed"] is True
@@ -61,7 +62,7 @@ def test_doctor_exits_0_when_a_fallback_harness_is_installed(
     capsys: Any,
 ) -> None:
     """One installed harness per step is enough, even if a fallback is missing."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _installed(HARNESS_A))
+    monkeypatch.setattr("glide.selftest.harness_lookup", _installed(HARNESS_A))
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = _overlay(tmp_path, {"s": [HARNESS_B, HARNESS_A]})
     args = ["doctor", "--pipeline", str(pipe), "--harness-overlay", str(overlay)]
@@ -76,9 +77,29 @@ def test_doctor_exits_2_when_no_listed_harness_of_the_step_is_installed(
     capsys: Any,
 ) -> None:
     """The step's own list decides, not the stage file's harness."""
-    monkeypatch.setattr("glide.selftest.shutil.which", _installed(HARNESS_A))
+    monkeypatch.setattr("glide.selftest.harness_lookup", _installed(HARNESS_A))
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = _overlay(tmp_path, {"s": [HARNESS_B, HARNESS_C]})
     args = ["doctor", "--pipeline", str(pipe), "--harness-overlay", str(overlay)]
     assert main(args) == 2
     assert json.loads(capsys.readouterr().out)["all_installed"] is False
+
+
+def test_doctor_finds_a_cli_that_only_the_install_directory_holds(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`doctor` looks a CLI up the way `run` does, so `~/.opencode/bin` counts."""
+    home = tmp_path / "home"
+    install = home / ".opencode" / "bin"
+    install.mkdir(parents=True)
+    stub = install / "opencode"
+    stub.write_text("#!/bin/sh\nexit 0\n")
+    stub.chmod(0o755)
+    if not os.access(stub, os.X_OK):
+        pytest.skip("this host's temporary storage refuses execution")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    assert main(["doctor", "--pipeline", str(pipe)]) == 0
