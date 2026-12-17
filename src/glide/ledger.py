@@ -240,6 +240,9 @@ def verify_ledger(
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
         _verify_artifacts(run_dir, sid, entry, mutable)
+    unordered = sorted(set(ledger["steps"]) - set(ledger["order"]))
+    if unordered:
+        raise Fail(f"ledger: steps {unordered} have no order entry")
 
 
 def _verify_artifacts(

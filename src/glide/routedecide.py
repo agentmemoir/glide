@@ -108,7 +108,7 @@ def decide(
     if key is None:
         raise Fail(f"step {step_id}: missing expected signal; signal was: {signal}")
     target = str(step["when"][key])
-    if loop_exhausted(run, step, step_id, target):
+    if loop_exhausted(run, step_id, target):
         if "on_exhausted" not in step:
             raise Fail(f"step {step_id}: loop cap hit with no on_exhausted")
         event["via"] = "exhausted"
@@ -161,7 +161,7 @@ def skip_target(
     return None
 
 
-def loop_exhausted(run: Any, step: dict[str, Any], step_id: str, target: str) -> bool:
+def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
     """Whether routing into an already-visited step has hit the round cap.
 
     The cap is on the *current* step's ``max_rounds``, counted by its own visits.
@@ -170,18 +170,13 @@ def loop_exhausted(run: Any, step: dict[str, Any], step_id: str, target: str) ->
 
     Args:
         run: The run being driven.
-        step: The step's definition.
         step_id: The step that signalled.
         target: Where it is routing.
 
     Returns:
         Whether the cap is reached.
     """
-    return (
-        target in run.visits
-        and "max_rounds" in step
-        and run.visits[step_id] >= step["max_rounds"]
-    )
+    return target in run.visits and run.visits[step_id] >= run.pipe.rounds_for(step_id)
 
 
 __all__ = ["decide", "loop_exhausted", "route_target", "skip_target"]

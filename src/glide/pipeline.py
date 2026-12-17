@@ -307,6 +307,11 @@ def _validate_step(
     for key in ("skip_when_empty", "on_exhausted"):
         if key in record:
             check_target(sid, record[key], steps, ends)
+    if "on_exhausted" in record and record["on_exhausted"] not in ends:
+        raise Fail(
+            f"step {sid}: on_exhausted must name an end state, "
+            f"not {record['on_exhausted']!r}"
+        )
     if "max_rounds" in record:
         rounds = record["max_rounds"]
         if not isinstance(rounds, int) or isinstance(rounds, bool) or rounds <= 0:

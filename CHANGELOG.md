@@ -6,6 +6,12 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A loop step with no `max_rounds` is capped by `default_rounds`, so it ends at its `on_exhausted` state instead of running to the 10,000-step guard. A loop with no `on_exhausted` that reaches its cap now fails with a config error. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- `--from-step` runs the named step even when it already has a completion record, and refuses a ledger whose `steps` entries are missing from `order`. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- A resume that fast-forwards to the next step no longer labels that step's first attempt as resumed. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- A resume state that names an end state is accepted, and the run finishes from its ledger instead of failing as corrupt. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- The attempt number of a resume prompt, `<step>-resume-r<N>.md`, is recorded, so usage files and session names no longer collide with attempt 1. ([#133](https://github.com/agentmemoir/glide/pull/133))
+- `on_exhausted` must name an end state; a step name is refused when the pipeline loads. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - `on_blocked` runs on every terminal state other than `completed`, so a `rejected` or `on_exhausted` end fires it as well as `post_run`. ([#117](https://github.com/agentmemoir/glide/issues/117))
 - A run directory admits one live process at a time: a second `glide run`, `--mark-done`, ledger migration or repin on the same run directory stops with a config error. `--dry-run` refuses `--reset-rotation`, `--migrate-ledger` and `--repin-head`, writes no failure record and runs no `on_interrupt` hook. A malformed crash journal or state file stops the run with a config error instead of a traceback. ([#124](https://github.com/agentmemoir/glide/pull/124))
 - A `post_run`, `on_blocked`, or `on_interrupt` hook that is missing, refused, or passes its deadline is recorded with an `error` and no longer fails the run, as the hook table states. The interrupt hook receives `GLIDE_RUN_ID` and `GLIDE_PIPELINE`, and the interrupted payload lists the hooks that ran. ([#119](https://github.com/agentmemoir/glide/pull/119))

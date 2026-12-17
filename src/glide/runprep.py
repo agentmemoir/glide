@@ -136,6 +136,8 @@ def rebase_on_step(run: Run, resumed: dict[str, Any], want_from: str) -> None:
             "(no completion record)"
         )
     resumed["current"] = want_from
+    # Naming a step means running it, even when it already has a completion record.
+    resumed["rerun"] = want_from
     for event in reversed(resumed.get("events", [])):
         if event.get("routed_to") == want_from:
             resumed["prev_step"] = event["step"]
