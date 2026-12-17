@@ -141,9 +141,14 @@ def rebase_on_step(run: Run, resumed: dict[str, Any], want_from: str) -> None:
             f"--from-step {want_from}: unproven predecessors {missing} "
             "(no completion record)"
         )
+    if want_from != resumed.get("current"):
+        # The task file and hash describe the step being left, not the one named.
+        resumed.pop("task_file", None)
+        resumed.pop("task_sha256", None)
     resumed["current"] = want_from
     # Naming a step means running it, even when it already has a completion record.
     resumed["rerun"] = want_from
+    resumed["prev_step"] = None
     for event in reversed(resumed.get("events", [])):
         if event.get("routed_to") == want_from:
             resumed["prev_step"] = event["step"]

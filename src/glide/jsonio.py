@@ -84,6 +84,37 @@ def _sync_dir(dir_path: Path) -> None:
             os.close(dir_fd)
 
 
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Replace a file's bytes in one step, or leave the old file in place.
+
+    The bytes go to a temporary file that is fsynced before it replaces the
+    destination, so a crash leaves either the old file or the new one, never a
+    partial write.
+
+    Args:
+        path: The destination file.
+        data: The exact bytes to write.
+
+    Raises:
+        OSError: The write, the sync or the replace failed. The destination is
+            unchanged and the temporary file is removed.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    try:
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+    if os.name != "nt":
+        _sync_dir(path.parent)
+
+
 def write_json_atomic(path: Path, value: object) -> None:
     """Replace a JSON record without ever leaving a half-written authority.
 

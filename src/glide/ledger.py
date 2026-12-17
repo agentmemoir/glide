@@ -42,6 +42,7 @@ from glide.jsonio import (
     run_relative_path,
     sha_file,
     sha_str,
+    write_bytes_atomic,
     write_json_atomic,
 )
 
@@ -324,7 +325,7 @@ def snapshot_before(run: Any, step_id: str) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
-        dst.write_bytes(src.read_bytes())
+        write_bytes_atomic(dst, src.read_bytes())
 
 
 def contained(run_dir: Path, rel: str) -> Path:
