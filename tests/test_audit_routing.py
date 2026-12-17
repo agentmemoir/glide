@@ -75,11 +75,10 @@ class TestFromStep:
     ) -> None:
         """Naming a completed step re-runs it instead of routing past it.
 
-        The rerun is b's second visit, so the cap is raised to 3 to keep this test on
-        the skip defect alone. How reruns count against the cap is a separate
-        decision, not decided here.
+        The rerun routes into c, which already has visits, under the default
+        round cap. The rerun visit is not held to that cap (glide issue #132).
         """
-        run = _abc(build, tmp_path, extra="default_rounds: 3\n")
+        run = _abc(build, tmp_path)
         assert drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))["state"] == (
             "blocked"
         )
@@ -98,6 +97,44 @@ class TestFromStep:
         outcome = drive(run, run.pipe, invoke, resumed=resumed)
         assert invoked[:1] == ["b"]
         assert outcome["state"] == "completed"
+
+    def test_a_from_step_rerun_is_held_to_the_cap_after_its_visit(
+        self, build: Any, tmp_path: Path
+    ) -> None:
+        """Only the rerun visit is exempt; a later loop visit hits the cap again.
+
+        Source: routedecide.loop_exhausted, "The visit that reruns a step named
+        with --from-step is exempt". b blocks, then is rerun. Its first rerun
+        visit loops to b and is not capped; its second visit is capped and ends
+        at on_exhausted, so b is invoked exactly twice.
+        """
+        steps = {
+            "b": {
+                "record_as": "B",
+                "bindings": {"X": "work"},
+                "on_exhausted": "rejected",
+                "when": {"B_DONE": "b"},
+            }
+        }
+        run = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
+        assert drive(run, run.pipe, stub_invoke({"b": "B_BLOCKED"}))["state"] == (
+            "blocked"
+        )
+        resumed = resume_of(run.run_dir)
+        rebase_on_step(run, resumed, "b")
+
+        base = stub_invoke({"b": "B_DONE"})
+        invoked: list[Any] = []
+
+        def invoke(
+            harness: str, task_path: Path, log_path: Path, **kwargs: Any
+        ) -> Invoked:
+            invoked.append(kwargs.get("sid"))
+            return base(harness, task_path, log_path, **kwargs)
+
+        outcome = drive(run, run.pipe, invoke, resumed=resumed)
+        assert outcome["state"] == "rejected"
+        assert invoked == ["b", "b"]
 
     def test_from_step_refuses_a_ledger_with_unordered_steps(
         self, build: Any, tmp_path: Path

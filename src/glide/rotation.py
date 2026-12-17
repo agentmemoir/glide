@@ -24,8 +24,11 @@ explicitly.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -172,6 +175,64 @@ def save_rotation(state: Path, key: str, counts: dict[str, int]) -> None:
         raise Fail(f"rotation: cannot write {path.name} ({err})") from err
 
 
+@contextlib.contextmanager
+def _locked(state: Path, key: str) -> Generator[None]:
+    """Hold an exclusive lock on one pipeline's rotation, across processes.
+
+    The lock is a sibling file, so the rotation file itself is still replaced
+    atomically while the lock is held.
+
+    Args:
+        state: The state directory.
+        key: The pipeline's rotation key.
+
+    Yields:
+        Nothing, while the lock is held.
+    """
+    lock_path = rotation_file(state, key).with_suffix(".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def update_rotation(
+    state: Path, key: str, consumed: dict[str, int], base: dict[str, int]
+) -> dict[str, int]:
+    """Add one run's consumed slots to the durable counts, losing none.
+
+    Two runs of one pipeline can share a rotation file from separate run
+    directories. Each run loads the counts when it starts (``base``) and then
+    consumes slots (``consumed``). Writing ``consumed`` back as a whole map lets
+    the last writer erase the other run's slots. This adds only this run's own
+    gain over ``base`` to what the file holds now, under a lock, so every
+    consumed slot is counted once. A count never moves backwards.
+
+    Args:
+        state: The state directory.
+        key: The pipeline's rotation key.
+        consumed: The run's counts after its consumption.
+        base: The counts the run loaded when it started.
+
+    Returns:
+        The durable counts after the update.
+
+    Raises:
+        Fail: The record could not be read or written.
+    """
+    with _locked(state, key):
+        merged = load_rotation(state, key)
+        for step_id, count in consumed.items():
+            gained = count - base.get(step_id, 0)
+            if gained > 0:
+                merged[step_id] = merged.get(step_id, 0) + gained
+        save_rotation(state, key, merged)
+    return merged
+
+
 def reset_rotation(state: Path, key: str) -> Path:
     """Delete a pipeline's rotation file so rotation restarts at slot 0.
 
@@ -239,5 +300,6 @@ __all__ = [
     "rotation_file",
     "rotation_key_for",
     "save_rotation",
+    "update_rotation",
     "state_dir",
 ]

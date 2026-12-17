@@ -6,6 +6,10 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A `SIGTERM` or `SIGHUP` during a live run takes the Ctrl-C path: `on_interrupt` runs and the run records the interruption, as `docs/hooks.md` states. (#118)
+- The visit that reruns a step named with `--from-step` is not held to that step's round cap; later visits count again. (#132)
+- Two runs of one pipeline that share a rotation file add their slots to the durable count under a lock, so neither run's slots are lost. (#142)
+- The concurrent exec-probe test helper retries a probe the kernel reports busy (`ETXTBSY`), so a fork in another thread no longer reads as a probe that cannot run. (#137)
 - A loop step with no `max_rounds` is capped by `default_rounds`, so it ends at its `on_exhausted` state instead of running to the 10,000-step guard. A loop with no `on_exhausted` that reaches its cap now fails with a config error. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - `--from-step` runs the named step even when it already has a completion record, and refuses a ledger whose `steps` entries are missing from `order`. ([#133](https://github.com/agentmemoir/glide/pull/133))
 - A resume that fast-forwards to the next step no longer labels that step's first attempt as resumed. ([#133](https://github.com/agentmemoir/glide/pull/133))

@@ -40,10 +40,12 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import errno
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
@@ -78,6 +80,32 @@ class _ProbeOutcome(enum.Enum):
     UNPROBED = "unprobed"
 
 
+#: How many times a probe is started while the kernel reports its file busy.
+ETXTBSY_ATTEMPTS = 5
+#: Pause between those starts, in seconds.
+ETXTBSY_PAUSE_S = 0.05
+
+
+def _start(probe: Path) -> subprocess.CompletedProcess[str]:
+    """Run the probe, retrying while the kernel reports its file as busy.
+
+    ``ETXTBSY`` ("text file busy") means another thread's fork still holds the
+    probe open for writing, so the exec is refused for a moment. The fork closes
+    that descriptor on its way to exec, so a short pause and another start runs
+    the probe. Every other failure is raised for the caller to classify.
+    """
+    for attempt in range(1, ETXTBSY_ATTEMPTS + 1):
+        try:
+            return subprocess.run(
+                [str(probe)], capture_output=True, text=True, timeout=10, check=False
+            )  # noqa: S603
+        except OSError as err:
+            if err.errno != errno.ETXTBSY or attempt == ETXTBSY_ATTEMPTS:
+                raise
+        time.sleep(ETXTBSY_PAUSE_S)
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
 def _run_probe(directory: str) -> _ProbeOutcome:
     """Write a probe executable into ``directory``, run it, and classify the result.
 
@@ -104,9 +132,7 @@ def _run_probe(directory: str) -> _ProbeOutcome:
             # about execution. It is UNPROBED, never REFUSED.
             return _ProbeOutcome.UNPROBED
         try:
-            done = subprocess.run(
-                [str(probe)], capture_output=True, text=True, timeout=10, check=False
-            )  # noqa: S603
+            done = _start(probe)
         except PermissionError:
             # Only a PermissionError raised while *starting* the probe is a refusal:
             # the kernel rejected the exec, which is what a `noexec` mount gives. A

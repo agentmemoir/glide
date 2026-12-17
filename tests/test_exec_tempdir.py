@@ -11,6 +11,7 @@ helper exists to prevent.
 
 from __future__ import annotations
 
+import errno
 import shutil
 import subprocess
 import threading
@@ -124,3 +125,50 @@ def test_two_concurrent_probes_in_one_directory_both_run() -> None:
         assert list(Path(directory).iterdir()) == []
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def test_a_probe_busy_during_a_concurrent_fork_is_started_again() -> None:
+    """ETXTBSY from a concurrent fork is retried, so the probe still runs.
+
+    Source: exec_tempdir._start, "another thread's fork still holds the probe open
+    for writing". The first start is refused as busy, the second runs.
+    """
+    directory = make_exec_dir()
+    if not directory:
+        pytest.skip("this host has no directory that permits execution")
+    real_run = subprocess.run
+    starts: list[str] = []
+
+    def busy_once(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        starts.append("start")
+        if len(starts) == 1:
+            raise OSError(errno.ETXTBSY, "Text file busy")
+        return real_run(*args, **kwargs)  # type: ignore[call-overload]
+
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(exec_tempdir.subprocess, "run", busy_once)
+            assert can_execute(directory) is True
+        assert len(starts) == 2
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def _no_pause(_seconds: float) -> None:
+    """Stand in for time.sleep so the bounded retry does not wait."""
+
+
+def test_a_probe_that_stays_busy_is_unprobed_and_bounded(tmp_path: Path) -> None:
+    """A probe the kernel keeps reporting busy is given up, and is not a refusal."""
+    starts: list[str] = []
+
+    def always_busy(*_args: object, **_kwargs: object) -> None:
+        starts.append("start")
+        raise OSError(errno.ETXTBSY, "Text file busy")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(exec_tempdir.subprocess, "run", always_busy)
+        patch.setattr(exec_tempdir.time, "sleep", _no_pause)
+        assert can_execute(str(tmp_path)) is False
+        assert refuses_execution(str(tmp_path)) is False
+    assert len(starts) == 2 * exec_tempdir.ETXTBSY_ATTEMPTS
