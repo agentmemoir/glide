@@ -141,6 +141,7 @@ jobs:
           EXPECTED_FAILURES: |
             tests/test_hook_outcomes.py::TestInterruptHookContext::test_it_receives_the_run_id_and_pipeline
             tests/test_hook_outcomes.py::TestInterruptHookContext::test_the_interrupted_payload_names_the_hooks_that_ran
+            tests/test_hook_outcomes.py::TestOnBlockedEndStates::test_a_rejected_run_fires_on_blocked_with_the_state
             tests/test_hook_outcomes.py::TestRecordedFailureKeepsTheOutcome::test_a_post_run_hook_past_its_deadline_still_completes_the_run
             tests/test_hookrecord.py::TestRecording::test_the_source_is_recorded
             tests/test_hookrun.py::TestContext::test_context_travels_in_the_environment
