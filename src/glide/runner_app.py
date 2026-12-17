@@ -34,7 +34,6 @@ from glide.cliparse import (
 )
 from glide.errors import Aborted, Fail
 from glide.harness.registry import harness_lookup
-from glide.markdone import mark_done
 from glide.migration import audit, migrate
 from glide.outcomerecord import write_failed_outcome, write_outcome
 from glide.plan import decide_plan, plan_harnesses, render_plan
@@ -45,14 +44,15 @@ from glide.planstore import (
     checked_plan,
     create_plan,
     load_driver_plan,
-    load_plan,
     plan_path,
     save_plan,
 )
 from glide.preview import preview
+from glide.recoverapp import recover
 from glide.recovery import REPAIR_PENDING
 from glide.router import drive
 from glide.run import Run
+from glide.runlock import RunBusy, run_lock
 from glide.runprep import (
     BLOCKED,
     archive_fresh,
@@ -77,84 +77,76 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         The process exit code.
     """
     try:
-        if getattr(args, "audit_ledger", False) or getattr(
+        if getattr(args, "audit_ledger", False) and not getattr(
             args, "migrate_ledger", False
         ):
-            report = (
-                migrate(run.run_dir)
-                if getattr(args, "migrate_ledger", False)
-                else audit(run.run_dir)
-            )
-            emit(report)
-            clean = not report.get("ambiguous") and not report.get("errors")
-            return EXIT_OK if clean else EXIT_TERMINAL
-        if getattr(args, "repin_head", False):
-            from glide.headpin import repin_head
-
-            emit(repin_head(run, str(getattr(args, "repin_reason", "") or "")))
-            return EXIT_OK
+            return _ledger_report(audit(run.run_dir))
         if dry_run:
+            # A preview writes nothing, so a flag that writes is refused here.
+            writes = [name for name in _WRITE_FLAGS if getattr(args, name, False)]
+            if writes:
+                raise Fail(f"--dry-run cannot combine with {', '.join(writes)}")
             return preview(run, args)
-        if getattr(args, "mark_done", None):
-            return recover(run, args)
-        return live(run, args)
+        with run_lock(run.run_dir):
+            return _write(run, args)
     except Aborted as err:
         emit(config_error_payload(err))
         return EXIT_CONFIG
     except KeyboardInterrupt:
-        on_interrupt(run)
+        if not dry_run:
+            on_interrupt(run)
         emit(interrupted_payload(run.run_dir))
         return EXIT_INTERRUPTED
+    except RunBusy as err:
+        # Another process owns the run: this one must not touch its records.
+        emit(config_error_payload(err))
+        return EXIT_CONFIG
     except Fail as err:
-        on_interrupt(run, best_effort=True)
-        write_failed_outcome(run, err)
+        if not dry_run:
+            on_interrupt(run, best_effort=True)
+            write_failed_outcome(run, err)
         emit(config_error_payload(err))
         return EXIT_CONFIG
 
 
-def _hold_saved_map(run: Run) -> None:
-    """Load the saved map for ``--mark-done``, holding the last good on a bad read.
-
-    An unreadable map warns once and holds the last good harness — the entry
-    the driver last read, else the sidecar snapshot — and never falls back to
-    a rotation-derived harness: the ledger must not record a harness nobody
-    chose.
-
-    Args:
-        run: The run being advanced.
-    """
-    try:
-        saved = load_plan(run.run_dir)
-    except Fail as err:
-        note(f"plan: {err}; holding the last good harness")
-        saved = None
-    if saved is not None:
-        run.plan = saved
-        return
-    if run.plan is None:
-        run.plan = load_driver_plan(run.run_dir)
+# The flags that change the run's files before a dry run would return.
+_WRITE_FLAGS = ("migrate_ledger", "repin_head", "reset_rotation")
 
 
-def recover(run: Run, args: Any) -> int:
-    """Record a finished-but-unsignalled step and advance the run.
+def _write(run: Run, args: Any) -> int:
+    """Run the steps that change a run's files. Called with the run lock held.
 
     Args:
-        run: The run to advance.
+        run: The run to change.
         args: The parsed command-line arguments.
 
     Returns:
-        ``0`` when the step advanced, else ``1``.
+        The process exit code.
     """
-    step_id, signal = args.mark_done
-    _hold_saved_map(run)
-    outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
-    write_result(run, outcome)
-    if outcome["state"] != BLOCKED:
-        clear_resume(run)
-    emit(outcome)
-    state = str(outcome["state"])
-    advanced = state == "advanced" or state in run.pipe.ends
-    return EXIT_OK if advanced else EXIT_TERMINAL
+    if getattr(args, "migrate_ledger", False):
+        return _ledger_report(migrate(run.run_dir))
+    if getattr(args, "repin_head", False):
+        from glide.headpin import repin_head
+
+        emit(repin_head(run, str(getattr(args, "repin_reason", "") or "")))
+        return EXIT_OK
+    if getattr(args, "mark_done", None):
+        return recover(run, args)
+    return live(run, args)
+
+
+def _ledger_report(report: Any) -> int:
+    """Print a ledger audit or migration report.
+
+    Args:
+        report: The report to print.
+
+    Returns:
+        ``EXIT_OK`` when the ledger is clean, else ``EXIT_TERMINAL``.
+    """
+    emit(report)
+    clean = not report.get("ambiguous") and not report.get("errors")
+    return EXIT_OK if clean else EXIT_TERMINAL
 
 
 def live(run: Run, args: Any) -> int:

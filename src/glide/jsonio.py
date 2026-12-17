@@ -141,6 +141,8 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
         raise Fail(f"{Path(path).name} is missing") from None
     except OSError as err:
         raise Fail(f"{Path(path).name} unreadable ({err})") from None
+    except UnicodeError as err:
+        raise Fail(f"{Path(path).name} does not parse ({err})") from None
     try:
         decoded: object = json.loads(raw)
     except ValueError as err:

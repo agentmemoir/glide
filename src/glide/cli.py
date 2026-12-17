@@ -262,7 +262,7 @@ def _run(args: argparse.Namespace) -> int:
     run = build_run(args)
     if run is None:
         return EXIT_CONFIG
-    if args.reset_rotation:
+    if args.reset_rotation and not args.dry_run:
         path = reset_rotation(run.state_dir, run.rotation_key)
         emit({"reset_rotation": path.name, "reset": True})
         return EXIT_OK

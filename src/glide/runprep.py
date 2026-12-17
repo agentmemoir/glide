@@ -26,8 +26,9 @@ from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
-from glide.jsonio import maybe_record, require_mapping
+from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
+from glide.recovery import check_resume_shape
 from glide.rotation import load_rotation
 from glide.run import Run
 
@@ -58,9 +59,11 @@ def guard_finished(run: Run, fresh: bool) -> None:
     if not marker.is_file() or fresh:
         return
     try:
-        state = json.loads(marker.read_text()).get("state", "?")
+        decoded: object = json.loads(marker.read_text())
     except ValueError:
-        state = "unparseable"
+        decoded = None
+    record = maybe_record(decoded)
+    state = record.get("state", "?") if record is not None else "unparseable"
     if state == BLOCKED:
         marker.unlink()
         return
@@ -95,13 +98,11 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         return None
     if not path.is_file():
         raise Fail(f"no resume state at {path} (nothing to continue)")
-    try:
-        decoded: object = json.loads(path.read_text())
-    except ValueError as err:
-        raise Fail(f"resume.json does not parse ({err})") from err
+    decoded = read_json(path, absent_ok=False)
     resumed = require_mapping(
         decoded, "resume.json", f"resume.json is not a mapping: {path}"
     )
+    check_resume_shape(run, resumed, path)
     verify_ledger(run, resumed.get("outputs", {}), resumed.get("current"))
     if want_from:
         rebase_on_step(run, resumed, want_from)
