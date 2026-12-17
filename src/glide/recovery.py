@@ -25,11 +25,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
-from glide.authority import load_ledger, output_matches
+from glide.authority import load_ledger, output_matches, pinned_paths
 from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_inside, sha_file
-from glide.ledger import pinned_paths, verify_ledger
+from glide.ledger import verify_ledger
 from glide.repair import (
     REPAIR_FILENAME,
     REPAIR_PENDING,

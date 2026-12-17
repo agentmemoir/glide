@@ -21,16 +21,14 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger
-from glide.commit import resume_outputs
 from glide.dominate import dominators
 from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
-from glide.ledger import verify_ledger
-from glide.planstore import hold_saved_plan
 from glide.recovery import check_resume_shape
+from glide.resumecheck import verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
 
@@ -108,8 +106,7 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         decoded, "resume.json", f"resume.json is not a mapping: {path}"
     )
     check_resume_shape(run, resumed, path)
-    hold_saved_plan(run)
-    verify_ledger(run, resume_outputs(run.run_dir, resumed), resumed.get("current"))
+    verify_resume(run, resumed)
     if want_from:
         rebase_on_step(run, resumed, want_from)
     note(
