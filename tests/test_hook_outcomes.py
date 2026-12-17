@@ -295,3 +295,37 @@ class TestFailureIsNotAnInterrupt:
 
         assert execute(run, _args()) == EXIT_CONFIG
         assert not fired.exists()
+
+
+class TestHookRecordsInTheRunJson:
+    """The post_run and on_blocked records a run fired are in its run.json."""
+
+    def test_a_post_run_record_is_written_to_run_json(
+        self, build: Any, tmp_path: Path, monkeypatch: Any, hooks_dir: Path
+    ) -> None:
+        """Source: hooks.md, "written into the run's own state: run.json and the result payload"."""
+        ok = hook_script(hooks_dir / "ok.sh", "exit 0")
+        run = _run(build, tmp_path, monkeypatch, {"post_run": [str(ok)]}, stub_invoke())
+
+        assert execute(run, _args()) == 0
+
+        state = json.loads((run.run_dir / RUN_JSON).read_text())
+        assert "post_run" in [record["point"] for record in state["hooks"]]
+
+    def test_an_on_blocked_record_is_written_to_run_json(
+        self, build: Any, tmp_path: Path, monkeypatch: Any, hooks_dir: Path
+    ) -> None:
+        """A blocked run records its on_blocked hook in run.json."""
+        ok = hook_script(hooks_dir / "ok.sh", "exit 0")
+        run = _run(
+            build,
+            tmp_path,
+            monkeypatch,
+            {"on_blocked": [str(ok)]},
+            stub_invoke({"s": "S_BLOCKED"}),
+        )
+
+        assert execute(run, _args()) == 1
+
+        state = json.loads((run.run_dir / RUN_JSON).read_text())
+        assert "on_blocked" in [record["point"] for record in state["hooks"]]

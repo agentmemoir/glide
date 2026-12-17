@@ -6,6 +6,19 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `--fresh` keeps the run lock in the run directory, a rerun of a finished run is refused without replacing `result.json`, and the `post_run` and `on_blocked` hook records reach `run.json` and the stdout payload. ([#148 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.](https://github.com/agentmemoir/glide/pull/148 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.))
 - A `SIGTERM` or `SIGHUP` during a live run takes the Ctrl-C path: `on_interrupt` runs and the run records the interruption, as `docs/hooks.md` states. (#118)
 - The visit that reruns a step named with `--from-step` is not held to that step's round cap; later visits count again. (#132)
 - Two runs of one pipeline that share a rotation file add their slots to the durable count under a lock, so neither run's slots are lost. (#142)
