@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A run directory admits one live process at a time: a second `glide run`, `--mark-done`, ledger migration or repin on the same run directory stops with a config error. `--dry-run` refuses `--reset-rotation`, `--migrate-ledger` and `--repin-head`, writes no failure record and runs no `on_interrupt` hook. A malformed crash journal or state file stops the run with a config error instead of a traceback. ([#124](https://github.com/agentmemoir/glide/pull/124))
 - A step with a `post_step` hook is recorded done only after that hook passes. Auto-repair and `--mark-done` run the hook before they record a step, as the router does, so a run that stopped after a step's signal no longer completes the step without the hook. A refused hook stops the run with its reason and leaves the step open. ([#103](https://github.com/agentmemoir/glide/pull/103))
 - `glide doctor` exits `2` when a step has no installed harness CLI, instead of `0`, so a script can gate on it. The JSON report is unchanged. ([#104](https://github.com/agentmemoir/glide/pull/104))
 - The README quickstart installs from a checkout with `uv tool install --force .` until the first release, because no release is published and the index name does not resolve yet. Its platform line lists the Python versions of the CI matrix, 3.11 to 3.15. ([#102](https://github.com/agentmemoir/glide/pull/102))
