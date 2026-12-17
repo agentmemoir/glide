@@ -129,7 +129,7 @@ class Pipeline:
         """
         try:
             return self.run_dir.format(**inputs)
-        except (KeyError, IndexError, ValueError) as err:
+        except (KeyError, IndexError, ValueError, TypeError, AttributeError) as err:
             raise Fail(
                 f"run_dir template {self.run_dir!r} formats badly ({err})"
             ) from err

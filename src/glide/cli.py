@@ -38,6 +38,7 @@ from glide.inputs import require_paths, resolve_inputs
 from glide.pipeline import load as load_pipeline
 from glide.rotation import reset_rotation, rotation_key_for, state_dir
 from glide.run import Run
+from glide.rundir import resolve_run_dir
 from glide.runner_app import execute
 
 # Flags that never start a job, so a harness plan has nothing to decide. Combining
@@ -283,7 +284,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
         require_paths(pipe.inputs, inputs, repo)
-        run_dir = (repo / pipe.format_run_dir(inputs)).resolve()
+        run_dir = resolve_run_dir(pipe, repo, inputs)
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
         explicit = getattr(args, "harness_overlay", None)

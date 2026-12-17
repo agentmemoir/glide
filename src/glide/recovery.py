@@ -235,7 +235,12 @@ def replay(
         return result(
             run, str(pending.get("terminal_state", "completed")), transcript, events
         )
-    return str(after.get("current", run.pipe.start))
+    current = str(after.get("current", run.pipe.start))
+    if current in run.pipe.ends:
+        # An edge into an end state finishes the run, as the resume snapshot does.
+        verify_ledger(run, run.outputs, None)
+        return result(run, current, transcript, events)
+    return current
 
 
 def _check_targets(run: Any, pending: dict[str, Any]) -> None:
