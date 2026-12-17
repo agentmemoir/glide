@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from glide.authority import task_files
+from glide.authority import NONCE_MARKER, task_files
 from glide.errors import Fail, HookFailure
 from glide.jsonio import (
     maybe_record,
@@ -53,7 +53,7 @@ REPAIR_PENDING = "repair_pending"
 RETRY_STATUSES = ("pending", "failed")
 
 # The per-invocation nonce token in a task file's footer.
-_NONCE_RE = re.compile(r"invocation: `([^`\s]+)`")
+_FOOTER_NONCE_RE = re.compile(r" `([^`\s]+)`")
 
 
 def marker_path(run: Any) -> Path:
@@ -227,7 +227,11 @@ def _task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
         text = path.read_text(errors="replace")
     except OSError:
         return None
-    match = _NONCE_RE.search(text)
+    # The engine appends its footer last, so the final marker is the live nonce.
+    index = text.rfind(NONCE_MARKER)
+    match = None
+    if index >= 0:
+        match = _FOOTER_NONCE_RE.match(text, index + len(NONCE_MARKER))
     return path, (match.group(1) if match else None)
 
 

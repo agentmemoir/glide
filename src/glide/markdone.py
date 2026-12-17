@@ -84,7 +84,7 @@ def mark_done(
     resumed = _load_resume(run, step_id)
     run.outputs = dict(resumed.get("outputs", {}))
     run.visits = dict(resumed.get("visits", {}))
-    run.merge_rotation(resumed)
+    run.merge_rotation(resumed, recovered_step=step_id)
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)
 
