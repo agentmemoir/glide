@@ -211,11 +211,13 @@ class HarnessLookup:
             (item["harness"], item["missing_binary"])
             for item in entry.get("skipped", [])
         ]
+        # A count never moves backwards: a saved entry's next_count is index + 1,
+        # which can sit below the rotation this run already holds.
         return (
             str(entry["harness"]),
             skipped,
             int(entry["index"]),
-            int(entry["next_count"]),
+            max(int(entry["next_count"]), self.harness_use.get(step_id, 0)),
         )
 
     def ensure_plan(

@@ -41,8 +41,9 @@ inputs:
     default: 3
     description: "How many times the revise loop may run before it gives up"
 
-# Round cap for steps that declare no `max_rounds` of their own. Only affects
-# the `rounds` value a prompt can render.
+# Round cap for steps that declare no `max_rounds` of their own. A loop that routes
+# back into such a step stops after this many of its visits, and the value is the
+# `rounds` a prompt can render.
 default_rounds: 1
 
 # Lifecycle hooks: the engine's only seam for host-specific behaviour. Each is
@@ -81,6 +82,11 @@ steps:
     # finalize instead of failing, because "nothing to find" is a real answer.
     require_file: findings.json
     skip_when_empty: finalize
+    # Review runs once per revision: its first pass plus one per revise round. Its
+    # cap is the loop cap for the revise loop, and the run ends as rejected when it
+    # is reached.
+    max_rounds: 4
+    on_exhausted: rejected
     bindings:
       CONTEXT: {join: [{task: draft}, {output: draft}]}
       FINDINGS_PATH: "{run_dir}/findings.json"
