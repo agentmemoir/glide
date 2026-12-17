@@ -101,7 +101,35 @@ def read_pending(run_dir: Path) -> dict[str, Any] | None:
     for key in REQUIRED_KEYS:
         if key not in record:
             raise Fail(f"pending commit missing {key!r}: {path.name}")
+    _check_shape(record, path.name)
     return record
+
+
+def _check_shape(record: dict[str, Any], name: str) -> None:
+    """Refuse a pending record whose fields are not the shape a commit writes.
+
+    Args:
+        record: The decoded record, with its required keys present.
+        name: The file name, for the message.
+
+    Raises:
+        Fail: A field has the wrong type or value.
+    """
+    for key in ("step", "signal", "harness", "task_file"):
+        if not isinstance(record[key], str):
+            raise Fail(f"pending commit {key!r} is not text: {name}")
+    if not record["step"]:
+        raise Fail(f"pending commit names no step: {name}")
+    if record.get("kind") not in (KIND_ADVANCE, KIND_TERMINAL):
+        raise Fail(f"pending commit has an unknown kind {record.get('kind')!r}: {name}")
+    if not isinstance(record["resume_after"], dict):
+        raise Fail(f"pending commit resume snapshot is not a mapping: {name}")
+    if "output" in record and not isinstance(record["output"], str):
+        raise Fail(f"pending commit output is not text: {name}")
+    if record["kind"] == KIND_TERMINAL and not isinstance(
+        record.get("terminal_state"), str
+    ):
+        raise Fail(f"pending commit has no terminal_state: {name}")
 
 
 def clear_pending(run_dir: Path) -> None:

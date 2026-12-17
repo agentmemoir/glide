@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A run directory admits one live process at a time: a second `glide run`, `--mark-done`, ledger migration or repin on the same run directory stops with a config error. `--dry-run` refuses `--reset-rotation`, `--migrate-ledger` and `--repin-head`, writes no failure record and runs no `on_interrupt` hook. A malformed crash journal or state file stops the run with a config error instead of a traceback. ([#124](https://github.com/agentmemoir/glide/pull/124))
 - A `post_run`, `on_blocked`, or `on_interrupt` hook that is missing, refused, or passes its deadline is recorded with an `error` and no longer fails the run, as the hook table states. The interrupt hook receives `GLIDE_RUN_ID` and `GLIDE_PIPELINE`, and the interrupted payload lists the hooks that ran. ([#119](https://github.com/agentmemoir/glide/pull/119))
 - `--mark-done` writes `<run_dir>/result.json`, so a recovered blocked run no longer reads as blocked. A recovery that moves the run on records `repair_pending`, with `next` set to the step it moved to. ([#114](https://github.com/agentmemoir/glide/pull/114))
 - `--mark-done` on a blocked step appends the operator's signal to the run log after the blocked line, so the log and `ledger.json` agree. ([#114](https://github.com/agentmemoir/glide/pull/114))
