@@ -6,10 +6,10 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
-- A resumed step's resume file carries the signal nonce its invocation expects, so the agent can signal after a crash or an interrupted run. ([#149](https://github.com/agentmemoir/glide/issues/149))
-- `--mark-done` that advances a blocked run keeps `resume.json` at the target step and leaves `run.json` unwritten, so `--resume` continues the run instead of refusing it. ([#150](https://github.com/agentmemoir/glide/issues/150))
-- A saved plan entry no longer lowers a step's rotation counter inside the run it resumes. ([#151](https://github.com/agentmemoir/glide/issues/151))
-- The shipped example's `review` step declares `max_rounds: 4` and `on_exhausted: rejected`, so its revision loop reaches the `revise` bound. ([#152](https://github.com/agentmemoir/glide/issues/152))
+- A resumed step's resume file carries the signal nonce its invocation expects, so the agent can signal after a crash or an interrupted run. ([#149](https://github.com/agentmemoir/glide/issues/149), [#153](https://github.com/agentmemoir/glide/pull/153))
+- `--mark-done` that advances a blocked run keeps `resume.json` at the target step and leaves `run.json` unwritten, so `--resume` continues the run instead of refusing it. ([#150](https://github.com/agentmemoir/glide/issues/150), [#153](https://github.com/agentmemoir/glide/pull/153))
+- A saved plan entry no longer lowers a step's rotation counter inside the run it resumes. ([#151](https://github.com/agentmemoir/glide/issues/151), [#153](https://github.com/agentmemoir/glide/pull/153))
+- The shipped example's `review` step declares `max_rounds: 4` and `on_exhausted: rejected`, so its revision loop reaches the `revise` bound. ([#152](https://github.com/agentmemoir/glide/issues/152), [#153](https://github.com/agentmemoir/glide/pull/153))
 - A `SIGTERM` or `SIGHUP` during a live run takes the Ctrl-C path: `on_interrupt` runs and the run records the interruption, as `docs/hooks.md` states. (#118)
 - The visit that reruns a step named with `--from-step` is not held to that step's round cap; later visits count again. (#132)
 - Two runs of one pipeline that share a rotation file add their slots to the durable count under a lock, so neither run's slots are lost. (#142)
