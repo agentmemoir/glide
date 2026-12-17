@@ -6,7 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
-- The idle reminder's busy hold has an age. A screen that keeps showing a busy marker while it repaints now holds the reminder for one quiet interval of continuous busy, then the reminder is typed on its normal schedule, so a repainting screen can no longer hold it for the whole run. The suppression is still recorded as `busy-tail` in `reminders.log`.
+- The idle reminder's busy hold has an age. A screen that keeps showing a busy marker while it repaints now holds the reminder for one quiet interval of continuous busy, then the reminder is typed on its normal schedule, so a repainting screen can no longer hold it for the whole run. The suppression is still recorded as `busy-tail` in `reminders.log`. ([#105](https://github.com/agentmemoir/glide/pull/105))
 - The test helper that finds a directory this host will execute gives each probe its own file name. Two probes that run in one directory at the same time no longer overwrite or delete each other, so a directory that runs files is no longer reported as one that does not. The probe file is now removed on every path, and a new test starts two probes at once in one directory to check both points.
 - The test suite now runs in CI on Python 3.14 and 3.15, and the package classifiers list both, so the declared Python range is tested at its top end. ([#86](https://github.com/agentmemoir/glide/pull/86))
 - The build backend is pinned to `hatchling==1.33.0`, and `uv.lock` moves to lock revision 5, the revision the current uv writes, so a checkout builds the wheel with the same backend and lock format. ([#85](https://github.com/agentmemoir/glide/pull/85))
