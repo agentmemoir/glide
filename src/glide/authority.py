@@ -105,6 +105,9 @@ def task_files(run_dir: Path, step_id: str) -> list[str]:
 def strip_nonce_footer(text: str) -> str:
     """Remove the per-invocation nonce footer from a stored snapshot.
 
+    The engine appends its footer last, so the final marker is cut. A quote of
+    the marker earlier in the body is kept.
+
     The nonce is valid only for its own invocation. A downstream step that
     inherited it would see a live-looking token it could echo, and a stale nonce
     reused as a signal token would close the wrong session.
@@ -115,7 +118,7 @@ def strip_nonce_footer(text: str) -> str:
     Returns:
         The prompt as it stood before the footer was appended.
     """
-    index = (text or "").find(NONCE_MARKER)
+    index = (text or "").rfind(NONCE_MARKER)
     if index < 0:
         return text or ""
     return text[:index].rstrip() + "\n"
