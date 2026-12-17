@@ -57,15 +57,21 @@ def recover(run: Run, args: Any) -> int:
     step_id, signal = args.mark_done
     _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
+    state = str(outcome["state"])
     # An advance leaves the run resumable at its target: run.json and resume.json
     # stay as the commit wrote them, and result.json names the next tick.
-    if outcome["state"] != ADVANCED:
+    if state != ADVANCED:
+        # The hooks a live run fires on its terminal state, in the same order.
+        if state != BLOCKED:
+            run.hook("post_run", state=state)
+        if state != "completed":
+            run.hook("on_blocked", state=state)
+        outcome["hooks"] = run.hook_records()
         write_result(run, outcome)
-        if outcome["state"] != BLOCKED:
+        if state != BLOCKED:
             clear_resume(run)
     write_outcome(run, outcome)
     emit(outcome)
-    state = str(outcome["state"])
     # The same rule as a live run: only completed is success. Any other named end
     # (rejected, blocked, exhausted) exits 1 whatever the pipeline lists in ends.
     ok = state == ADVANCED or state == "completed"

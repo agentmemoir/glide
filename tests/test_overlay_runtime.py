@@ -18,8 +18,9 @@ from glide.harness.overlay import Overlay
 from glide.plan import plan_harnesses, save_plan
 from glide.router import drive
 from glide.runner_app import execute
+from glide.runprep import load_resume
 from planfix import always
-from steps import one_step
+from steps import edge_step, one_step
 from test_authority import build_run
 
 LOCAL = "opencode:local/model@high"
@@ -277,3 +278,32 @@ def test_no_overlay_plan_bytes_stay_unchanged(
     assert resumed == {**expected, "steps": {"s": resumed_entry, "t": resumed_entry}}
     assert changed is True
     assert plan_path.read_text() == expected_wire
+
+
+def test_resume_with_the_overlay_removed_still_proves_its_completed_step(
+    build: Any, tmp_path: Path
+) -> None:
+    """The saved names prove a step the overlay ran, even with the overlay gone.
+
+    Source: runprep.load_resume verifies the ledger before the saved harness map is
+    loaded, so `display_any` used the current overlay names and rejected the entry.
+    """
+    steps = {"a": edge_step(A_DONE="b"), "b": one_step()}
+    run = build_run(build, steps, tmp_path)
+    run.overlay = Overlay(stages={"a": [LOCAL]}, names={LOCAL: "Local Model"})
+    run.plan, _ = plan_harnesses(run, lookup=always("opencode"))
+    save_plan(run.run_dir, run.plan)
+    run.persist_rotation = False
+    outcome = drive(run, run.pipe, stub_invoke({"a": "A_DONE", "b": "B_BLOCKED"}))
+    assert outcome["state"] == "blocked"
+    assert ledger_of(run.run_dir)["steps"]["a"]["agent"] == "Local Model"
+
+    resumed = build_run(build, steps, tmp_path)
+    # A resumed run has no decided map yet: the saved one is read by the resume check.
+    resumed.plan = None
+    assert resumed.overlay is None
+    snapshot = load_resume(
+        resumed, SimpleNamespace(resume=True, from_step=None, fresh=False)
+    )
+    assert snapshot is not None
+    assert snapshot["current"] == "b"

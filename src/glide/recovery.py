@@ -193,6 +193,24 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
         raise Fail(f"resume.json prev_step is not a string: {path}")
 
 
+def _pinned_paths(ledger: dict[str, Any]) -> set[str]:
+    """Return every artifact path that a ledger entry pins.
+
+    Args:
+        ledger: The authoritative ledger record of completions.
+
+    Returns:
+        The relative paths, as the entries record them.
+    """
+    pinned: set[str] = set()
+    for entry in (maybe_record(ledger.get("steps")) or {}).values():
+        record = maybe_record(entry)
+        artifacts = maybe_record(record.get("artifacts")) if record else None
+        if artifacts:
+            pinned.update(str(rel) for rel in artifacts)
+    return pinned
+
+
 def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     """Reset a step to re-run from scratch when its task input hash mismatched.
 
@@ -211,11 +229,18 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     if pending is not None and pending.get("step") == current:
         clear_pending(run.run_dir)
     step = run.steps.get(current, {})
+    # A file a ledger entry pins is proof of a completed round, not scratch.
+    pinned = _pinned_paths(ledger)
     required = step.get("require_file")
-    if isinstance(required, str) and required:
+    if isinstance(required, str) and required and required not in pinned:
         require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
     snapshot = maybe_record(step.get("snapshot"))
-    if snapshot and isinstance(snapshot.get("to"), str) and snapshot["to"]:
+    if (
+        snapshot
+        and isinstance(snapshot.get("to"), str)
+        and snapshot["to"]
+        and snapshot["to"] not in pinned
+    ):
         require_inside(run.run_dir, snapshot["to"], "snapshot.to").unlink(
             missing_ok=True
         )

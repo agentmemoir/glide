@@ -101,8 +101,14 @@ def mark_done(
     if not blocked and target is not None:
         target = skip_target(run, step_id, step, {}) or target
     _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
-    if not blocked:
-        run.hook("post_step", step=step_id, signal=line, routed_to=target or "")
+    # post_step gates every recorded step, a blocked one included: the commit below
+    # records it either way, and docs/cli.md says the hook runs before it.
+    run.hook(
+        "post_step",
+        step=step_id,
+        signal=line,
+        routed_to="blocked" if blocked else str(target),
+    )
 
     # The harness that did the work is the one the saved map names for this step.
     # There is no rotation fallback: an unreadable map is held from the last

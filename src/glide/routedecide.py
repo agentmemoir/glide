@@ -11,7 +11,7 @@ on which rule happened to be tested first:
    step declaring both ``require_file`` and ``end`` used to have its gate skipped,
    which made the declaration a silent no-op.
 3. **End.** A step with no routing map terminates at its declared state.
-4. **Exhausted.** An edge back into a step this run has already visited caps at
+4. **Exhausted.** A route, by edge or skip, back into a step this run has already visited caps at
    that step's ``max_rounds`` and then terminates.
 5. **Edge.** Otherwise, the matched signal's target.
 
@@ -99,7 +99,7 @@ def decide(
     # of declaration, because it reads as protection and is not.
     skip_to = skip_target(run, step_id, step, event)
     if skip_to is not None:
-        return {"target": skip_to, "via": "skip"}
+        return _route(run, step_id, step, skip_to, "skip", event)
     if "end" in step:
         event["via"] = "end"
         event["routed_to"] = step["end"]
@@ -107,7 +107,36 @@ def decide(
     key = match_signal(signal, step["when"])
     if key is None:
         raise Fail(f"step {step_id}: missing expected signal; signal was: {signal}")
-    target = str(step["when"][key])
+    return _route(run, step_id, step, str(step["when"][key]), "edge", event)
+
+
+def _route(
+    run: Any,
+    step_id: str,
+    step: dict[str, Any],
+    target: str,
+    via: str,
+    event: dict[str, Any],
+) -> dict[str, Any]:
+    """Route to a target, or to ``on_exhausted`` when the target's loop cap is reached.
+
+    Shared by the skip and edge branches, so a skip back into a capped step obeys the
+    cap the same way an edge does.
+
+    Args:
+        run: The run being driven.
+        step_id: The step that signalled.
+        step: Its definition.
+        target: Where it is routing.
+        via: The route kind recorded on the event, ``skip`` or ``edge``.
+        event: The event being built, mutated in place.
+
+    Returns:
+        A mapping with ``terminal``, ``state`` and ``via``, or ``target`` and ``via``.
+
+    Raises:
+        Fail: The cap is reached and the step has no ``on_exhausted``.
+    """
     if loop_exhausted(run, step_id, target):
         if "on_exhausted" not in step:
             raise Fail(f"step {step_id}: loop cap hit with no on_exhausted")
@@ -118,9 +147,9 @@ def decide(
             "state": str(step["on_exhausted"]),
             "via": "exhausted",
         }
-    event["via"] = "edge"
+    event["via"] = via
     event["routed_to"] = target
-    return {"target": target, "via": "edge"}
+    return {"target": target, "via": via}
 
 
 def skip_target(
