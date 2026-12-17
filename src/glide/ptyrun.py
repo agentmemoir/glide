@@ -26,7 +26,6 @@ from typing import Any
 
 from glide.attach import (
     KillStep,
-    PtyUnavailable,
     restore_terminal,
     run_plain,
     terminate,
@@ -34,6 +33,7 @@ from glide.attach import (
 from glide.ptypump import State, pump
 from glide.ptysession import (
     HAVE_PTY,
+    PtyUnavailable,
     console_path,
     drain,
     enter_raw,

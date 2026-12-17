@@ -22,7 +22,6 @@ text — inventing the exact confusion the ledger exists to prevent.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -170,9 +169,7 @@ def load_ledger(run_dir: Path) -> dict[str, Any] | None:
     return record
 
 
-def authoritative_attempt(
-    run_dir: Path, step_id: str, display_of: Callable[[str], str]
-) -> dict[str, Any] | None:
+def authoritative_attempt(run_dir: Path, step_id: str) -> dict[str, Any] | None:
     """Return the validated completion record for one step.
 
     This function is strictly read-only: it never migrates and never writes. A
@@ -184,8 +181,6 @@ def authoritative_attempt(
     Args:
         run_dir: The run directory.
         step_id: The step to look up.
-        display_of: Callable mapping a harness id to its display name, used to
-            cross-check the record's own attribution field.
 
     Returns:
         The ledger entry, or ``None`` when the step has no entry.
@@ -219,8 +214,8 @@ def authoritative_attempt(
     if record.get("authoritative") is True and "signal" not in record:
         raise Fail(f"ledger entry for {step_id!r} has no valid signal")
     agent = record.get("agent")
-    if agent is not None and agent != display_of(harness):
-        raise Fail(f"ledger harness and agent disagree for {step_id!r}")
+    if agent is not None and not isinstance(agent, str):
+        raise Fail(f"ledger entry for {step_id!r} has a non-text agent")
     superseded = record.get("superseded_task_files", [])
     require_names(
         superseded,
