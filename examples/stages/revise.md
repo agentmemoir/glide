@@ -3,9 +3,11 @@ name: glide_example_revise
 description: Act on the review findings, then send the work back for re-review.
 role: author
 harness:
+  - 'cursor:auto'
   - 'cmd:deepseek/deepseek-v4-flash@max'
   - 'opencode:together/glm-5.3-flash@high'
 harness_names:
+  'cursor:auto': "Cursor"
   'cmd:deepseek/deepseek-v4-flash@max': "Command Code (Deepseek V4 Flash, max)"
   'opencode:together/glm-5.3-flash@high': "OpenCode (Together, GLM-5.3 Flash, high)"
 placeholders:

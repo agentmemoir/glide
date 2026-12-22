@@ -3,9 +3,11 @@ name: glide_example_review
 description: Review the drafted work and record findings as an artifact.
 role: reviewer
 harness:
+  - 'codex:openai/gpt-5.6-terra@high'
   - 'opencode:go/deepseek-v4.1-flash@max'
   - 'opencode:together/glm-5.3-flash@high'
 harness_names:
+  'codex:openai/gpt-5.6-terra@high': "Codex"
   'opencode:go/deepseek-v4.1-flash@max': "OpenCode (Go, Deepseek V4.1 Flash, max)"
   'opencode:together/glm-5.3-flash@high': "OpenCode (Together, GLM-5.3 Flash, high)"
 workers:

@@ -3,9 +3,11 @@ name: glide_example_draft
 description: Turn a task description into a first implementation.
 role: author
 harness:
+  - 'claude:sonnet@high'
   - 'opencode:go/deepseek-v4.1-flash@high'
   - 'opencode:together/glm-5.3-flash@high'
 harness_names:
+  'claude:sonnet@high': "Claude Code"
   'opencode:go/deepseek-v4.1-flash@high': "OpenCode (Go, Deepseek V4.1 Flash, high)"
   'opencode:together/glm-5.3-flash@high': "OpenCode (Together, GLM-5.3 Flash, high)"
 placeholders:

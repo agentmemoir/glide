@@ -3,9 +3,11 @@ name: glide_example_finalize
 description: Report the run's result and leave the working tree ready to review.
 role: author
 harness:
+  - 'claude:sonnet@high'
   - 'opencode:go/deepseek-v4.1-flash@high'
   - 'cmd:deepseek/deepseek-v4-flash@max'
 harness_names:
+  'claude:sonnet@high': "Claude Code"
   'opencode:go/deepseek-v4.1-flash@high': "OpenCode (Go, Deepseek V4.1 Flash, high)"
   'cmd:deepseek/deepseek-v4-flash@max': "Command Code (Deepseek V4 Flash, max)"
 placeholders:
