@@ -1,10 +1,12 @@
-<p align="center"><img src=".github/assets/glide-banner.webp" alt="Glide: deterministic pipeline engine for coding-agent CLIs" width="100%"></p>
+<p align="center"><img src="docs/assets/banner.jpg" alt="Glide" width="100%"></p>
 
 # Glide — Let Claude, Codex, and Cursor Work Together While You Sleep
 
 [![CI](https://github.com/agentmemoir/glide/actions/workflows/ci.yml/badge.svg)](https://github.com/agentmemoir/glide/actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml) ![Status: beta](https://img.shields.io/badge/status-beta-orange.svg)
 
 Start it in the evening and read the results in the morning.
+
+<p><img src="docs/assets/demo.gif" alt="Terminal: a glide dry run plans draft and finalize for Claude Code, review for Codex and revise for Cursor, then reports that the pipeline validates." width="816"></p>
 
 - **Resumes, not restarts.** An interrupted or blocked run picks up where it stopped.
 - **No runaway loops.** A revise cycle stops at its round cap.

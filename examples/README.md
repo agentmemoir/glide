@@ -37,6 +37,8 @@ glide run --pipeline examples/pipeline.yaml \
 
 `task` is the path to the task description every stage works from; point it at your own file to try the pipeline for real. `glide doctor --pipeline examples/pipeline.yaml` reports which harness CLIs the example needs.
 
+Each stage lists Claude Code, Codex, or Cursor first, then OpenCode or Command Code. The list is a rotation, so a later run starts at the next entry. Cursor can ask for approval, so the `revise` step can wait for you.
+
 ## Copying It
 
 Copy `pipeline.yaml`, change the step ids and the `stage` paths, and nothing here is required. The example declares all six hook points with no command, so it runs anywhere; the `hooks` block is where anything host-specific belongs—claiming work, syncing, notifying, publishing. See `docs/hooks.md`.
