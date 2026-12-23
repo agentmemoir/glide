@@ -158,28 +158,65 @@ def _b_then_c(build: Any, root: Path) -> Any:
     return build_run(build, steps, root)
 
 
-def test_a_marker_for_a_recorded_step_does_not_stop_later_resumes(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A repair cut after its journal leaves a marker; the run still finishes."""
-    run = _b_then_c(build, tmp_path)
+def _marker_left_for_recorded_b(
+    build: Any, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Cut the repair of `b` after its journal, then let `c` fail.
+
+    Returns:
+        The run directory: `b` is in the ledger, the run is at `c`, and the
+        repair marker still names `b`.
+    """
+    run = _b_then_c(build, root)
     with monkeypatch.context() as patch:
         patch.setattr("glide.router.commit", crash)
         with pytest.raises(Crash):
             drive(run, run.pipe, stub_invoke())
-    run = _b_then_c(build, tmp_path)
+    run = _b_then_c(build, root)
     with monkeypatch.context() as patch:
         patch.setattr("glide.routelog.apply_pending", crash)
         with pytest.raises(Crash):
             drive(run, run.pipe, stub_invoke(), resume_of(run.run_dir))
-    run = _b_then_c(build, tmp_path)
+    run = _b_then_c(build, root)
     with pytest.raises(Fail, match="missing expected signal"):
         never = stub_invoke(missing_signal_steps=["c"])
         drive(run, run.pipe, never, resume_of(run.run_dir))
-    assert (run.run_dir / "repair.json").exists()
+    assert json.loads((run.run_dir / "repair.json").read_text())["step"] == "b"
+    assert resume_of(run.run_dir)["current"] == "c"
+    return Path(run.run_dir)
+
+
+def test_a_marker_for_a_recorded_step_does_not_stop_later_resumes(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repair cut after its journal leaves a marker; the run still finishes."""
+    run_dir = _marker_left_for_recorded_b(build, tmp_path, monkeypatch)
 
     run = _b_then_c(build, tmp_path)
-    outcome = drive(run, run.pipe, stub_invoke(), resume_of(run.run_dir))
+    outcome = drive(run, run.pipe, stub_invoke(), resume_of(run_dir))
 
     assert outcome["state"] == "completed"
-    assert not (run.run_dir / "repair.json").exists()
+    assert not (run_dir / "repair.json").exists()
+
+
+def test_a_marker_with_another_task_hash_is_still_retried(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ledger entry proves another attempt, so the marker's step is retried."""
+    run_dir = _marker_left_for_recorded_b(build, tmp_path, monkeypatch)
+    marker = json.loads((run_dir / "repair.json").read_text())
+    marker["evidence"]["task_sha256"] = "0" * 64
+    (run_dir / "repair.json").write_text(json.dumps(marker))
+    ran: list[str] = []
+
+    def invoke(*_args: Any, **kwargs: Any) -> Any:
+        """Note a step that a harness would run for."""
+        ran.append(str(kwargs.get("sid")))
+        raise Crash
+
+    run = _b_then_c(build, tmp_path)
+    outcome = drive(run, run.pipe, invoke, resume_of(run_dir))
+
+    assert (outcome["state"], ran) == ("repair_pending", [])
+    assert resume_of(run_dir)["current"] == "b"
+    assert json.loads((run_dir / "repair.json").read_text())["step"] == "b"
