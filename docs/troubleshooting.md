@@ -70,7 +70,7 @@ A non-`*_BLOCKED*` signal must carry the nonce appended to the task file, as its
 
 **Cause.** The run directory holds a terminal marker, and a finished run refuses to rerun.
 
-**Fix.** `--fresh` archives the run directory to `<run_dir>.prev-<epoch>` and starts over. A **blocked** run is the exception: it is resumable, so its stale marker is dropped and `--resume` continues.
+**Fix.** `--fresh` archives the run directory to `<run_dir>.prev-<epoch>` and starts over. It refuses a directory with files but none of `run.json`, `resume.json`, `ledger.json` or `harnesses.json`, because no glide run wrote those files; there is no run to archive there, so start without `--fresh`. A **blocked** run is the exception: it is resumable, so its stale marker is dropped and `--resume` continues.
 
 ## `no resume state at <path> (nothing to continue)`
 

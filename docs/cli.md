@@ -45,7 +45,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
 | `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. |
-| `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. |
+| `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. A directory that holds files but no glide run is refused. |
 | `--customize-harness` | Choose each stage's harness before the job starts. |
 | `--reset-rotation` | Delete this pipeline's rotation file and exit. |
 | `--mark-done STEP SIGNAL` | Record `STEP` as finished with `SIGNAL` and advance without invoking any harness. The step's `post_step` hook runs first, and a refusal stops the command. |

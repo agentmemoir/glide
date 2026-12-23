@@ -31,6 +31,7 @@ from glide.recovery import check_resume_shape
 from glide.resumecheck import verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
+from glide.rundir import RUN_MARKERS
 
 # The run's terminal marker.
 RESULT_FILENAME = "run.json"
@@ -227,9 +228,6 @@ def archive_fresh(run: Run, fresh: bool) -> None:
     Args:
         run: The run being started.
         fresh: Whether the operator asked to start over.
-
-    Returns:
-        Nothing.
     """
     if not fresh or not run.run_dir.exists():
         return
@@ -241,7 +239,8 @@ def archive_fresh(run: Run, fresh: bool) -> None:
 
     backup = Path(f"{run.run_dir}.prev-{int(time.time())}")
     backup.mkdir()
-    for child in run.run_dir.iterdir():
+    # The markers go last: a stopped archive must stay a directory --fresh accepts.
+    for child in sorted(run.run_dir.iterdir(), key=lambda c: c.name in RUN_MARKERS):
         if child.name != LOCK_FILENAME:
             shutil.move(str(child), str(backup / child.name))
     note(json.dumps({"fresh": True, "archived": str(backup)}))
