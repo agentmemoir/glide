@@ -28,12 +28,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+from glide.authority import task_files
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL, resume_outputs
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
 from glide.nofollow import nofollow
-from glide.routedecide import route_target, skip_target
+from glide.routedecide import loop_route, route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
 from glide.runlog import latest_run_log, log_text
 from glide.signals import clean_line, find_signal, is_blocked, signal_head
@@ -59,7 +60,7 @@ def mark_done(
         signal: The signal the agent meant to write.
         force: Allow advancing past a ``max_rounds`` loop cap.
         via: Override the recorded provenance, for an automatic repair.
-        repaired_at: When an automatic repair reached this completion.
+        repaired_at: When an automatic repair got here. It routes as the loop does.
 
     Returns:
         The run's result: an advance, or the terminal state it reached.
@@ -98,9 +99,12 @@ def mark_done(
             f"--mark-done: appended signal is not parseable from {log_path}; "
             "refusing to advance"
         )
-    if not blocked and target is not None:
-        target = skip_target(run, step_id, step, {}) or target
-    _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
+    if repaired_at is not None:
+        target = loop_route(run, step_id, step, line)
+    else:
+        if not blocked and target is not None:
+            target = skip_target(run, step_id, step, {}) or target
+        _check_round_cap(run, step_id, step, target, force=force, blocked=blocked)
     routed = "blocked" if blocked else str(target)
     run.hook("post_step", step=step_id, signal=line, routed_to=routed)
 
@@ -286,8 +290,6 @@ def _task_path(run: Any, step_id: str, log_path: Path) -> Path:
         The newest task file, or the log path with a markdown suffix when the step
         has none.
     """
-    from glide.authority import task_files
-
     names = task_files(run.run_dir, step_id)
     return run.run_dir / names[-1] if names else log_path.with_suffix(".md")
 

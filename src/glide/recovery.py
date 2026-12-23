@@ -118,13 +118,20 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
+    if resumed.get("rerun_visit") == {
+        "step": current,
+        "visit": run.visits.get(current),
+    }:
+        # A crash stopped the --from-step rerun visit after it was invoked. Its
+        # journal and its repair route with the exemption that visit had.
+        run.rerun_step = current
     pending = proven_pending(run, current)
     if pending is not None:
         return replay(run, pending, transcript, events)
 
     # A pending or failed repair marker names the step the next tick must retry,
     # even when a crash left the resume state pointing at the routed target.
-    retry = retry_step(run)
+    retry = retry_step(run, current)
     if retry is not None and retry in run.steps:
         current = retry
 

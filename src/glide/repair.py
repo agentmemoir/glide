@@ -17,8 +17,10 @@ ticks.
 A failure at any boundary after the evidence is found records ``failed`` with the
 reason and still returns ``repair_pending``; the next tick reads the marker and
 retries the same step. A crash between the ledger write and the resume rewind is
-covered by reading ``pending`` or ``failed`` at the start of a resume. No
-evidence, or a corrupt marker, keeps the ordinary re-run behaviour.
+covered by reading ``pending`` or ``failed`` at the start of a resume: when the
+ledger holds the repaired completion and the run has moved on, the marker is
+removed and the run continues where it is. No evidence, or a corrupt marker,
+keeps the ordinary re-run behaviour.
 """
 
 from __future__ import annotations
@@ -29,9 +31,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from glide.authority import NONCE_MARKER, task_files
-from glide.errors import Fail, HookFailure
+from glide.authority import NONCE_MARKER, load_ledger, task_files
+from glide.errors import Fail, HookFailure, LoopCapUnrouted
 from glide.jsonio import (
+    maybe_record,
     read_json,
     require_inside,
     require_mapping,
@@ -58,20 +61,37 @@ RETRY_STATUSES = ("pending", "failed")
 _FOOTER_NONCE_RE = re.compile(r" `([^`\s]+)`")
 
 
-def retry_step(run: Any) -> str | None:
+def retry_step(run: Any, current: str) -> str | None:
     """Return the step a pending or failed repair marker names, if any.
+
+    A marker for another step than the one the run is at, whose task hash the
+    ledger entry of its step holds, is a repair that was recorded before the run
+    moved on. It is removed, and the run continues where it is.
 
     Args:
         run: The run being driven.
+        current: The step the resume state names.
 
     Returns:
         The step id, or ``None`` when no marker asks for a retry.
+
+    Raises:
+        Fail: The ledger is unreadable.
     """
     record = read_marker(run)
     if record is None or record.get("status") not in RETRY_STATUSES:
         return None
     step = record.get("step")
-    return step if isinstance(step, str) and step else None
+    if not isinstance(step, str) or not step:
+        return None
+    if step != current:
+        steps = maybe_record((load_ledger(run.run_dir) or {}).get("steps")) or {}
+        entry = maybe_record(steps.get(step)) or {}
+        task_sha = (maybe_record(record.get("evidence")) or {}).get("task_sha256")
+        if isinstance(task_sha, str) and task_sha == entry.get("task_sha256"):
+            clear_marker(run)
+            return None
+    return step
 
 
 def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
@@ -114,9 +134,10 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         record.update(status="ok", error=None, attempted_at=_utc_now())
         write_json_atomic(marker_path(run), record)
         clear_marker(run)
-    except HookFailure:
-        # The post_step hook refused the completion. The step stays open and no
-        # retry is queued, so the next resume runs the hook again.
+    except (HookFailure, LoopCapUnrouted):
+        # The post_step hook refused the completion, or the step is at its round
+        # cap with no on_exhausted. The step stays open and no retry is queued, so
+        # the next resume stops at the same place, as the routing loop does.
         clear_marker(run)
         raise
     except (Fail, OSError) as err:

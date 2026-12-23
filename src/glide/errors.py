@@ -45,6 +45,14 @@ class HarnessUnavailable(Fail):
         )
 
 
+class LoopCapUnrouted(Fail):
+    """A step reached its round cap and declares no ``on_exhausted``.
+
+    A pipeline error. An automatic repair lets it stop the resume as it stops the
+    routing loop, and queues no retry for it.
+    """
+
+
 class Aborted(Fail):
     """The operator declined a prompt; nothing was started.
 

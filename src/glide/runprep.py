@@ -95,11 +95,10 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     want_from = getattr(args, "from_step", None)
     if want_from and want_from not in run.steps:
         raise Fail(f"--from-step {want_from!r} resolves to no step")
-    if getattr(args, "fresh", False) and not (
-        getattr(args, "resume", False) or want_from
-    ):
+    wanted = getattr(args, "resume", False) or want_from
+    if getattr(args, "fresh", False) and not wanted:
         return None
-    if not (getattr(args, "resume", False) or want_from or path.is_file()):
+    if not (wanted or path.is_file()):
         return None
     if not path.is_file():
         raise Fail(f"no resume state at {path} (nothing to continue)")
@@ -107,6 +106,7 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     resumed = require_mapping(
         decoded, "resume.json", f"resume.json is not a mapping: {path}"
     )
+    resumed.pop("rerun", None)  # only --from-step names a rerun, never the file
     check_resume_shape(run, resumed, path)
     verify_resume(run, resumed)
     if want_from:

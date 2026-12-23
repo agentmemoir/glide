@@ -17,7 +17,7 @@ from glide.commit import KIND_TERMINAL, clear_pending, read_pending
 from glide.errors import Fail
 from glide.jsonio import read_json
 from glide.repair import task_snapshot
-from glide.routedecide import decide
+from glide.routedecide import loop_route
 from glide.runlog import MIRROR_NOTE, MIRROR_SUFFIX, log_text, mirror_signal
 from glide.signals import find_signal, is_blocked, signal_head
 
@@ -116,8 +116,7 @@ def _proven_route(run: Any, pending: dict[str, Any], current: str) -> str:
         text += MIRROR_NOTE.format(signal=signal, capture=capture)
     if pending.get("output") != text:
         raise Fail("its output is not the step's run log")
-    decision = decide(run, step_id, step, signal, {})
-    routed = str(decision.get("state", decision.get("target")))
+    routed = loop_route(run, step_id, step, signal)
     if pending.get("kind") == KIND_TERMINAL:
         claimed = pending.get("terminal_state")
     else:

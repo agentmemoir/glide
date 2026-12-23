@@ -59,7 +59,7 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 `--from-step STEP` resumes at a named step, and only after proving that every *dominator* of that step—a step every path to it must pass through—has a completion record. Jumping to a step whose inputs were never produced would run it with no evidence that the work it depends on happened.
 
-The visit that reruns the named step is not held to that step's round cap, so the rerun runs even when earlier visits reached it. Every later visit counts against the cap again.
+The visit that reruns the named step is not held to that step's round cap, so the rerun runs even when earlier visits reached it. Every later visit counts against the cap again. The pre-invocation `resume.json` names the exempt visit as `rerun_visit`, so a resume after a crash of that visit records its completion with the exemption.
 
 A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so its stale terminal marker is dropped and the run continues.
 
