@@ -160,6 +160,14 @@ def file_size(path: Path) -> int:
         return -1
 
 
+# What a step's recorded output holds after the log text when the signal was seen on
+# the harness console only.
+MIRROR_NOTE = (
+    "\n[signal observed on the harness console, not in the run log: {signal}]\n"
+    "Full console capture: {capture}\n"
+)
+
+
 def read_log(log_path: Path) -> str:
     """Read a run log, refusing one that is empty.
 
@@ -214,6 +222,7 @@ __all__ = [
     "TAIL_BYTES",
     "file_size",
     "latest_run_log",
+    "MIRROR_NOTE",
     "log_text",
     "mirror_signal",
     "read_log",

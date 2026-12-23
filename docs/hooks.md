@@ -19,7 +19,7 @@ A signal means SIGINT, SIGTERM or SIGHUP. The last two are what a kill or a clos
 
 The set is **closed**. Adding a point is an engine change, not a config edit. An open-ended set would let a host invent a moment the engine never promised to honour, and a typo in a point name would disable a gate silently. Both are why an unknown point is refused.
 
-`post_step` also runs before `--mark-done` records a step and before automatic repair records one, so a step is recorded done only after its hook passes.
+`post_step` also runs before `--mark-done` records a step, before automatic repair records one, and before a resume replays the crash journal, so a step is recorded done only after its hook passes.
 
 Which points *gate* and which are only *recorded* is fixed by the engine, not chosen by the host. A gate is a promise: a run that continued past `pre_run` would be doing something the host did not permit, and a step recorded complete before its own `post_step` ran has been recorded on incomplete evidence. A recorded point cannot change the outcome—a notification that failed did not un-complete the run —but it is still recorded, so a broken notification is visible rather than silent.
 

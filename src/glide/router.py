@@ -45,6 +45,7 @@ from glide.routelog import (
     transcript_row,
     write_resume,
 )
+from glide.runlog import MIRROR_NOTE
 from glide.signals import find_signal, last_line
 
 # Bytes of entropy in a per-invocation nonce. Eight hex characters: enough that a
@@ -292,10 +293,7 @@ def read_signal(
         # describes exactly what was stored.
         signal = str(meta["mirror_signal"])
         via_mirror = True
-        output = (
-            f"{output}\n[signal observed on the harness console, not in the run "
-            f"log: {signal}]\nFull console capture: {meta.get('tui_log')}\n"
-        )
+        output += MIRROR_NOTE.format(signal=signal, capture=meta.get("tui_log"))
     if signal is None:
         raise Fail(
             f"step {step_id}: missing expected signal; last line was: "

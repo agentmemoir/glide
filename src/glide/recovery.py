@@ -34,6 +34,7 @@ from glide.commit import (
     read_pending,
 )
 from glide.errors import Fail
+from glide.journalproof import proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
 from glide.repair import (
@@ -72,7 +73,7 @@ def restore(
     """
     if resumed is None:
         run.seed_rotation()
-        pending = read_pending(run.run_dir)
+        pending = proven_pending(run, pipe.start)
         return None if pending is None else replay(run, pending, transcript, events)
     snapshot = maybe_record(resumed)
     if snapshot is None or (
@@ -89,10 +90,8 @@ def restore(
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
     if current in pipe.ends:
-        # An edge into an end state finished the run; a pending commit replays first.
-        pending = read_pending(run.run_dir)
-        if pending is not None:
-            return replay(run, pending, transcript, events)
+        # An edge into an end state finished the run, so no commit is left to replay.
+        proven_pending(run, current)
         verify_ledger(run, run.outputs, None)
         return result(run, current, transcript, events)
 
@@ -119,7 +118,7 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
-    pending = read_pending(run.run_dir)
+    pending = proven_pending(run, current)
     if pending is not None:
         return replay(run, pending, transcript, events)
 
@@ -226,7 +225,6 @@ def replay(
     Raises:
         Fail: The pending commit could not be applied.
     """
-    _check_targets(run, pending)
     after = apply_pending(run, pending, _note, run.save_rotation)
     clear_pending(run.run_dir)
     transcript[:] = list(after.get("transcript", []))
@@ -241,29 +239,6 @@ def replay(
         verify_ledger(run, run.outputs, None)
         return result(run, current, transcript, events)
     return current
-
-
-def _check_targets(run: Any, pending: dict[str, Any]) -> None:
-    """Refuse a pending commit that names a step or end state this pipeline lacks.
-
-    Args:
-        run: The run being driven.
-        pending: The pending commit, shape already checked.
-
-    Raises:
-        Fail: The step, the resume target or the terminal state is unknown.
-    """
-    if pending["step"] not in run.steps:
-        raise Fail(f"pending commit names unknown step {pending['step']!r}")
-    current = pending["resume_after"].get("current")
-    if current not in (*run.steps, *run.pipe.ends):
-        raise Fail(f"pending commit resumes at an unknown target {current!r}")
-    if pending.get("kind") == KIND_TERMINAL and (
-        pending.get("terminal_state") not in run.pipe.ends
-    ):
-        raise Fail(
-            f"pending commit ends at an unknown state {pending.get('terminal_state')!r}"
-        )
 
 
 def already_completed(

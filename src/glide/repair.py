@@ -144,7 +144,7 @@ def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         not completion, and a signal without the task snapshot's nonce is not
         proof that the current attempt finished.
     """
-    snapshot = _task_snapshot(run, step_id)
+    snapshot = task_snapshot(run, step_id)
     if snapshot is None:
         return None
     task_path, nonce = snapshot
@@ -177,7 +177,7 @@ def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     }
 
 
-def _task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
+def task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
     """Return the newest task snapshot and its nonce, when it has one.
 
     A legacy task file written before nonces existed has no footer; it returns
@@ -252,4 +252,5 @@ __all__ = [
     "read_marker",
     "repair_from_evidence",
     "retry_step",
+    "task_snapshot",
 ]
