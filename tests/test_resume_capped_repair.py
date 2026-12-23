@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,7 +21,7 @@ from glide.commit import read_pending
 from glide.errors import Fail
 from glide.markdone import mark_done
 from glide.router import drive
-from glide.runprep import rebase_on_step
+from glide.runprep import load_resume, rebase_on_step
 from test_authority import build_run
 
 # `loop` routes to itself and is capped at two rounds.
@@ -89,13 +90,17 @@ def _resumes(build: Any, root: Path, steps: dict[str, Any], rounds: int) -> Any:
     return states, ran
 
 
-def test_a_capped_step_with_a_changed_log_ends_at_on_exhausted(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Trigger 1: the journal no longer matches the log, so the repair ends the run."""
+def _loop_crashed_at_its_cap(
+    build: Any, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Stop `loop` after the journal of its capped second round is written.
+
+    Returns:
+        The run directory.
+    """
     from glide import routelog
 
-    run = _run(build, tmp_path, LOOP, 2)
+    run = _run(build, root, LOOP, 2)
     real = routelog.apply_pending
     calls: list[int] = []
 
@@ -109,7 +114,15 @@ def test_a_capped_step_with_a_changed_log_ends_at_on_exhausted(
         with pytest.raises(Crash):
             drive(run, run.pipe, stub_invoke())
     assert read_pending(run.run_dir) is not None
-    with (run.run_dir / "loop-task-r2.log").open("a") as log:
+    return Path(run.run_dir)
+
+
+def test_a_capped_step_with_a_changed_log_ends_at_on_exhausted(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trigger 1: the journal no longer matches the log, so the repair ends the run."""
+    run_dir = _loop_crashed_at_its_cap(build, tmp_path, monkeypatch)
+    with (run_dir / "loop-task-r2.log").open("a") as log:
         log.write("one more line\n")
 
     states, ran = _resumes(build, tmp_path, LOOP, 2)
@@ -117,7 +130,22 @@ def test_a_capped_step_with_a_changed_log_ends_at_on_exhausted(
     assert states[-1] == "rejected"
     assert states.count("repair_pending") <= 1
     assert ran == []
-    assert ledger_of(run.run_dir)["steps"]["loop"]["routed_to"] == "rejected"
+    assert ledger_of(run_dir)["steps"]["loop"]["routed_to"] == "rejected"
+
+
+def test_a_failed_marker_from_an_earlier_tick_is_repaired(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run left with a dropped journal and a failed marker finishes too."""
+    run_dir = _loop_crashed_at_its_cap(build, tmp_path, monkeypatch)
+    (run_dir / ".pending-commit.json").unlink()
+    marker = {"status": "failed", "step": "loop", "error": "step is at max_rounds"}
+    (run_dir / "repair.json").write_text(json.dumps(marker))
+
+    states, ran = _resumes(build, tmp_path, LOOP, 2)
+
+    assert (states, ran) == (["repair_pending", "rejected"], [])
+    assert not (run_dir / "repair.json").exists()
 
 
 def test_a_capped_step_with_no_on_exhausted_stops_with_the_loop_error(
@@ -219,3 +247,19 @@ def test_mark_done_without_force_still_refuses_at_the_cap(
     with pytest.raises(Fail, match=r"is at max_rounds \(1\)"):
         mark_done(run, "b", signal)
     assert ledger_of(run_dir)["steps"]["b"]["visits"] == 1
+
+
+def test_a_rerun_named_by_the_resume_file_is_not_taken(
+    build: Any, tmp_path: Path
+) -> None:
+    """Only ``--from-step`` names a rerun; the key in the file is dropped on load."""
+    run = _run(build, tmp_path, CHAIN, 1)
+    assert drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))["state"] == "blocked"
+    saved = {**resume_of(run.run_dir), "rerun": "c"}
+    (run.run_dir / "resume.json").write_text(json.dumps(saved))
+
+    plain = load_resume(run, SimpleNamespace(resume=True, from_step=None, fresh=False))
+    named = load_resume(run, SimpleNamespace(resume=True, from_step="b", fresh=False))
+
+    assert plain is not None and "rerun" not in plain
+    assert named is not None and named["rerun"] == "b"
