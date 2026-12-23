@@ -88,13 +88,13 @@ def test_overlay_all_missing_stops_without_plan_files(
 def test_resume_keeps_saved_overlay_options_and_names(
     build: Any, tmp_path: Path
 ) -> None:
-    """A new local list cannot change the map for a partly completed run."""
+    """A new local list cannot change the map while it still declares the choice."""
     run = build_run(build, {"s": one_step()}, tmp_path)
     run.overlay = Overlay(stages={"s": [LOCAL]}, names={LOCAL: "Local Model"})
     plan, _ = plan_harnesses(run, lookup=always("opencode"))
     save_plan(run.run_dir, plan)
     saved = (run.run_dir / "harnesses.json").read_bytes()
-    run.overlay = Overlay(stages={"s": [HARNESS_C]}, names={LOCAL: "Renamed"})
+    run.overlay = Overlay(stages={"s": [HARNESS_C, LOCAL]}, names={LOCAL: "Renamed"})
     resumed, changed = plan_harnesses(run, lookup=always("opencode"))
     # The derivation marks a kept choice as "saved" provenance, so the resumed
     # entry differs from the decided one by that field alone.
@@ -105,8 +105,8 @@ def test_resume_keeps_saved_overlay_options_and_names(
     assert run.display_name("s", LOCAL) == "Local Model"
     assert run.display_any(LOCAL) == "Local Model"
     run.overlay = None
-    removed, _changed = plan_harnesses(run, lookup=always("opencode"))
-    assert removed == resumed
+    with pytest.raises(Fail, match="is not declared for this step"):
+        plan_harnesses(run, lookup=always("opencode"))
     run.overlay = Overlay(stages={"s": [HARNESS_C]})
     fresh, changed = plan_harnesses(run, fresh=True, lookup=always("cmd"))
     assert fresh["steps"]["s"]["harness"] == HARNESS_C
@@ -194,7 +194,7 @@ def test_resume_rejects_malformed_saved_overlay_entry(
 def test_resume_honors_a_harness_only_edit(build: Any, tmp_path: Path) -> None:
     """An edited harness wins even with a stale index and no display edit."""
     run = build_run(build, {"s": one_step()}, tmp_path)
-    run.overlay = Overlay(stages={"s": [LOCAL]})
+    run.overlay = Overlay(stages={"s": [LOCAL, HARNESS_B]})
     plan, _ = plan_harnesses(run, lookup=always("opencode"))
     plan["steps"]["s"]["harness"] = HARNESS_B
     save_plan(run.run_dir, plan)

@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A harness in a saved `harnesses.json` runs only when the step's stage file or the harness overlay lists it. Any other id stops the run before the step starts, with one line that says how to declare it.
 - glide writes no file through a symbolic link in the run directory or the state directory. A task or resume prompt replaces the link, a linked run lock, rotation lock, run log or console capture stops with a config error, and a linked reminder log or usage file is left alone.
 - A hook, probe, model listing or usage reader that passes its deadline is stopped together with every process it started. A hook runs in its own session, so it has no terminal. The record of a hook and its errors name the program and the hash of the whole command, and leave the arguments out.
 - Only a log line whose first word is `BLOCKED` or ends in `_BLOCKED` ends a step as blocked, so a progress line that starts with `UNBLOCKED` no longer does. A poll reads the last 1 MiB of the run log instead of all of it, leading journal segments are removed in one pass, and a required artifact above 64 MiB counts as having content without being read.

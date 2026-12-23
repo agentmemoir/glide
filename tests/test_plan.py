@@ -99,14 +99,13 @@ class TestSavedHarnessAuthority:
         with pytest.raises(Fail, match="install opencode"):
             planned_entry("s", opts, 0, recorded, always("agy"))
 
-    def test_a_dropped_id_still_runs_with_a_derived_option(self) -> None:
-        """A pipeline edit that dropped the id must not drop the saved choice."""
+    def test_a_dropped_id_stops_instead_of_changing_the_model(self) -> None:
+        """A pipeline edit that dropped the id needs a decision, not a guess."""
         recorded = plan_entry("s", options(HARNESS_A, HARNESS_B), 0, always("opencode"))
-        entry = planned_entry(
-            "s", options(HARNESS_B), 0, recorded, lambda name: f"/stub/{name}"
-        )
-        assert entry["harness"] == HARNESS_A
-        assert [o["harness"] for o in entry["options"]] == [HARNESS_B, HARNESS_A]
+        with pytest.raises(Fail, match="is not declared for this step"):
+            planned_entry(
+                "s", options(HARNESS_B), 0, recorded, lambda name: f"/stub/{name}"
+            )
 
     @pytest.mark.parametrize(
         "recorded",

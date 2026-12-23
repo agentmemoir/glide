@@ -71,18 +71,15 @@ class TestHarnessOnlyEdit:
         entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, found)
         assert entry["display"] == f"Display {HARNESS_A}"
 
-    def test_a_non_declared_id_keeps_the_saved_display(self) -> None:
-        """With no stage or overlay name, the saved display, else the id, wins."""
+    def test_a_declared_id_outside_the_options_brings_its_own_option(self) -> None:
+        """An id the run declares elsewhere is added with its declared name."""
+        recorded = {"harness": HARNESS_B, "display": "Mine"}
         entry = derive_saved_entry(
-            "s", {"harness": HARNESS_B}, options(HARNESS_A), found
+            "s", recorded, options(HARNESS_A), found, declared=options(HARNESS_B)
         )
         assert entry is not None
-        assert entry["display"] == HARNESS_B
-        named = derive_saved_entry(
-            "s", {"harness": HARNESS_B, "display": "Mine"}, options(HARNESS_A), found
-        )
-        assert named is not None
-        assert named["display"] == "Mine"
+        assert (entry["display"], entry["index"]) == (f"Display {HARNESS_B}", 1)
+        assert entry["options"] == stored_options(options(HARNESS_A, HARNESS_B))
 
     def test_an_operator_pick_stays_operator(self) -> None:
         """The derivation must not overwrite who chose the harness."""
@@ -90,19 +87,10 @@ class TestHarnessOnlyEdit:
         entry = planned_entry("s", options(HARNESS_A, HARNESS_B), 0, recorded, found)
         assert entry["selected_by"] == "operator"
 
-    def test_a_non_declared_id_runs_with_one_warning(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        """A registry-valid id the stage omits still runs, warned once."""
-        first = planned_entry("s", options(HARNESS_A), 0, {"harness": HARNESS_B}, found)
-        assert first["harness"] == HARNESS_B
-        second = planned_entry(
-            "s", options(HARNESS_A), 0, {"harness": HARNESS_B}, found
-        )
-        assert second["harness"] == HARNESS_B
-        err = capsys.readouterr().err
-        assert err.count("not declared by the stage") == 1
-        assert HARNESS_B in err and "s" in err
+    def test_a_non_declared_id_stops(self) -> None:
+        """A registry-valid id the run does not declare never runs."""
+        with pytest.raises(Fail, match=r"plan: saved s: .* is not declared for this"):
+            planned_entry("s", options(HARNESS_A), 0, {"harness": HARNESS_B}, found)
 
     def test_an_overlay_entry_keeps_its_saved_options(self) -> None:
         """The caller's option list, not a re-decision, feeds the derivation."""

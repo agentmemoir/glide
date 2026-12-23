@@ -11,9 +11,9 @@ The map lives in ``<run_dir>/harnesses.json``. The saved ``harness`` string is
 the authority: an owner edit is honored at the next step boundary, with every
 other entry field derived from it. An unknown id warns once and holds the last
 good harness; with no last good harness at all, it stops with one exact line.
-Bad JSON, a wrong shape, or a missing chosen binary stops the run
-with one exact fix line, because replanning would switch a stage's model after
-part of it already ran.
+Bad JSON, a wrong shape, a harness the run does not declare for the step, or a
+missing chosen binary stops the run with one exact fix line, because replanning
+would switch a stage's model after part of it already ran.
 
 :mod:`glide.planentry` decides one step's entry. :mod:`glide.planstore` owns
 the file. :mod:`glide.planprompt` owns the interactive choice.
@@ -42,6 +42,7 @@ from glide.planstore import (  # noqa: F401 - re-exported for callers of glide.p
     load_plan,
     plan_path,
     save_plan,
+    saved_harness,
 )
 
 # The top-level plan keys compared to decide whether a save is needed.
@@ -92,6 +93,12 @@ class StepSource(Protocol):
         Returns:
             One option mapping per declared harness id.
         """
+        ...
+
+    def declared_options(
+        self, step_id: str, lookup: Callable[[str], str | None]
+    ) -> list[dict[str, Any]]:
+        """Return an option for every id the overlay or the stage file lists."""
         ...
 
 
@@ -157,6 +164,7 @@ def decide_plan(
                 lookup,
                 label=saved_path,
                 hold=hold_steps.get(sid),
+                declared=run.declared_options(sid, lookup),
             )
             for sid in run.steps
         },
@@ -175,11 +183,10 @@ def saved_options(
 ) -> list[dict[str, Any]]:
     """Keep saved overlay choices while refreshing their live availability.
 
-    Only the option that matches the saved harness is trusted further by the
-    derivation; an unused option that fails harness validation is warned once
-    and dropped, so one typo'd saved entry cannot stop a run that does not
-    need it. A harness-only edit may remove the option list entirely; the
-    stage's own list then feeds the derivation.
+    A saved option is evidence of a name and an order, never a declaration. An
+    unused one that fails validation, or that the run does not declare for the
+    step, is warned once and dropped. With no saved option left, the run's own
+    list feeds the derivation.
 
     Args:
         run: The run to plan for.
@@ -192,9 +199,8 @@ def saved_options(
         One option mapping per kept harness id.
 
     Raises:
-        Fail: A saved entry is not an object, or an option is present but
-            lacks harness and display strings, or the saved options list is
-            present but empty.
+        Fail: A saved entry is not an object, an option lacks harness and display
+            strings, or the saved options list is empty.
     """
     if step_id not in recorded:
         return run.options(step_id, lookup)
@@ -210,6 +216,7 @@ def saved_options(
         raise Fail(f"{prefix}saved {step_id} options must be a nonempty list")
     label = f"{saved_path}: saved {step_id}" if saved_path else f"saved {step_id}"
     chosen = entry.get("harness")
+    declared = {option["harness"] for option in run.declared_options(step_id, lookup)}
     result: list[dict[str, Any]] = []
     for item in cast("list[object]", options):
         option = maybe_record(item)
@@ -220,9 +227,11 @@ def saved_options(
         harness = str(option["harness"])
         try:
             validate_harness(harness, f"plan: {label} option")
+            if harness not in declared:
+                raise Fail("it is not declared for this step")
         except Fail as err:
-            # The chosen id is handled by the derivation: it warns once and
-            # holds the last good harness instead of failing the run.
+            # The chosen id is handled by the derivation, which holds the last
+            # good harness for an unknown id and stops on an undeclared one.
             if harness != chosen:
                 _warn_once(
                     f"plan: {label}: saved option {harness!r} failed validation "
@@ -237,31 +246,7 @@ def saved_options(
                 "available": is_harness_available(harness, lookup),
             }
         )
-    return result
-
-
-def saved_harness(run_dir: Path | None, step_id: str) -> str | None:
-    """Return a step's saved harness string, for readers that need only that.
-
-    A post-run tool or estimate reader reads the same saved map the driver
-    used and never re-decides from rotation. A missing map or step yields
-    ``None``; an unusable map raises the same one line a driver read raises.
-
-    Args:
-        run_dir: The run directory.
-        step_id: The step id.
-
-    Returns:
-        The saved harness id, or ``None`` when there is none.
-    """
-    saved = load_plan(run_dir)
-    if saved is None:
-        return None
-    steps = maybe_record(saved.get("steps"))
-    entry = maybe_record(steps.get(step_id)) if steps is not None else None
-    if entry is None or not isinstance(entry.get("harness"), str):
-        return None
-    return str(entry["harness"])
+    return result or run.options(step_id, lookup)
 
 
 def plan_harnesses(
