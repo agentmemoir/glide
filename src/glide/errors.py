@@ -88,7 +88,7 @@ class HookMissing(HookFailure):
 
         Args:
             point: The lifecycle point that declared it.
-            command: The command as written in config.
+            command: The program the hook starts, without its arguments.
             detail: The operating system's reason.
         """
         super().__init__(point, 127, f"{command!r} could not be run: {detail}")
@@ -110,7 +110,7 @@ class HookRefused(HookFailure):
 
         Args:
             point: The lifecycle point that declared it.
-            command: The command as written in config.
+            command: The program the hook starts, without its arguments.
             detail: The operating system's reason.
         """
         super().__init__(point, 126, f"{command!r} was refused execution: {detail}")

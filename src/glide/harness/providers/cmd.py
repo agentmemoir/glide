@@ -27,6 +27,7 @@ from pathlib import Path
 
 from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 from glide.harness.usage import Usage
+from glide.procgroup import run_bounded
 
 # Command Code's binary, named once because its model-catalog probe and its live
 # probe both invoke it directly.
@@ -126,17 +127,12 @@ def cmd_catalog_models() -> set[str] | None:
         which callers report as *skipped*, never as a failure.
     """
     try:
-        result = subprocess.run(
-            [CMD_BINARY, "--list-models"],
-            capture_output=True,
-            text=True,
-            timeout=CMD_PROBE_TIMEOUT_S,
-        )
+        result = run_bounded([CMD_BINARY, "--list-models"], CMD_PROBE_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode != 0:
         return None
-    return cmd_catalog_ids(result.stdout)
+    return cmd_catalog_ids(result.stdout.decode(errors="replace"))
 
 
 def _cmd_probe(model: str, effort: str | None) -> str | None:
@@ -156,16 +152,10 @@ def _cmd_probe(model: str, effort: str | None) -> str | None:
     probe.append("Reply with exactly: SELFTEST_OK")
     env = dict(os.environ, CMD_LOCAL_ONLY="1")
     try:
-        result = subprocess.run(
-            probe,
-            capture_output=True,
-            text=True,
-            timeout=CMD_PROBE_TIMEOUT_S,
-            env=env,
-        )
+        result = run_bounded(probe, CMD_PROBE_TIMEOUT_S, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    out = f"{result.stdout}\n{result.stderr}"
+    out = b"\n".join((result.stdout, result.stderr)).decode(errors="replace")
     low = out.lower()
     if CMD_LOCAL_ONLY_REFUSAL in low:
         return None

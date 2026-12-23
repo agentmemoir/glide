@@ -36,6 +36,7 @@ from glide.hooks import (
     HookSet,
     command_hash,
 )
+from glide.procgroup import run_bounded
 
 # The environment prefix every hook sees.
 ENV_PREFIX = "GLIDE_"
@@ -56,8 +57,11 @@ class HookRecord:
 
     Attributes:
         point: The lifecycle point.
-        command: The command, as an argument list.
-        command_sha256: The short hash from :func:`command_hash`.
+        command: The program that was declared, as a one-item list, or empty when
+            the point has none. Its arguments are left out, because one can hold
+            a token.
+        command_sha256: The short hash of the whole command, from
+            :func:`command_hash`.
         source: ``"pipeline"`` or ``"override"``.
         exit_code: The command's exit status, or ``None`` when it never ran.
         duration_ms: Wall-clock milliseconds the command took.
@@ -187,29 +191,26 @@ def _spawn(
     Raises:
         HookRefused: The kernel refused to start the command.
         HookMissing: The command was not found.
-        HookFailure: The command passed its deadline and was killed.
+        HookFailure: The command passed its deadline and was stopped, with
+            everything it started.
     """
+    # An error names the program only. An argument can hold a token, and the text
+    # goes to the run's record and to stdout.
+    timeout = INTERRUPT_TIMEOUT_S if point == "on_interrupt" else HOOK_TIMEOUT_S
     try:
-        result = subprocess.run(  # noqa: S603 - argv list, never a shell string
-            list(argv),
-            cwd=str(cwd),
-            env=hook_environment(context, base_env),
-            capture_output=True,
-            text=True,
-            timeout=INTERRUPT_TIMEOUT_S if point == "on_interrupt" else HOOK_TIMEOUT_S,
-            check=False,
+        result = run_bounded(
+            argv, timeout, cwd=cwd, env=hook_environment(context, base_env)
         )
     except PermissionError as err:
         # The kernel refused to start an existing command. On a filesystem mounted
         # `noexec` that is the whole story, and it is not a missing command.
-        raise HookRefused(point, " ".join(argv), str(err)) from err
-    except FileNotFoundError as err:
-        raise HookMissing(point, " ".join(argv), str(err)) from err
+        raise HookRefused(point, argv[0], str(err)) from err
     except subprocess.TimeoutExpired as err:
-        raise HookFailure(point, TIMEOUT_EXIT, f"exceeded its deadline: {err}") from err
+        detail = f"{argv[0]!r} exceeded its deadline of {timeout:g} s"
+        raise HookFailure(point, TIMEOUT_EXIT, detail) from err
     except OSError as err:
-        raise HookMissing(point, " ".join(argv), str(err)) from err
-    return result.returncode, result.stderr
+        raise HookMissing(point, argv[0], str(err)) from err
+    return result.returncode, result.stderr.decode(errors="replace")
 
 
 def _timed(
@@ -236,7 +237,7 @@ def _timed(
     """
     return HookRecord(
         point=point,
-        command=list(argv),
+        command=list(argv[:1]),
         command_sha256=command_hash(argv),
         source=source,
         exit_code=exit_code,
@@ -283,7 +284,7 @@ def _skipped(point: str, argv: Argv, source: str) -> HookRecord:
     """
     return HookRecord(
         point=point,
-        command=list(argv),
+        command=list(argv[:1]),
         command_sha256=command_hash(argv),
         source=source,
         skipped=True,

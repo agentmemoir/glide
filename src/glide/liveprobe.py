@@ -20,6 +20,7 @@ from typing import Any
 from glide.checkresult import check
 from glide.harness.launch import resolve_harness
 from glide.harness.providers import provider_for
+from glide.procgroup import run_bounded
 
 # The live probe waits for one word, so it gets a generous budget. It spends.
 LIVE_PROBE_TIMEOUT_S = 300
@@ -50,17 +51,12 @@ def probe(harness: str) -> dict[str, Any]:
             f"{harness} live probe", None, "no non-interactive probe for this CLI"
         )
     try:
-        result = subprocess.run(
-            command + [PROBE_PROMPT],
-            capture_output=True,
-            text=True,
-            timeout=LIVE_PROBE_TIMEOUT_S,
-            check=False,
-        )
+        result = run_bounded([*command, PROBE_PROMPT], LIVE_PROBE_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as err:
         return check(f"{harness} live probe", False, f"{type(err).__name__}: {err}")
-    ok = PROBE_WORD in result.stdout
-    return check(f"{harness} live probe", ok, result.stdout.strip()[:120])
+    answer = result.stdout.decode(errors="replace")
+    ok = PROBE_WORD in answer
+    return check(f"{harness} live probe", ok, answer.strip()[:120])
 
 
 def probe_all(harnesses: list[str]) -> list[dict[str, Any]]:

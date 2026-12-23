@@ -110,8 +110,8 @@ One entry per hook invocation, in the order the points were reached.
 | key | meaning |
 |---|---|
 | `point` | The lifecycle point, such as `pre_run`. |
-| `command` | The command that was run. |
-| `command_sha256` | Its hash. |
+| `command` | The program of the hook, as a one-item list. Its arguments are left out. |
+| `command_sha256` | The hash of the whole command, arguments included. |
 | `source` | Where the command was declared. |
 | `exit_code` | Its exit status. |
 | `duration_ms` | How long it took. |

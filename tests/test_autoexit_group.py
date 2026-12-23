@@ -28,7 +28,7 @@ HARNESS = (
 )
 
 
-def _gone(pid: int) -> bool:
+def process_gone(pid: int) -> bool:
     """Return whether a process has exited, zombies included."""
     try:
         os.kill(pid, 0)
@@ -43,13 +43,14 @@ def _gone(pid: int) -> bool:
     return state.startswith("Z")
 
 
-def _wait_gone(pid: int, seconds: float = 10.0) -> bool:
+def wait_gone(pid: int, seconds: float = 10.0) -> bool:
+    """Return whether a process exits within some seconds."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if _gone(pid):
+        if process_gone(pid):
             return True
         time.sleep(0.05)
-    return _gone(pid)
+    return process_gone(pid)
 
 
 @pytest.mark.parametrize("own_session", [False, True])
@@ -68,9 +69,9 @@ def test_terminate_stops_the_children_of_the_harness(own_session: bool) -> None:
     child = int(proc.stdout.readline())
     try:
         terminate(proc)
-        assert _wait_gone(child), "the harness child is still running"
+        assert wait_gone(child), "the harness child is still running"
     finally:
-        if not _gone(child):
+        if not process_gone(child):
             os.kill(child, 9)
         if proc.poll() is None:
             proc.kill()
@@ -91,9 +92,9 @@ def test_reap_closes_the_children_of_a_lingering_pty_harness(
     child = int(proc.stdout.readline())
     try:
         ptysession.reap(proc)
-        assert _wait_gone(child), "the harness child is still running"
+        assert wait_gone(child), "the harness child is still running"
     finally:
-        if not _gone(child):
+        if not process_gone(child):
             os.kill(child, 9)
         if proc.poll() is None:
             proc.kill()

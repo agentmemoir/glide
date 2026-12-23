@@ -45,6 +45,7 @@ from glide.harness.usage_cmd import (
     cmd_project_slug,
     read_cmd,
 )
+from glide.procgroup import run_bounded
 
 # Every subprocess call is bounded, and the whole read is bounded too. A hung or
 # wedged CLI must not hold a finished run open: the per-call timeout caps one
@@ -75,12 +76,7 @@ def _run(
     if timeout <= 0:
         return None
     try:
-        result = subprocess.run(
-            argv,
-            capture_output=True,
-            timeout=timeout,
-            cwd=str(cwd) if cwd else None,
-        )
+        result = run_bounded(argv, timeout, cwd=cwd)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode != 0 or len(result.stdout) > MAX_EXPORT_BYTES:
@@ -114,12 +110,8 @@ def _run_to_file(
         target = Path(scratch) / "out.json"
         try:
             with target.open("wb") as handle:
-                result = subprocess.run(
-                    argv,
-                    stdout=handle,
-                    stderr=subprocess.DEVNULL,
-                    timeout=timeout,
-                    cwd=str(cwd) if cwd else None,
+                result = run_bounded(
+                    argv, timeout, cwd=cwd, stdout=handle, stderr=subprocess.DEVNULL
                 )
         except (OSError, subprocess.TimeoutExpired):
             return None
