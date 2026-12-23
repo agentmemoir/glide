@@ -36,6 +36,7 @@ from glide.errors import Aborted, Fail
 from glide.harness.registry import harness_lookup
 from glide.interruptsig import interrupt_on_signals
 from glide.migration import audit, migrate
+from glide.nesting import parse_json
 from glide.outcomerecord import write_failed_outcome, write_outcome
 from glide.plan import decide_plan, plan_harnesses, render_plan
 from glide.plankeep import preserve_owner_edit, repair_staged_plan, restore_staged_plan
@@ -288,8 +289,7 @@ def _decide_preserved(
 ) -> dict[str, Any]:
     """Re-decide a preserved owner map, filling only missing fields.
 
-    The kept map's harness strings and present step entries stay; missing
-    derived fields are filled, which is fill-gaps rather than never-re-decide.
+    The kept map's harness strings and step entries stay; missing fields are filled.
 
     Args:
         run: The run being started over.
@@ -306,8 +306,8 @@ def _decide_preserved(
     if path is None:
         raise Fail("plan: the run has no run directory to keep a harness map in")
     try:
-        saved = checked_plan(json.loads(preserved), path)
-    except (ValueError, RecursionError) as err:
+        saved = checked_plan(parse_json(preserved), path)
+    except ValueError as err:
         raise Fail(
             f"plan: fix {path}: the kept harness map does not parse ({err})"
         ) from err

@@ -9,6 +9,7 @@ file readable and writable at the same depths everywhere.
 
 from __future__ import annotations
 
+import json
 from typing import cast
 
 # Far above any record glide writes, and low enough that every supported
@@ -37,3 +38,23 @@ def check_nesting(value: object) -> None:
         if depth > MAX_NESTING:
             raise ValueError(f"nested deeper than {MAX_NESTING} levels")
         pending.extend((child, depth + 1) for child in children)
+
+
+def parse_json(raw: str | bytes) -> object:
+    """Decode JSON state text, with every unusable text as one error type.
+
+    Args:
+        raw: The file's text or bytes.
+
+    Returns:
+        The decoded value, nested no deeper than :data:`MAX_NESTING`.
+
+    Raises:
+        ValueError: The text does not parse, or is nested too deeply.
+    """
+    try:
+        value: object = json.loads(raw)
+    except RecursionError as err:
+        raise ValueError(str(err)) from err
+    check_nesting(value)
+    return value

@@ -3,8 +3,8 @@
 """JSON nested past the parser's depth is refused like any other bad JSON.
 
 Source: ``glide/jsonio.py``, ``glide/nesting.py``, ``glide/runprep.py``,
-``glide/rotation.py``, ``glide/jsonc.py``, ``glide/ledger.py``, ``glide/signals.py``. The standard
-parser raises ``RecursionError`` for such text, which is not a ``ValueError``,
+``glide/runner_app.py``, ``glide/rotation.py``, ``glide/jsonc.py``,
+``glide/ledger.py``, ``glide/signals.py``. The standard parser raises ``RecursionError`` for such text, which is not a ``ValueError``,
 so each reader below used to end the command with a traceback. Text the parser
 accepts can still be nested too deeply to serialise; one bound covers both ways.
 """
@@ -97,6 +97,38 @@ def test_a_nested_extra_value_in_a_state_file_is_a_config_error(
     assert code == EXIT_CONFIG
     error = json.loads(capsys.readouterr().out)["error"]
     assert f"{name} does not parse" in error
+
+
+@pytest.mark.parametrize("depth", [1500, 90_000])
+def test_a_nested_state_in_the_finished_record_is_unparseable(
+    build: Any, tmp_path: Path, depth: int, capsys: Any
+) -> None:
+    """The refusal to rerun does not repeat a value nested past the bound."""
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run.json").write_text('{"state": ' + "[" * depth + "]" * depth + "}")
+    code = main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path)])
+    assert code == EXIT_CONFIG
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error.startswith("run already finished as unparseable;")
+
+
+def test_a_nested_kept_harness_map_is_a_config_error(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """A fresh run refuses the edited map it would keep, and starts no harness."""
+    seen = stub_engine(monkeypatch)
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run.json").write_text('{"state": "completed"}')
+    (run_dir / "harnesses.json").write_text(PLAN[:-1] + f', "x": {NESTED}}}')
+    code = main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path), "--fresh"])
+    assert code == EXIT_CONFIG
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert "the kept harness map does not parse" in error
+    assert seen == []
 
 
 @pytest.mark.parametrize("kind", ["list", "tuple", "dict"])

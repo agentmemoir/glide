@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
-from glide.nesting import check_nesting
+from glide.nesting import check_nesting, parse_json
 
 
 def sha_str(text: str) -> str:
@@ -179,11 +179,9 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
     except UnicodeError as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     try:
-        decoded: object = json.loads(raw)
-        check_nesting(decoded)
-    except (ValueError, RecursionError) as err:
+        return parse_json(raw)
+    except ValueError as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
-    return decoded
 
 
 def require_mapping(value: object, label: str, complaint: str = "") -> dict[str, Any]:
