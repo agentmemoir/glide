@@ -17,10 +17,11 @@ from typing import Any
 
 import pytest
 
-from builders import HARNESS_A, stub_invoke
+from builders import HARNESS_A, resume_of, stub_invoke
 from conftest import stub_engine
 from glide.cli import main
-from glide.cliparse import EXIT_CONFIG
+from glide.cliparse import EXIT_CONFIG, EXIT_OK
+from glide.commit import read_pending
 from glide.errors import Fail
 from glide.harness.usage_cmd import cmd_project_slug, read_cmd
 from glide.harness.usage_read import opencode_sessions
@@ -35,8 +36,11 @@ from steps import one_step
 DEEP = "[" * 100_000
 RESUMABLE = '{"current": "s"}'
 PLAN = json.dumps({"version": 1, "steps": {"s": {"harness": HARNESS_A}}})
-# Closed, so Python 3.12 and later parse it.
-NESTED = "[" * 1500 + "]" * 1500
+
+
+def nested(depth: int) -> str:
+    """Return closed lists nested this deep, so the parser may accept them."""
+    return "[" * depth + "]" * depth
 
 
 @pytest.mark.parametrize(
@@ -69,6 +73,9 @@ def test_a_deep_state_file_is_a_config_error(
     assert json.loads(capsys.readouterr().out)["state"] == "config_error"
 
 
+# Every supported parser and serialiser accepts 300 levels; 1500 levels parse on
+# Python 3.12 and later.
+@pytest.mark.parametrize("depth", [300, 1500])
 @pytest.mark.parametrize(
     ("name", "body"),
     [
@@ -82,6 +89,7 @@ def test_a_nested_extra_value_in_a_state_file_is_a_config_error(
     tmp_path: Path,
     name: str,
     body: str,
+    depth: int,
     monkeypatch: pytest.MonkeyPatch,
     capsys: Any,
 ) -> None:
@@ -92,14 +100,14 @@ def test_a_nested_extra_value_in_a_state_file_is_a_config_error(
     run_dir.mkdir()
     (run_dir / "resume.json").write_text(RESUMABLE)
     (run_dir / "harnesses.json").write_text(PLAN)
-    (run_dir / name).write_text(body.replace("%s", NESTED))
+    (run_dir / name).write_text(body.replace("%s", nested(depth)))
     code = main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path), "--resume"])
     assert code == EXIT_CONFIG
     error = json.loads(capsys.readouterr().out)["error"]
     assert f"{name} does not parse" in error
 
 
-@pytest.mark.parametrize("depth", [1500, 90_000])
+@pytest.mark.parametrize("depth", [300, 1500, 90_000])
 def test_a_nested_state_in_the_finished_record_is_unparseable(
     build: Any, tmp_path: Path, depth: int, capsys: Any
 ) -> None:
@@ -107,15 +115,20 @@ def test_a_nested_state_in_the_finished_record_is_unparseable(
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    (run_dir / "run.json").write_text('{"state": ' + "[" * depth + "]" * depth + "}")
+    (run_dir / "run.json").write_text(f'{{"state": {nested(depth)}}}')
     code = main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path)])
     assert code == EXIT_CONFIG
     error = json.loads(capsys.readouterr().out)["error"]
     assert error.startswith("run already finished as unparseable;")
 
 
+@pytest.mark.parametrize("depth", [300, 1500])
 def test_a_nested_kept_harness_map_is_a_config_error(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+    build: Any,
+    tmp_path: Path,
+    depth: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
 ) -> None:
     """A fresh run refuses the edited map it would keep, and starts no harness."""
     seen = stub_engine(monkeypatch)
@@ -123,12 +136,46 @@ def test_a_nested_kept_harness_map_is_a_config_error(
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "run.json").write_text('{"state": "completed"}')
-    (run_dir / "harnesses.json").write_text(PLAN[:-1] + f', "x": {NESTED}}}')
+    (run_dir / "harnesses.json").write_text(PLAN[:-1] + f', "x": {nested(depth)}}}')
     code = main(["run", "--pipeline", str(pipe), "--repo", str(tmp_path), "--fresh"])
     assert code == EXIT_CONFIG
     error = json.loads(capsys.readouterr().out)["error"]
     assert "the kept harness map does not parse" in error
     assert seen == []
+
+
+@pytest.mark.parametrize("crash", [False, True], ids=["resume", "replay"])
+def test_a_resume_file_at_the_bound_completes_through_the_journal(
+    build: Any, tmp_path: Path, crash: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What resume.json may hold is journalled, and replayed after a crash."""
+    seen = stub_engine(monkeypatch)
+    pipe = build({"s": one_step()}, inputs={"run_number": 1})
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    # The snapshot, its event list and the event are the first three levels.
+    event = json.loads(f'{{"x": {nested(197)}}}')
+    resume = run_dir / "resume.json"
+    write_json_atomic(resume, {"current": "s", "events": [event]})
+    with pytest.raises(Fail, match="nested deeper than 200 levels"):
+        write_json_atomic(resume, {"current": "s", "events": [{"x": [event["x"]]}]})
+    (run_dir / "harnesses.json").write_text(PLAN)
+    argv = ["run", "--pipeline", str(pipe), "--repo", str(tmp_path), "--resume"]
+    if crash:
+
+        def stop(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("crash after the journal")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("glide.routelog.apply_pending", stop)
+            with pytest.raises(RuntimeError, match="crash after the journal"):
+                main(argv)
+        assert read_pending(run_dir) is not None
+        assert resume_of(run_dir)["events"] == [event]
+    assert main(argv) == EXIT_OK
+    assert len(seen) == 1
+    assert read_pending(run_dir) is None
+    assert json.loads((run_dir / "run.json").read_text())["events"][0] == event
 
 
 @pytest.mark.parametrize("kind", ["list", "tuple", "dict"])

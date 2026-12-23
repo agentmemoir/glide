@@ -28,6 +28,7 @@ from typing import Any, cast
 
 from glide.errors import Fail
 from glide.jsonio import nested_record, read_json, require_mapping, write_json_atomic
+from glide.nesting import JOURNAL_NESTING
 from glide.rotation import merge_counts
 
 # Journal format version. Bumped when the record shape changes incompatibly.
@@ -70,7 +71,7 @@ def write_pending(run_dir: Path, record: dict[str, Any]) -> None:
             only thing that makes the next crash recoverable.
     """
     try:
-        write_json_atomic(pending_path(run_dir), record)
+        write_json_atomic(pending_path(run_dir), record, max_nesting=JOURNAL_NESTING)
     except Fail as err:
         raise Fail(f"cannot write the pending commit ({err})") from err
 
@@ -90,7 +91,7 @@ def read_pending(run_dir: Path) -> dict[str, Any] | None:
             not as "no journal": a run that crashed mid-commit must not start
             over and run the harness a second time.
     """
-    data = read_json(pending_path(run_dir))
+    data = read_json(pending_path(run_dir), max_nesting=JOURNAL_NESTING)
     if data is None:
         return None
     path = pending_path(run_dir)
@@ -117,6 +118,9 @@ def _check_shape(record: dict[str, Any], name: str) -> None:
     """
     for key in ("step", "signal", "harness", "task_file"):
         if not isinstance(record[key], str):
+            raise Fail(f"pending commit {key!r} is not text: {name}")
+    for key in ("via", "routed_to", "repaired_at"):
+        if not isinstance(record.get(key), (str, type(None))):
             raise Fail(f"pending commit {key!r} is not text: {name}")
     if not record["step"]:
         raise Fail(f"pending commit names no step: {name}")
