@@ -157,6 +157,10 @@ def write_resume(
             candidate = run.run_dir / candidate
         if candidate.is_file():
             payload["task_sha256"] = sha_file(candidate)
+    if task_file is not None and run.rerun_step == current:
+        # The visit a --from-step rerun exempts from the round cap, named so a
+        # resume after a crash exempts this visit and no later one.
+        payload["rerun_visit"] = {"step": current, "visit": run.visits[current]}
     write_json_atomic(run.run_dir / "resume.json", payload)
 
 

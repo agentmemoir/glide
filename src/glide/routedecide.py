@@ -110,6 +110,25 @@ def decide(
     return _route(run, step_id, step, str(step["when"][key]), "edge", event)
 
 
+def loop_route(run: Any, step_id: str, step: dict[str, Any], signal: str) -> str:
+    """Return where the routing loop sends a completion, the round cap included.
+
+    Args:
+        run: The run being driven.
+        step_id: The step that signalled.
+        step: Its definition.
+        signal: The signal line, which is not a blocked signal.
+
+    Returns:
+        The next step, or the end state the run reaches.
+
+    Raises:
+        Fail: As :func:`decide` raises.
+    """
+    decision = decide(run, step_id, step, signal, {})
+    return str(decision.get("state", decision.get("target")))
+
+
 def _route(
     run: Any,
     step_id: str,
@@ -215,4 +234,4 @@ def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
     return target in run.visits and run.visits[step_id] >= run.pipe.rounds_for(step_id)
 
 
-__all__ = ["decide", "loop_exhausted", "route_target", "skip_target"]
+__all__ = ["decide", "loop_exhausted", "loop_route", "route_target", "skip_target"]

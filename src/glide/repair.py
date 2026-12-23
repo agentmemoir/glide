@@ -45,6 +45,7 @@ from glide.repairmarker import (
     marker_path,
     read_marker,
 )
+from glide.routedecide import loop_route
 from glide.runlog import latest_run_log, log_text
 from glide.signals import find_signal, is_blocked, signal_head
 
@@ -94,6 +95,9 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     evidence = _evidence(run, step_id)
     if evidence is None:
         return None
+    # A round cap with no on_exhausted is a pipeline error. It stops the resume as
+    # it stops the routing loop, before a marker can queue a retry that never ends.
+    loop_route(run, step_id, run.steps[step_id], str(evidence["signal"]))
     record: dict[str, Any] = {
         "status": "pending",
         "step": step_id,

@@ -118,6 +118,13 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
+    if resumed.get("rerun") != current and resumed.get("rerun_visit") == {
+        "step": current,
+        "visit": run.visits.get(current),
+    }:
+        # A crash stopped the --from-step rerun visit after it was invoked. Its
+        # journal and its repair route with the exemption that visit had.
+        run.rerun_step = current
     pending = proven_pending(run, current)
     if pending is not None:
         return replay(run, pending, transcript, events)
