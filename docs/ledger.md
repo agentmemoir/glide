@@ -49,7 +49,7 @@ A resume can find no completion record for the current step while the step's own
 
 Before the first tick records the completion, the step's `post_step` hook runs with the step's signal, as the router runs it for a live completion. A declared hook that refuses stops the run with the hook's reason. The marker is removed, the step is not recorded, and the next resume runs the hook again without launching the harness. A step with no `post_step` hook is recorded as before.
 
-A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick reads the marker and retries the same step. A crash between the writes leaves `status: pending`, which also retries. Without evidence, or with a corrupt marker, the step re-runs as before.
+A failed repair keeps `repair.json` with `status: failed` and the reason. The tick still returns `repair_pending`, so the run does not stop; the next tick reads the marker and retries the same step. A crash between the writes leaves `status: pending`, which also retries. A marker for a step whose completion the ledger already holds, left after the run moved on, is removed, and the run continues where it is. Without evidence, or with a corrupt marker, the step re-runs as before.
 
 ## The Crash Journal
 

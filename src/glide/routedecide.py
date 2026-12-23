@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from glide.errors import Fail
+from glide.errors import Fail, LoopCapUnrouted
 from glide.jsonio import require_inside
 from glide.ledger import artifact_is_empty
 from glide.signals import END_TOKENS, is_blocked, match_signal, signal_head
@@ -158,7 +158,7 @@ def _route(
     """
     if loop_exhausted(run, step_id, target):
         if "on_exhausted" not in step:
-            raise Fail(f"step {step_id}: loop cap hit with no on_exhausted")
+            raise LoopCapUnrouted(f"step {step_id}: loop cap hit with no on_exhausted")
         event["via"] = "exhausted"
         event["routed_to"] = step["on_exhausted"]
         return {
@@ -231,7 +231,8 @@ def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
     """
     if run.rerun_step == step_id:
         return False
-    return target in run.visits and run.visits[step_id] >= run.pipe.rounds_for(step_id)
+    visits = run.visits.get(step_id, 0)
+    return target in run.visits and visits >= run.pipe.rounds_for(step_id)
 
 
 __all__ = ["decide", "loop_exhausted", "loop_route", "route_target", "skip_target"]
