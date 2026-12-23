@@ -27,6 +27,7 @@ from glide.cliparse import note
 from glide.errors import Fail
 from glide.harness.launch import TASK_POINTER, build_launch, resolve_harness
 from glide.harness.providers import provider_for
+from glide.nofollow import nofollow
 from glide.ptyrun import run_attached
 from glide.signals import log_done
 
@@ -142,7 +143,7 @@ def record_usage(
         return {"usage": "no-record"}
     path = run_dir / f"{step_id}-usage-r{attempt}.jsonl"
     try:
-        with path.open("a", encoding="utf-8") as handle:
+        with open(path, "a", encoding="utf-8", opener=nofollow) as handle:
             handle.write(usage_line(usage) + "\n")
     except OSError:
         return {"usage": "unwritable"}

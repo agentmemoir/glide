@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- glide writes no file through a symbolic link in the run directory or the state directory. A task or resume prompt replaces the link, a linked run lock, rotation lock, run log or console capture stops with a config error, and a linked reminder log or usage file is left alone.
 - A hook, probe, model listing or usage reader that passes its deadline is stopped together with every process it started. A hook runs in its own session, so it has no terminal. The record of a hook and its errors name the program and the hash of the whole command, and leave the arguments out.
 - Only a log line whose first word is `BLOCKED` or ends in `_BLOCKED` ends a step as blocked, so a progress line that starts with `UNBLOCKED` no longer does. A poll reads the last 1 MiB of the run log instead of all of it, leading journal segments are removed in one pass, and a required artifact above 64 MiB counts as having content without being read.
 - A state file, harness overlay, signal line or usage record nested past the JSON parser's depth is handled like any other unreadable JSON, so a run stops with a config error instead of a traceback. ([#199](https://github.com/agentmemoir/glide/issues/199), [#205](https://github.com/agentmemoir/glide/pull/205))

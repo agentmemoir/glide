@@ -39,6 +39,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from glide.nofollow import nofollow
 from glide.reminder import REMINDER_LOG_NAME
 from glide.signals import clean_mirror
 
@@ -254,7 +255,10 @@ def record(log_path: Path, what: str) -> None:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     line = f"{stamp} {Path(log_path).name}: {what}"
     sidecar = Path(log_path).parent / REMINDER_LOG_NAME
-    with contextlib.suppress(OSError), sidecar.open("a") as handle:
+    with (
+        contextlib.suppress(OSError),
+        open(sidecar, "a", opener=nofollow) as handle,
+    ):
         handle.write(line + "\n")
 
 

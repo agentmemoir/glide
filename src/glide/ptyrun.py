@@ -30,6 +30,8 @@ from glide.attach import (
     run_plain,
     terminate,
 )
+from glide.errors import Fail
+from glide.nofollow import nofollow
 from glide.ptypump import State, pump
 from glide.ptysession import (
     HAVE_PTY,
@@ -192,30 +194,37 @@ def _run_pty(
     Raises:
         PtyUnavailable: Setup failed before the child started; a plain spawn is
             still safe.
-        Fail: Something failed after the child started, which fails the step.
+        Fail: The console capture cannot be opened, or something failed after the
+            child started, which fails the step.
         KeyboardInterrupt: The operator pressed Ctrl-C.
     """
     operator_stdin = stdin_fd()
-    proc, master = spawn(cmd, cwd, env, operator_stdin)
     tui_path = console_path(log_path)
-    state = State(log_path, tui_path, when, nonce, autosubmit, reminder)
-    echo_to = echo_target(out_fd)
-    attrs = enter_raw(operator_stdin)
-    previous_winch = install_winch(master, operator_stdin)
+    # Opened before the child starts, so a capture that cannot be written stops the
+    # step and never a running agent.
     try:
-        with tui_path.open("wb") as capture:
-            state.capture = capture
+        capture_fd = nofollow(str(tui_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    except OSError as err:
+        raise Fail(f"cannot open the console capture {tui_path} ({err})") from err
+    with os.fdopen(capture_fd, "wb") as capture:
+        proc, master = spawn(cmd, cwd, env, operator_stdin)
+        state = State(log_path, tui_path, when, nonce, autosubmit, reminder)
+        state.capture = capture
+        echo_to = echo_target(out_fd)
+        attrs = enter_raw(operator_stdin)
+        previous_winch = install_winch(master, operator_stdin)
+        try:
             pump(proc, master, operator_stdin, echo_to, state)
-    except KillStep:
-        _terminate_and_close(proc, master)
-        raise KeyboardInterrupt from None
-    except BaseException:
-        # Never leave a half-driven child behind, whatever went wrong.
-        _terminate_and_close(proc, master)
-        raise
-    finally:
-        leave_raw(operator_stdin, attrs)
-        restore_winch(previous_winch)
+        except KillStep:
+            _terminate_and_close(proc, master)
+            raise KeyboardInterrupt from None
+        except BaseException:
+            # Never leave a half-driven child behind, whatever went wrong.
+            _terminate_and_close(proc, master)
+            raise
+        finally:
+            leave_raw(operator_stdin, attrs)
+            restore_winch(previous_winch)
     drain(master, echo_to, tui_path)
     with contextlib.suppress(OSError):
         os.close(master)

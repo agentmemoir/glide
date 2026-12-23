@@ -28,12 +28,14 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import os
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
 from glide.jsonio import read_json, require_mapping, write_json_atomic
+from glide.nofollow import nofollow
 
 # Directory name for the engine's own cross-run state, inside the pipeline's
 # declared state directory.
@@ -188,10 +190,18 @@ def _locked(state: Path, key: str) -> Generator[None]:
 
     Yields:
         Nothing, while the lock is held.
+
+    Raises:
+        Fail: The lock file cannot be opened, for example because it is a
+            symbolic link.
     """
     lock_path = rotation_file(state, key).with_suffix(".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a") as handle:
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = nofollow(str(lock_path), os.O_WRONLY | os.O_CREAT)
+    except OSError as err:
+        raise Fail(f"rotation: cannot open {lock_path} ({err})") from err
+    with os.fdopen(lock_fd, "w") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             yield

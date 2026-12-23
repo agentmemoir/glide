@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
+from glide.nofollow import nofollow
 from glide.procgroup import KILL_SIGNAL, descendants, send
 
 try:  # pragma: no cover - platform dependent, not exercised by the suite
@@ -205,7 +206,10 @@ def drain(master: int, out_fd: int, tui_path: Path) -> None:
             return
         with contextlib.suppress(OSError):
             os.write(out_fd, chunk)
-        with contextlib.suppress(OSError), tui_path.open("ab") as handle:
+        with (
+            contextlib.suppress(OSError),
+            open(tui_path, "ab", opener=nofollow) as handle,
+        ):
             handle.write(chunk)
 
 
