@@ -10,7 +10,7 @@ loop with no cap, a ``join`` of a step's own output.
 Four invariants, checked per trial:
 
 1. A run only ever ends in a declared terminal state, or as blocked.
-2. Every recorded event's signal either ends in ``BLOCKED`` or matches that
+2. Every recorded event's signal either is a blocked signal or matches that
    step's declared routing map. A router that invents a route is caught here.
 3. An exhausted loop really did reach its ``max_rounds``.
 4. Consecutive events chain: an event routed by an edge is followed by an event

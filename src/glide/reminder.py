@@ -18,8 +18,8 @@ recovery line written to the run's ``reminders.log`` — :mod:`glide.quiet`.
 It can never complete a step, and the safety rules here are what make that true
 in the cases that would otherwise be dangerous:
 
-* **The text is signal-safe.** It carries no nonce and no token ending in
-  ``BLOCKED``. The console scan ignores a blocked token, so this rule is defence
+* **The text is signal-safe.** It carries no nonce and no token that reads as a
+  blocked signal. The console scan ignores a blocked token, so this rule is defence
   in depth: it still holds if a future sender or scan reads the text another way.
 * **It only reaches harnesses whose permissions are already auto-approved.** A
   CLI that might be waiting at a confirmation dialog is never typed into, because
@@ -43,6 +43,8 @@ from __future__ import annotations
 
 import re
 from typing import Any, Protocol
+
+from glide.signals import is_blocked, signal_head
 
 # Quiet time before the first reminder, then a doubling backoff.
 IDLE_REMIND_S = 300.0
@@ -79,7 +81,7 @@ OPERATOR_GRACE_S = 60.0
 REMINDER_LOG_NAME = "reminders.log"
 
 # The nudge itself. It must stay signal-safe: no nonce, and no whitespace-
-# separated token ending in BLOCKED. The console scan ignores a blocked token,
+# separated blocked token. The console scan ignores a blocked token,
 # so this is defence in depth; `assert`-style tests below pin that.
 IDLE_REMIND_TEXT = (
     "Pipeline reminder: if your task is finished, write the final signal line "
@@ -250,9 +252,9 @@ def is_signal_safe(text: str) -> bool:
         text: The candidate reminder text.
 
     Returns:
-        True when no token ends in ``BLOCKED``.
+        True when no token reads as a blocked signal.
     """
-    return not any(token.endswith("BLOCKED") for token in text.split())
+    return not any(is_blocked(signal_head(token)) for token in text.split())
 
 
 __all__ = [

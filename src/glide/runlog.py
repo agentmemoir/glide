@@ -18,6 +18,7 @@ wrong signal line is worse than none.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from glide.errors import Fail
@@ -31,6 +32,11 @@ from glide.signals import (
 # Only the tail of the console capture is scanned: the capture is unbounded and
 # the signal can only be near its end.
 TAIL_BYTES = 65536
+
+# How much of the run log one poll reads. The agent decides how long the log gets
+# and the scan needs only its last lines, so the whole file is read once, when the
+# step ends, and never on a poll.
+POLL_BYTES = 1024 * 1024
 
 # The suffix that marks a console capture rather than a run log.
 MIRROR_SUFFIX = ".tui.log"
@@ -110,25 +116,33 @@ def log_text(raw: bytes) -> str:
 
 
 def read_state(log_path: Path) -> tuple[str, int]:
-    """Read the run log and the size of exactly those bytes.
+    """Read the end of the run log, and the log's size at that moment.
 
-    The size comes from the bytes that were decoded, not from a second stat, so a
-    size and a text can never describe different moments, which would make growth
-    detection flap. The log is agent-written, so it is decoded lossily: one
-    undecodable byte must not raise out of the forwarding loop and take the whole
-    run down with it.
+    The size and the text come from one open file, not from a second stat, so they
+    can never describe different moments, which would make growth detection flap.
+    The log is agent-written, so it is decoded lossily: one undecodable byte must
+    not raise out of the forwarding loop and take the whole run down with it.
 
     Args:
         log_path: The step's run log.
 
     Returns:
-        The log text, and its size in bytes or ``-1`` when it does not exist yet.
+        The whole lines in the last :data:`POLL_BYTES` of the log, and the size of
+        the whole log in bytes, or ``-1`` when it does not exist yet.
     """
     try:
-        raw = log_path.read_bytes()
+        with log_path.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            start = max(0, size - POLL_BYTES)
+            handle.seek(start)
+            raw = handle.read(size - start)
     except OSError:
         return "", -1
-    return log_text(raw), len(raw)
+    if start:
+        # The cut can fall inside a line, and the rest of that line could read as
+        # a signal nobody wrote.
+        raw = raw.partition(b"\n")[2]
+    return log_text(raw), size
 
 
 def file_size(path: Path) -> int:
@@ -195,6 +209,7 @@ def mirror_signal(
 
 __all__ = [
     "MIRROR_SUFFIX",
+    "POLL_BYTES",
     "SIGNAL_SCAN_LINES",
     "TAIL_BYTES",
     "file_size",

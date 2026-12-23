@@ -50,14 +50,15 @@ TS_PREFIX_RE = re.compile(
 # Leading pipe-journal segments ("| r1 | finish | ...") that agents invent
 # despite the bare-signal rule. Only *leading* "| xxx |" chunks are removed, so
 # a table row that mentions a signal mid-line still does not match.
-JOURNAL_SEG_RE = re.compile(r"^\|\s*[^|]{1,32}\|\s*")
+JOURNAL_SEG_RE = re.compile(r"^(?:\|\s*[^|]{1,32}\|\s*)+")
 
 
 def clean_line(line: str) -> str:
     """Normalise one raw log line into the text the matcher sees.
 
-    Order matters: one timestamp, then the JSON-signal unfolding, then journal
-    prefixes (repeatedly, since a journal segment can precede another).
+    Order matters: one timestamp, then the JSON-signal unfolding, then every
+    leading journal segment. The segments go in one pass, because the agent
+    decides how many a line holds and one pass per segment is quadratic.
 
     Args:
         line: One raw line from the run log or console capture.
@@ -67,11 +68,7 @@ def clean_line(line: str) -> str:
     """
     text = TS_PREFIX_RE.sub("", (line or "").strip(), count=1)
     text = _signal_tokens(text)
-    previous = None
-    while previous != text:
-        previous = text
-        text = JOURNAL_SEG_RE.sub("", text, count=1)
-    return text.strip()
+    return JOURNAL_SEG_RE.sub("", text, count=1).strip()
 
 
 def _signal_tokens(line: str) -> str:
@@ -119,7 +116,9 @@ def is_blocked(head: str) -> bool:
     """True when a signal head ends the run as blocked.
 
     Any step may signal blocked, and the check is on the *token*, so
-    ``REVIEW_BLOCKED: out of budget`` blocks from any step.
+    ``REVIEW_BLOCKED: out of budget`` blocks from any step. A blocked line needs
+    no nonce, so the token must be ``BLOCKED`` or end in ``_BLOCKED``: a word that
+    only happens to end the same way, like ``UNBLOCKED``, is prose.
 
     Args:
         head: The line's first token.
@@ -127,7 +126,7 @@ def is_blocked(head: str) -> bool:
     Returns:
         Whether the run must end as blocked.
     """
-    return head.endswith("BLOCKED")
+    return head == "BLOCKED" or head.endswith("_BLOCKED")
 
 
 def match_signal(line: str, when: Sequence[str]) -> str | None:

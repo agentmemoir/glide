@@ -89,7 +89,7 @@ def decide(
             pipeline bug, and routing onward anyway would silently ignore it.
     """
     head = signal_head(signal)
-    if head.endswith("BLOCKED"):
+    if is_blocked(head):
         event["via"] = "blocked"
         event["routed_to"] = "blocked"
         return {"blocked": True}
