@@ -307,7 +307,7 @@ def _decide_preserved(
         raise Fail("plan: the run has no run directory to keep a harness map in")
     try:
         saved = checked_plan(json.loads(preserved), path)
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise Fail(
             f"plan: fix {path}: the kept harness map does not parse ({err})"
         ) from err

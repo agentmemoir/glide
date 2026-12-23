@@ -93,7 +93,7 @@ def _signal_tokens(line: str) -> str:
         return text
     try:
         decoded = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return text
     payload = maybe_record(decoded)
     if payload is not None and isinstance(payload.get("signal"), str):

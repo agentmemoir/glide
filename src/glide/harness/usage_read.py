@@ -169,7 +169,7 @@ def opencode_sessions(cwd: Path, since: float) -> list[str]:
         return []
     try:
         payload = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     ids: list[str] = []
     for entry in as_items(payload):
@@ -229,7 +229,7 @@ def read_opencode(cwd: Path, since: float) -> Usage:
         return Usage()
     try:
         payload: Any = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return Usage()
     return calls_from_export(payload)
 

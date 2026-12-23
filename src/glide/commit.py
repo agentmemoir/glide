@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from glide.errors import Fail
 from glide.jsonio import nested_record, read_json, require_mapping, write_json_atomic
@@ -124,12 +124,54 @@ def _check_shape(record: dict[str, Any], name: str) -> None:
         raise Fail(f"pending commit has an unknown kind {record.get('kind')!r}: {name}")
     if not isinstance(record["resume_after"], dict):
         raise Fail(f"pending commit resume snapshot is not a mapping: {name}")
+    check_resume_fields(
+        cast("dict[str, Any]", record["resume_after"]),
+        "pending commit resume snapshot",
+        name,
+    )
     if "output" in record and not isinstance(record["output"], str):
         raise Fail(f"pending commit output is not text: {name}")
     if record["kind"] == KIND_TERMINAL and not isinstance(
         record.get("terminal_state"), str
     ):
         raise Fail(f"pending commit has no terminal_state: {name}")
+
+
+def _is_count(value: object) -> bool:
+    """Return whether a visit or rotation count is a non-negative integer."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def check_resume_fields(
+    snapshot: dict[str, Any], label: str, source: Path | str
+) -> None:
+    """Refuse a resume snapshot whose fields are not the shape the engine writes.
+
+    Args:
+        snapshot: The decoded snapshot, from ``resume.json`` or a pending commit.
+        label: The snapshot's name, for the message.
+        source: The file it came from, for the message.
+
+    Raises:
+        Fail: A field has the wrong shape.
+    """
+    for key in ("outputs", "visits", "harness_use"):
+        if not isinstance(snapshot.get(key, {}), dict):
+            raise Fail(f"{label} {key} is not a mapping: {source}")
+    for key in ("visits", "harness_use"):
+        if not all(_is_count(n) for n in snapshot.get(key, {}).values()):
+            raise Fail(f"{label} {key} counts are not integers: {source}")
+    if not all(isinstance(v, str) for v in snapshot.get("outputs", {}).values()):
+        raise Fail(f"{label} outputs are not strings: {source}")
+    for key in ("transcript", "events"):
+        items = snapshot.get(key, [])
+        if not isinstance(items, list):
+            raise Fail(f"{label} {key} is not a list: {source}")
+        if not all(isinstance(item, dict) for item in cast("list[object]", items)):
+            raise Fail(f"{label} {key} has an entry that is not a mapping: {source}")
+    prev = snapshot.get("prev_step")
+    if prev is not None and not isinstance(prev, str):
+        raise Fail(f"{label} prev_step is not a string: {source}")
 
 
 def clear_pending(run_dir: Path) -> None:
@@ -267,6 +309,7 @@ __all__ = [
     "PENDING_FILENAME",
     "REQUIRED_KEYS",
     "apply_pending",
+    "check_resume_fields",
     "clear_pending",
     "resume_outputs",
     "pending_path",

@@ -113,9 +113,9 @@ def repin_head(run: Any, reason: object) -> dict[str, Any]:
         "reason": reason.strip(),
         "rejected_at": time.strftime("%Y-%m-%d"),
         "note": (
-            "Written by glide repin-head. verify_ledger compares each step's "
-            "git_head to the current commit; this key is the audit record for "
-            "that move, not the mechanism."
+            "Written by glide --repin-head. A step's git_head is advisory "
+            "evidence that no check reads; this key is the audit record of the "
+            "move."
         ),
     }
     write_json_atomic(ledger_path, ledger)

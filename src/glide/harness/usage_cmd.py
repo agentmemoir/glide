@@ -112,7 +112,7 @@ def _header_cwd_and_time(path: Path) -> tuple[str | None, float | None]:
         return None, None
     try:
         decoded: object = json.loads(first)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, None
     header = as_mapping(decoded)
     cwd_value = header.get("cwd")
@@ -185,7 +185,7 @@ def _transcript_name(path: Path, limit: int = 20) -> str | None:
                     break
                 try:
                     decoded: object = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 row = as_mapping(decoded)
                 name = row.get("name")
@@ -200,7 +200,7 @@ def _transcript_name(path: Path, limit: int = 20) -> str | None:
         return None
     try:
         meta: object = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     title = as_mapping(meta).get("title")
     return title if isinstance(title, str) and title else None
@@ -249,7 +249,7 @@ def _calls_from_transcript(path: Path) -> list[CallUsage]:
         for line in handle:
             try:
                 decoded: object = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             row = as_mapping(decoded)
             message = as_mapping(row.get("message"))

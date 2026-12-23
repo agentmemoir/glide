@@ -69,6 +69,28 @@ def check_target(sid: str, target: Any, steps: dict[str, Any], ends: list[str]) 
         raise Fail(f"step {sid}: edge target {target!r} resolves nowhere")
 
 
+def check_paths(sid: str, step: dict[str, Any]) -> None:
+    """Check a step's label and the run-relative paths it names.
+
+    Args:
+        sid: The step id, for the error message.
+        step: The step definition.
+
+    Raises:
+        Fail: ``record_as`` or a declared ``require_file`` is not a non-empty
+            string, or ``snapshot`` is not a from/to pair of strings.
+    """
+    for key in ("record_as", "require_file"):
+        if key in step and (not isinstance(step[key], str) or not step[key]):
+            raise Fail(f"step {sid}: {key} must be a non-empty string")
+    if "snapshot" in step:
+        snapshot = maybe_record(step["snapshot"] or {})
+        if snapshot is None or set(snapshot) != {"from", "to"}:
+            raise Fail(f"step {sid}: snapshot needs exactly from/to")
+        if not all(isinstance(snapshot[key], str) for key in ("from", "to")):
+            raise Fail(f"step {sid}: snapshot needs exactly from/to")
+
+
 def check_bindings(sid: str, step: dict[str, Any], stage: Stage) -> None:
     """Check that a step's bindings and a stage's placeholders agree exactly.
 
@@ -140,4 +162,10 @@ def check_source(sid: str, name: str, src: Any, steps: dict[str, Any]) -> None:
             check_source(sid, name, sub, steps)
 
 
-__all__ = ["SOURCE_KEYS", "check_bindings", "check_source", "check_target"]
+__all__ = [
+    "SOURCE_KEYS",
+    "check_bindings",
+    "check_paths",
+    "check_source",
+    "check_target",
+]

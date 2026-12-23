@@ -150,7 +150,7 @@ def load_rotation(state: Path, key: str) -> dict[str, int]:
         raise Fail(f"rotation: {path.name} unreadable ({err}); {_REPAIR}") from err
     try:
         data = json.loads(raw)
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise Fail(f"rotation: {path.name} does not parse ({err}); {_REPAIR}") from err
     return _validated_counts(data, path.name)
 

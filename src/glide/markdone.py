@@ -24,14 +24,13 @@ finished" is an operator judgement, not something to assume.
 from __future__ import annotations
 
 import hashlib
-import json
 import time
 from pathlib import Path
 from typing import Any
 
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL, resume_outputs
 from glide.errors import Fail
-from glide.jsonio import maybe_record, require_mapping
+from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
 from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
@@ -227,12 +226,8 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
     path = Path(run.run_dir) / RESUME_FILENAME
     if not path.is_file():
         raise Fail(f"--mark-done: no resume state at {path}")
-    try:
-        decoded: object = json.loads(path.read_text())
-    except ValueError as err:
-        raise Fail(f"resume.json does not parse ({err})") from err
     resumed = require_mapping(
-        decoded, "resume.json", f"resume.json is not a mapping: {path}"
+        read_json(path), "resume.json", f"resume.json is not a mapping: {path}"
     )
     if resumed.get("current") != step_id:
         raise Fail(
