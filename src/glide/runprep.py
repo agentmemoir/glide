@@ -27,6 +27,7 @@ from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
+from glide.nesting import parse_json
 from glide.recovery import check_resume_shape
 from glide.resumecheck import verify_resume
 from glide.rotation import load_rotation
@@ -64,8 +65,8 @@ def guard_finished(run: Run, fresh: bool) -> None:
     if not marker.is_file() or fresh:
         return
     try:
-        decoded: object = json.loads(marker.read_text())
-    except (ValueError, RecursionError):
+        decoded = parse_json(marker.read_text())
+    except ValueError:
         decoded = None
     record = maybe_record(decoded)
     state = record.get("state", "?") if record is not None else "unparseable"

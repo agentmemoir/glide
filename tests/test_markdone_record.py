@@ -166,11 +166,11 @@ def test_mark_done_proves_the_ledger_against_a_pending_commit(
     run.persist_rotation = False
     real_write = commit.write_json_atomic
 
-    def crash_before_resume(path: Path, data: Any) -> None:
+    def crash_before_resume(path: Path, data: Any, **options: Any) -> None:
         """Write everything except the resume snapshot, then crash."""
         if Path(path).name == "resume.json":
             raise RuntimeError("crash after the ledger write")
-        real_write(path, data)
+        real_write(path, data, **options)
 
     monkeypatch.setattr(commit, "write_json_atomic", crash_before_resume)
     with pytest.raises(RuntimeError, match="crash after the ledger write"):

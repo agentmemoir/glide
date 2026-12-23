@@ -73,6 +73,25 @@ class TestCrashJournal:
         with pytest.raises(Fail, match="missing 'signal'"):
             read_pending(tmp_path)
 
+    @pytest.mark.parametrize("key", ["via", "routed_to", "repaired_at"])
+    def test_a_provenance_field_that_is_not_text_stops_the_run(
+        self, tmp_path: Path, key: str
+    ) -> None:
+        """The ledger copies these fields, so they must be what a commit writes."""
+        record: dict[str, Any] = {
+            "version": COMMIT_VERSION,
+            "kind": "advance",
+            "step": "s",
+            "signal": "S_DONE",
+            "harness": HARNESS_A,
+            "task_file": "s-task-r1.md",
+            "resume_after": {"current": "t"},
+            key: [],
+        }
+        write_pending(tmp_path, record)
+        with pytest.raises(Fail, match=f"'{key}' is not text"):
+            read_pending(tmp_path)
+
     def test_clearing_a_missing_journal_is_harmless(self, tmp_path: Path) -> None:
         """Recovery clears unconditionally, including on the terminal path."""
         clear_pending(tmp_path)  # must not raise
@@ -261,19 +280,20 @@ class TestCrashAfterLedgerWrite:
         run.persist_rotation = False
         real_write = commit.write_json_atomic
 
-        def crash_before_resume(path: Path, data: Any) -> None:
+        def crash_before_resume(path: Path, data: Any, **options: Any) -> None:
             """Write everything except the resume snapshot, then crash.
 
             Args:
                 path: The file to write.
                 data: Its contents.
+                **options: The writer's own options.
 
             Raises:
                 RuntimeError: When the file is the resume snapshot.
             """
             if Path(path).name == "resume.json":
                 raise RuntimeError("crash after the ledger write")
-            real_write(path, data)
+            real_write(path, data, **options)
 
         monkeypatch.setattr(commit, "write_json_atomic", crash_before_resume)
         with pytest.raises(RuntimeError, match="crash after the ledger write"):

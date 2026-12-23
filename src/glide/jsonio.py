@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
+from glide.nesting import MAX_NESTING, check_nesting, parse_json
 
 
 def sha_str(text: str) -> str:
@@ -115,7 +116,9 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
         _sync_dir(path.parent)
 
 
-def write_json_atomic(path: Path, value: object) -> None:
+def write_json_atomic(
+    path: Path, value: object, *, max_nesting: int = MAX_NESTING
+) -> None:
     """Replace a JSON record without ever leaving a half-written authority.
 
     The temporary name carries a random token so two processes writing the same
@@ -124,13 +127,16 @@ def write_json_atomic(path: Path, value: object) -> None:
     Args:
         path: The destination file.
         value: Any JSON-serialisable record.
+        max_nesting: How many levels the record may nest.
 
     Raises:
-        Fail: The record could not be serialised or written.
+        Fail: The record is nested too deeply, or could not be serialised or
+            written.
     """
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
+        check_nesting(value, max_nesting)
         content = json.dumps(value, indent=2)
         with tmp.open("w", encoding="utf-8") as f:
             f.write(content)
@@ -146,7 +152,9 @@ def write_json_atomic(path: Path, value: object) -> None:
             tmp.unlink()
 
 
-def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
+def read_json(
+    path: Path, *, absent_ok: bool = True, max_nesting: int = MAX_NESTING
+) -> object | None:
     """Read a JSON record, failing closed on anything present but unusable.
 
     A *missing* file is a normal state and returns ``None`` when ``absent_ok``.
@@ -157,12 +165,14 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
     Args:
         path: The file to read.
         absent_ok: Return ``None`` instead of raising when the file is missing.
+        max_nesting: How many levels the record may nest.
 
     Returns:
         The decoded record, or ``None`` when absent.
 
     Raises:
-        Fail: The file exists but is unreadable or does not parse.
+        Fail: The file exists but is unreadable, does not parse, or is nested
+            too deeply.
     """
     try:
         raw = Path(path).read_text()
@@ -175,10 +185,9 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
     except UnicodeError as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     try:
-        decoded: object = json.loads(raw)
-    except (ValueError, RecursionError) as err:
+        return parse_json(raw, max_nesting)
+    except ValueError as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
-    return decoded
 
 
 def require_mapping(value: object, label: str, complaint: str = "") -> dict[str, Any]:

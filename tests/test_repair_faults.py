@@ -40,12 +40,12 @@ def test_a_journal_write_fault_records_failed_and_retries(
     real_commit_write = commit_module.write_json_atomic
     failed = False
 
-    def flaky_write(path: Path, value: object) -> None:
+    def flaky_write(path: Path, value: object, **options: Any) -> None:
         nonlocal failed
         if not failed:
             failed = True
             raise Fail("injected: cannot write the pending commit")
-        real_commit_write(path, value)
+        real_commit_write(path, value, **options)
 
     monkeypatch.setattr(commit_module, "write_json_atomic", flaky_write)
 
