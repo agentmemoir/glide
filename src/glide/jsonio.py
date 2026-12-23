@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
+from glide.nesting import check_nesting
 
 
 def sha_str(text: str) -> str:
@@ -126,11 +127,13 @@ def write_json_atomic(path: Path, value: object) -> None:
         value: Any JSON-serialisable record.
 
     Raises:
-        Fail: The record could not be serialised or written.
+        Fail: The record is nested too deeply, or could not be serialised or
+            written.
     """
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
+        check_nesting(value)
         content = json.dumps(value, indent=2)
         with tmp.open("w", encoding="utf-8") as f:
             f.write(content)
@@ -162,7 +165,8 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
         The decoded record, or ``None`` when absent.
 
     Raises:
-        Fail: The file exists but is unreadable or does not parse.
+        Fail: The file exists but is unreadable, does not parse, or is nested
+            too deeply.
     """
     try:
         raw = Path(path).read_text()
@@ -176,6 +180,7 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     try:
         decoded: object = json.loads(raw)
+        check_nesting(decoded)
     except (ValueError, RecursionError) as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     return decoded

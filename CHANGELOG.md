@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A JSON state file nested more than 200 levels deep is refused with a config error when it is read or written, at the same depth on every supported Python version. ([#207](https://github.com/agentmemoir/glide/issues/207), [#209](https://github.com/agentmemoir/glide/pull/209))
 - A resume replays the crash journal only when the step's newest task file, run log and routing prove it, and only after the `post_step` hook passes again. A journal that is not proven is dropped with one note, and the step is decided from its own records.
 - An input used in `run_dir` must not be an absolute path or hold a `..` segment, and neither `run_dir` nor `state_dir` may be a `.git` directory or lie inside one. `--fresh` refuses a directory that holds files but no glide run, before it moves or creates anything.
 - A harness in a saved `harnesses.json` runs only when the step's stage file or the harness overlay lists it. Any other id stops the run before the step starts, with one line that says how to declare it.
