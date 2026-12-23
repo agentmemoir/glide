@@ -51,7 +51,7 @@ glide run --pipeline pipeline.yaml --input ... --fresh
 glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 ```
 
-`--harness-overlay PATH` selects a local harness overlay instead of the pipeline's sibling `.pipeline.json` or `.pipeline.jsonc`. The flag also works with `doctor` and `selftest`. It replaces lists before `--customize-harness` offers its choices; a saved `harnesses.json` wins on resume. See [Per-Machine Harness Overlay](harnesses.md#per-machine-harness-overlay) for the format and checks.
+`--harness-overlay PATH` selects a local harness overlay instead of the pipeline's sibling `.pipeline.json` or `.pipeline.jsonc`. The flag also works with `doctor` and `selftest`. It replaces lists before `--customize-harness` offers its choices; a saved `harnesses.json` wins on resume while each harness it names is still declared. See [Per-Machine Harness Overlay](harnesses.md#per-machine-harness-overlay) for the format and checks.
 
 ## Resuming
 

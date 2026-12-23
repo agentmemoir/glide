@@ -32,6 +32,7 @@ from glide.commit import KIND_ADVANCE, KIND_TERMINAL, resume_outputs
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
+from glide.nofollow import nofollow
 from glide.routedecide import route_target, skip_target
 from glide.routelog import commit, transcript_row, write_resume
 from glide.runlog import latest_run_log, log_text
@@ -196,16 +197,19 @@ def append_signal(log_path: Path, line: str) -> None:
         log_path: The step's run log.
         line: The signal line.
 
-    Returns:
-        Nothing.
+    Raises:
+        Fail: The log cannot be opened, for example because it is a symbolic link.
     """
-    with log_path.open("a+") as handle:
-        handle.seek(0, 2)
-        if handle.tell() > 0:
-            handle.seek(handle.tell() - 1)
-            if handle.read(1) != "\n":
-                handle.write("\n")
-        handle.write(line + "\n")
+    try:
+        with open(log_path, "a+", opener=nofollow) as handle:
+            handle.seek(0, 2)
+            if handle.tell() > 0:
+                handle.seek(handle.tell() - 1)
+                if handle.read(1) != "\n":
+                    handle.write("\n")
+            handle.write(line + "\n")
+    except OSError as err:
+        raise Fail(f"--mark-done: cannot append to {log_path} ({err})") from err
 
 
 def _load_resume(run: Any, step_id: str) -> dict[str, Any]:

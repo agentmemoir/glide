@@ -98,14 +98,38 @@ class HarnessLookup:
         Returns:
             One option mapping per declared harness id.
         """
+        return self._options(step_id, self.harnesses(step_id), lookup)
+
+    def declared_options(
+        self, step_id: str, lookup: Callable[[str], str | None]
+    ) -> list[dict[str, Any]]:
+        """Return an option for every id the overlay or the stage file lists.
+
+        An overlay replaces the stage file's list for a decision. A saved map may
+        still name an id from either one, and from nowhere else.
+
+        Args:
+            step_id: The step to look at.
+            lookup: The ``which`` implementation to use.
+
+        Returns:
+            One option mapping per id, the overlay's list first.
+        """
+        stage: Any = self.stages[step_id]
+        ids = [*self.harnesses(step_id), *(str(item) for item in stage.harnesses)]
+        return self._options(step_id, list(dict.fromkeys(ids)), lookup)
+
+    def _options(
+        self, step_id: str, ids: list[str], lookup: Callable[[str], str | None]
+    ) -> list[dict[str, Any]]:
         return [
             {
-                "harness": str(harness),
+                "harness": harness,
                 "display": self.display_name(step_id, harness),
                 "binary": binary_for(harness),
                 "available": is_harness_available(harness, lookup),
             }
-            for harness in self.harnesses(step_id)
+            for harness in ids
         ]
 
     def preview_harness(self, step_id: str) -> str:
@@ -143,8 +167,9 @@ class HarnessLookup:
         the run is live. The edit takes effect at the step boundary: the next
         invocation of the step derives its entry from the edited map, and this
         process never writes the file back. A bad re-read stops with the same
-        one line a start-up read raises; an unknown id holds the entry this
-        step already ran with, and stops when there is none.
+        one line a start-up read raises, and so does an id the run does not
+        declare for the step; an unknown id holds the entry this step already
+        ran with, and stops when there is none.
 
         Args:
             step_id: The step about to be invoked.
@@ -182,6 +207,7 @@ class HarnessLookup:
             lk,
             label=str(path),
             hold=maybe_record(self.plan["steps"].get(step_id)),
+            declared=self.declared_options(step_id, lk),
         )
         self.plan["steps"][step_id] = planned
 

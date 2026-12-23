@@ -12,7 +12,7 @@ known to be missing.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from glide.cliparse import note
@@ -148,16 +148,18 @@ def derive_saved_entry(
     options: list[dict[str, Any]],
     lookup: Callable[[str], str | None],
     label: str | None = None,
+    declared: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any] | None:
     """Derive one step's entry from its saved harness string.
 
     The saved ``harness`` is the authority. The recorded ``index``, ``display``,
     and counters are evidence for the derivation, never gates on the edit: a
     stale index or a missing display is re-derived from the stage's options, so
-    a harness-only edit is enough. An id the stage does not declare still runs,
-    with one warning and an option derived for it. The derivation follows an
-    operator pick: no skips, ``offset`` and ``next_count`` set from the derived
-    index, because the choice was made, not forced by a missing binary.
+    a harness-only edit is enough. An id that neither the stage file nor the
+    harness overlay lists for the step stops the run: the map picks from the
+    declared harnesses and never adds one. The derivation follows an operator
+    pick: no skips, ``offset`` and ``next_count`` set from the derived index,
+    because the choice was made, not forced by a missing binary.
 
     Args:
         step_id: The step being planned.
@@ -165,15 +167,18 @@ def derive_saved_entry(
         options: The step's current options with live availability.
         lookup: The ``which`` implementation to use.
         label: The plan file's path, for messages; ``None`` for an in-memory run.
+        declared: Every option the run declares for the step, for a saved harness
+            that ``options`` leaves out.
 
     Returns:
         The derived entry, or ``None`` when there is no usable saved harness:
         the caller then holds the last good harness or re-decides the step.
 
     Raises:
-        Fail: A saved counter field is present but the wrong type, or the saved
-            harness's CLI binary is missing. Both stop the run at the next step
-            boundary rather than picking another model.
+        Fail: A saved counter field is present but the wrong type, the run does
+            not declare the saved harness for the step, or its CLI binary is
+            missing. Each stops the run at the next step boundary rather than
+            picking another model.
     """
     harness = recorded.get("harness")
     if not isinstance(harness, str) or not harness:
@@ -188,21 +193,16 @@ def derive_saved_entry(
             f"id ({err})"
         )
         return None
+    chosen = next((o for o in (*options, *declared) if o["harness"] == harness), None)
+    if chosen is None:
+        raise Fail(
+            f"plan: {where}: harness {harness!r} is not declared for this step; to "
+            "use it, add it to the harness list in the step's stage file or to "
+            f"stages.{step_id} in the harness overlay"
+        )
     if not is_harness_available(harness, lookup):
         raise Fail(f"plan: {where}: install {binary_for(harness)}")
-    chosen = next((o for o in options if o["harness"] == harness), None)
-    if chosen is None:
-        _warn_once(
-            f"plan: {where}: harness {harness!r} is not declared by the stage; "
-            "running it anyway"
-        )
-        display = recorded.get("display")
-        chosen = {
-            "harness": harness,
-            "display": display if isinstance(display, str) and display else harness,
-            "binary": binary_for(harness),
-            "available": True,
-        }
+    if chosen not in options:
         options = [*options, chosen]
     index = next(i for i, o in enumerate(options) if o["harness"] == harness)
     entry = dict(recorded)
@@ -230,6 +230,7 @@ def planned_entry(
     lookup: Callable[[str], str | None],
     label: str | None = None,
     hold: dict[str, Any] | None = None,
+    declared: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """One step's plan entry, keeping the saved harness wherever it holds.
 
@@ -254,6 +255,8 @@ def planned_entry(
         label: The plan file's path, for messages; ``None`` for an in-memory run.
         hold: The last good entry for this step, when one exists, held when the
             saved harness turns out not to be a known id.
+        declared: Every option the run declares for the step, for a saved harness
+            that ``options`` leaves out.
 
     Returns:
         The plan entry to use for this run.
@@ -262,12 +265,16 @@ def planned_entry(
     if kept is not None:
         harness = kept.get("harness")
         if isinstance(harness, str) and harness:
-            derived = derive_saved_entry(step_id, kept, options, lookup, label)
+            derived = derive_saved_entry(
+                step_id, kept, options, lookup, label, declared
+            )
             if derived is not None:
                 return derived
             held = maybe_record(hold)
             if held is not None and held.get("harness") != harness:
-                derived = derive_saved_entry(step_id, held, options, lookup, label)
+                derived = derive_saved_entry(
+                    step_id, held, options, lookup, label, declared
+                )
                 if derived is not None:
                     return derived
             # C3 is absolute: an unknown chosen id never re-decides from the

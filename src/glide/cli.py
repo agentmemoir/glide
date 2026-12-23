@@ -284,7 +284,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
         require_paths(pipe.inputs, inputs, repo)
-        run_dir = resolve_run_dir(pipe, repo, inputs)
+        run_dir = resolve_run_dir(pipe, repo, inputs, getattr(args, "fresh", False))
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
         explicit = getattr(args, "harness_overlay", None)

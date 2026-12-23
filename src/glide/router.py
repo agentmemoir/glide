@@ -33,7 +33,7 @@ from typing import Any
 from glide.authority import NONCE_FOOTER
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
-from glide.jsonio import sha_file
+from glide.jsonio import sha_file, write_bytes_atomic
 from glide.ledger import snapshot_before
 from glide.recovery import restore
 from glide.render import render_task, resume_frame
@@ -45,6 +45,7 @@ from glide.routelog import (
     transcript_row,
     write_resume,
 )
+from glide.runlog import MIRROR_NOTE
 from glide.signals import find_signal, last_line
 
 # Bytes of entropy in a per-invocation nonce. Eight hex characters: enough that a
@@ -230,7 +231,8 @@ def frame_resume(
         return task_path, None
     resume_path = run.run_dir / f"{step_id}-resume-r{attempt}.md"
     try:
-        resume_path.write_text(resume_frame(run, step_id) + "\n\n" + prompt)
+        framed = resume_frame(run, step_id) + "\n\n" + prompt
+        write_bytes_atomic(resume_path, framed.encode())
     except OSError as err:
         raise Fail(f"step {step_id}: cannot write resume file ({err})") from err
     return resume_path, str(resume_path)
@@ -252,7 +254,7 @@ def write_task(run: Any, step_id: str, prompt: str) -> Path:
     """
     path: Path = run.run_dir / f"{step_id}-task-r{run.visits[step_id]}.md"
     try:
-        path.write_text(prompt)
+        write_bytes_atomic(path, prompt.encode())
     except OSError as err:
         raise Fail(f"step {step_id}: cannot write task file {path} ({err})") from err
     return path
@@ -291,10 +293,7 @@ def read_signal(
         # describes exactly what was stored.
         signal = str(meta["mirror_signal"])
         via_mirror = True
-        output = (
-            f"{output}\n[signal observed on the harness console, not in the run "
-            f"log: {signal}]\nFull console capture: {meta.get('tui_log')}\n"
-        )
+        output += MIRROR_NOTE.format(signal=signal, capture=meta.get("tui_log"))
     if signal is None:
         raise Fail(
             f"step {step_id}: missing expected signal; last line was: "

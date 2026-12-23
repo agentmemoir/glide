@@ -28,12 +28,15 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import os
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
 from glide.jsonio import read_json, require_mapping, write_json_atomic
+from glide.nofollow import nofollow
+from glide.rundir import refuse_git_dir
 
 # Directory name for the engine's own cross-run state, inside the pipeline's
 # declared state directory.
@@ -61,11 +64,15 @@ def state_dir(run_dir: Path, declared: str | None, repo: Path | None = None) -> 
 
     Returns:
         The state directory. Nothing is created here.
+
+    Raises:
+        Fail: The declared directory is a ``.git`` directory or lies inside one.
     """
     if declared:
-        path = Path(declared)
         base = Path(repo) if repo is not None else Path(run_dir).parent
-        return path if path.is_absolute() else base / path
+        path = base / declared
+        refuse_git_dir("state_dir", path, base)
+        return path
     return Path(run_dir).parent
 
 
@@ -188,10 +195,18 @@ def _locked(state: Path, key: str) -> Generator[None]:
 
     Yields:
         Nothing, while the lock is held.
+
+    Raises:
+        Fail: The lock file cannot be opened, for example because it is a
+            symbolic link.
     """
     lock_path = rotation_file(state, key).with_suffix(".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a") as handle:
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = nofollow(str(lock_path), os.O_WRONLY | os.O_CREAT)
+    except OSError as err:
+        raise Fail(f"rotation: cannot open {lock_path} ({err})") from err
+    with os.fdopen(lock_fd, "w") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             yield

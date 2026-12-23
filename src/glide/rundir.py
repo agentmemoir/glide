@@ -4,35 +4,115 @@
 
 The run directory is formatted from pipeline and input values. With ``--fresh``
 every entry in it is moved aside, so a directory that is the repository itself,
-or lies outside it, is refused before anything is created or moved.
+lies outside it, belongs to git, or holds files but no glide run is refused before
+anything is created or moved.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import re
+from pathlib import Path, PurePath
+from string import Formatter
 from typing import Any
 
 from glide.errors import Fail
 from glide.pipeline import Pipeline
 
+# The files only a glide run writes. One of them proves that a directory is a run
+# directory; --fresh moves them last, so a stopped archive keeps the proof.
+RUN_MARKERS = frozenset({"run.json", "resume.json", "ledger.json", "harnesses.json"})
 
-def resolve_run_dir(pipe: Pipeline, repo: Path, inputs: dict[str, Any]) -> Path:
+# What glide itself may leave in a directory that never held a run.
+_START_FILES = frozenset({".glide.lock", "result.json"})
+
+
+def resolve_run_dir(
+    pipe: Pipeline, repo: Path, inputs: dict[str, Any], fresh: bool = False
+) -> Path:
     """Resolve the run directory, which must lie strictly inside the repository.
 
     Args:
         pipe: The validated pipeline, whose ``run_dir`` template is formatted.
         repo: The repository root.
         inputs: The resolved input values.
+        fresh: Whether the run will move the directory's content aside.
 
     Returns:
         The resolved run directory.
 
     Raises:
-        Fail: The template resolves to the repository itself or outside it.
+        Fail: The template resolves to the repository itself or outside it, an
+            input leaves the place the template gives it, the directory belongs to
+            git, or ``fresh`` would move files that no glide run wrote.
     """
-    run_dir = (repo / pipe.format_run_dir(inputs)).resolve()
+    formatted = pipe.format_run_dir(inputs)
+    _check_inputs(pipe.run_dir, formatted, inputs)
+    declared = repo / formatted
+    run_dir = declared.resolve()
     if run_dir == repo or not run_dir.is_relative_to(repo):
         raise Fail(
             f"run_dir {pipe.run_dir!r} must resolve inside the repository, not {run_dir}"
         )
+    refuse_git_dir("run_dir", declared, repo)
+    if fresh:
+        _require_run(run_dir)
     return run_dir
+
+
+def refuse_git_dir(name: str, path: Path, repo: Path) -> None:
+    """Refuse a directory that is a ``.git`` directory or lies inside one.
+
+    A path inside the repository is judged from the repository root down, because
+    the repository may itself be checked out below a ``.git`` directory.
+
+    Args:
+        name: The pipeline key that names the directory.
+        path: The directory, before symbolic links are resolved.
+        repo: The repository root.
+
+    Raises:
+        Fail: The path, as written or resolved, has a ``.git`` part.
+    """
+    for place in (path, path.resolve()):
+        below = place.relative_to(repo) if place.is_relative_to(repo) else place
+        if any(part.casefold() == ".git" for part in below.parts):
+            raise Fail(f"{name} must not be a .git directory or inside one: {path}")
+
+
+def _check_inputs(template: str, formatted: str, inputs: dict[str, Any]) -> None:
+    """Refuse an input that leaves the place the ``run_dir`` template gives it."""
+    for name in _template_inputs(template):
+        value = PurePath(str(inputs[name]))
+        if value.is_absolute() or ".." in value.parts:
+            raise Fail(
+                f"input {name!r} is used in run_dir, so it must not be an absolute "
+                f"path or hold a '..' segment, got {str(value)!r}"
+            )
+    # Two harmless pieces can still meet as "..", for example ".{name}" and "./x".
+    if PurePath(formatted).parts.count("..") > PurePath(template).parts.count(".."):
+        raise Fail(f"the inputs add a '..' segment to run_dir: {formatted!r}")
+
+
+def _template_inputs(template: str) -> list[str]:
+    """Return the input names a format template reads, nested ones included."""
+    names: list[str] = []
+    for _literal, field, spec, _conversion in Formatter().parse(template):
+        if field:
+            names.append(re.split(r"[.\[]", field, maxsplit=1)[0])
+        names += _template_inputs(spec or "")
+    return names
+
+
+def _require_run(run_dir: Path) -> None:
+    """Refuse to start over in a directory whose files no glide run wrote."""
+    try:
+        found = {child.name for child in run_dir.iterdir()}
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        raise Fail(f"run directory {run_dir} cannot be read ({err})") from err
+    if found - _START_FILES and not found & RUN_MARKERS:
+        raise Fail(
+            f"--fresh would move the files in {run_dir}, but no glide run wrote "
+            "them; run without --fresh, or choose another run directory"
+        )

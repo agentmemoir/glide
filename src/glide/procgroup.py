@@ -7,6 +7,9 @@ pid leaves those running after the step closes, holding files and ports. A
 harness on a pty leads its own process group, so the group reaches them. A
 plain harness shares the engine's group, so its descendants are found in the
 process table instead.
+
+A short command with a deadline, such as a hook or a probe, goes through
+:func:`run_bounded`, which stops the command's whole group at that deadline.
 """
 
 from __future__ import annotations
@@ -16,13 +19,18 @@ import os
 import signal
 import subprocess
 import time
-from typing import Any
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import IO, Any
 
 # The last-resort signal. Windows has no SIGKILL, so it falls back to SIGTERM.
 KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 # How often the harness and its descendants are checked while waiting.
 _POLL_S = 0.05
+
+# How long a bounded command gets to end after SIGTERM before it is killed.
+_STOP_S = 1.0
 
 
 def descendants(root: int) -> list[int]:
@@ -119,3 +127,59 @@ def wait_gone(proc: Any, tree: list[int], seconds: float) -> None:
     deadline = time.monotonic() + seconds
     while remaining(proc, tree) and time.monotonic() < deadline:
         time.sleep(_POLL_S)
+
+
+def run_bounded(
+    argv: Sequence[str],
+    timeout: float,
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    stdout: int | IO[bytes] = subprocess.PIPE,
+    stderr: int = subprocess.PIPE,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run one command to its end, and stop all of it when it passes its deadline.
+
+    ``subprocess.run`` kills only the command itself, and what the command started
+    keeps running after the caller has moved on. Here the command leads its own
+    session, so its process group is stopped with it. The same happens when the
+    engine is interrupted while it waits. A command that ends by itself is left
+    alone, and so is anything it started on purpose.
+
+    Args:
+        argv: The command, as an argument list.
+        timeout: Seconds the command may take.
+        cwd: The working directory for the command.
+        env: The command's environment, or ``None`` to inherit.
+        stdout: Where its output goes. Captured by default.
+        stderr: Where its error output goes. Captured by default.
+
+    Returns:
+        The exit status and the captured output, as bytes.
+
+    Raises:
+        OSError: The command could not start.
+        subprocess.TimeoutExpired: It passed its deadline and was stopped.
+    """
+    with subprocess.Popen(  # noqa: S603 - argv list, never a shell string
+        argv, stdout=stdout, stderr=stderr, cwd=cwd, env=env, start_new_session=True
+    ) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except BaseException:
+            _stop(proc)
+            raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def _stop(proc: subprocess.Popen[bytes]) -> None:
+    """Stop a bounded command and its group, by force when it does not end."""
+    tree: list[int] = []
+    try:
+        if proc.poll() is None:
+            tree = descendants(proc.pid)
+        send(proc, signal.SIGTERM, tree)
+        wait_gone(proc, tree, _STOP_S)
+    finally:
+        if remaining(proc, tree):
+            send(proc, KILL_SIGNAL, tree)

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from builders import HARNESS_B
+from builders import HARNESS_A, HARNESS_B
 from glide.errors import Fail
 from glide.harness.overlay import (
     Overlay,
@@ -143,11 +143,13 @@ class TestOverlayFlag:
         """A false saved flag removes the marker only when no overlay is active."""
         run, saved = self._saved(build, tmp_path)
         saved["harness_overlay"] = False
+        # Without the overlay, only a harness of the stage file is declared.
+        saved["steps"]["s"]["harness"] = HARNESS_A
         (run.run_dir / "harnesses.json").write_text(json.dumps(saved))
         run.overlay = None
         resumed, _changed = plan_harnesses(run, lookup=found)
         assert "harness_overlay" not in resumed
-        assert resumed["steps"]["s"]["harness"] == HARNESS_B
+        assert resumed["steps"]["s"]["harness"] == HARNESS_A
 
     def test_an_active_overlay_overrides_a_false_flag(
         self, build: Any, tmp_path: Path

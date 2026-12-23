@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from glide.errors import Fail
+from glide.nofollow import nofollow
+from glide.refusal import RefusedStart
 
 LOCK_FILENAME = ".glide.lock"
 
@@ -38,9 +40,15 @@ def run_lock(run_dir: Path) -> Generator[None]:
 
     Raises:
         RunBusy: Another process holds the lock.
+        RefusedStart: The directory cannot be created, or the lock file cannot be
+            opened, for example because it is a symbolic link.
     """
-    run_dir.mkdir(parents=True, exist_ok=True)
-    fd = os.open(run_dir / LOCK_FILENAME, os.O_RDWR | os.O_CREAT, 0o644)
+    path = run_dir / LOCK_FILENAME
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        fd = nofollow(str(path), os.O_RDWR | os.O_CREAT)
+    except OSError as err:
+        raise RefusedStart(f"cannot open the run lock {path} ({err})") from err
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -41,7 +41,7 @@ from glide.errors import Fail
 from glide.nudge import touch_activity
 from glide.procgroup import KILL_SIGNAL, descendants, remaining, send, wait_gone
 from glide.quiet import QUIET_S, nudge_log, wanted_signal
-from glide.runlog import log_text, read_log
+from glide.runlog import read_log, read_state
 from glide.signals import log_done
 
 # How often the attached session is polled for growth and for the signal.
@@ -182,20 +182,14 @@ def poll_loop(
     try:
         while proc.poll() is None:
             time.sleep(POLL_S)
-            try:
-                current = log_path.stat().st_size
-            except OSError:
-                current = -1
+            text, current = read_state(log_path)
             key = (current, mirror_size())
             grew = key != last_key
             if grew:
                 last_key, last_change = key, time.time()
                 next_nudge = last_change + QUIET_S
                 touch_activity(log_path)
-            try:
-                done = log_done(log_text(log_path.read_bytes()), when, nonce)
-            except OSError:
-                done = False
+            done = log_done(text, when, nonce)
             stable = poll_stable(done, grew, stable)
             if stable >= STABLE_POLLS:
                 time.sleep(GRACE_S)

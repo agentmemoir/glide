@@ -143,6 +143,30 @@ def _read_with_retry(path: Path) -> object | None:
     raise AssertionError("unreachable")
 
 
+def saved_harness(run_dir: Path | None, step_id: str) -> str | None:
+    """Return a step's saved harness string, for readers that need only that.
+
+    A post-run tool or estimate reader reads the same saved map the driver
+    used and never re-decides from rotation. A missing map or step yields
+    ``None``; an unusable map raises the same one line a driver read raises.
+
+    Args:
+        run_dir: The run directory.
+        step_id: The step id.
+
+    Returns:
+        The saved harness id, or ``None`` when there is none.
+    """
+    saved = load_plan(run_dir)
+    if saved is None:
+        return None
+    steps = maybe_record(saved.get("steps"))
+    entry = maybe_record(steps.get(step_id)) if steps is not None else None
+    if entry is None or not isinstance(entry.get("harness"), str):
+        return None
+    return str(entry["harness"])
+
+
 def load_driver_plan(run_dir: Path | None) -> dict[str, Any] | None:
     """Read the sidecar snapshot of the map the driver last wrote, best-effort.
 
@@ -255,6 +279,7 @@ __all__ = [
     "load_plan",
     "plan_path",
     "save_plan",
+    "saved_harness",
     "snapshot_plan",
 ]
 

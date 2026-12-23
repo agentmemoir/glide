@@ -19,7 +19,7 @@ A signal means SIGINT, SIGTERM or SIGHUP. The last two are what a kill or a clos
 
 The set is **closed**. Adding a point is an engine change, not a config edit. An open-ended set would let a host invent a moment the engine never promised to honour, and a typo in a point name would disable a gate silently. Both are why an unknown point is refused.
 
-`post_step` also runs before `--mark-done` records a step and before automatic repair records one, so a step is recorded done only after its hook passes.
+`post_step` also runs before `--mark-done` records a step, before automatic repair records one, and before a resume replays the crash journal, so a step is recorded done only after its hook passes.
 
 Which points *gate* and which are only *recorded* is fixed by the engine, not chosen by the host. A gate is a promise: a run that continued past `pre_run` would be doing something the host did not permit, and a step recorded complete before its own `post_step` ran has been recorded on incomplete evidence. A recorded point cannot change the outcome—a notification that failed did not un-complete the run —but it is still recorded, so a broken notification is visible rather than silent.
 
@@ -59,15 +59,17 @@ The reason it is not the *only* declaration is drift: a host-local registry as t
 - **Context travels in the environment**, under a `GLIDE_` prefix: `GLIDE_RUN_DIR`, `GLIDE_RUN_ID`, `GLIDE_PIPELINE`, `GLIDE_STEP`, `GLIDE_ATTEMPT`, `GLIDE_HARNESS`, `GLIDE_SIGNAL`, `GLIDE_ROUTED_TO`, `GLIDE_STATE`, `GLIDE_HOOK_POINT`.
 - **Inputs are not forwarded wholesale.** A hook is a program the engine runs, and an input may hold a path, an identifier, or a secret the host did not mean to hand to every command it invokes. Only the named context crosses.
 - **Hooks may write evidence into the run directory.** That is the run's own directory, and it is where a receipt belongs.
+- **A hook has a deadline**: 300 seconds, and 10 seconds for `on_interrupt`. A hook that passes it is stopped together with every process it started. A hook that ends by itself may leave a process running on purpose.
+- **A hook has no terminal.** It runs in its own session, so it cannot ask the operator a question.
 - **`on_interrupt` is bounded** by a much shorter deadline than every other point, and its failure is swallowed. The operator has already cancelled; recovery is owned by the crash journal and by `--mark-done`, and a hook that could interfere with them would be a way to lose a run.
 
 ## Recording
 
-Every hook that ran is written into the run's own state—`run.json` and the result payload—with its point, its command, a hash of that command, whether the declaration came from the pipeline or from an override, and its exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached.
+Every hook that ran is written into the run's own state—`run.json` and the result payload—with its point, its program, a hash of the whole command, whether the declaration came from the pipeline or from an override, and its exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached.
 
-A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was killed at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
+A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was stopped at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
 
-That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command.
+That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token.
 
 ```json
 {"point": "pre_run",

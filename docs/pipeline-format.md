@@ -50,6 +50,8 @@ That single rule is why glide requires no directory layout. There is no `pipelin
 
 `state_dir` and `run_dir` both resolve against the repository root—the working directory the run executes against. A bare relative path in either is not relative to the process's current directory, because that would make two runs from different places silently share one rotation file.
 
+`run_dir` must lie inside the repository. An input used in it must not be an absolute path or hold a `..` segment, so an input names a directory only in the place the template gives it. Neither `run_dir` nor `state_dir` may be a `.git` directory or lie inside one. The run directory may already exist and hold files a driver prepared; glide keeps them. glide writes no file through a symbolic link in either directory.
+
 ## Inputs
 
 A bare value is shorthand for a string input with that default. A mapping may add `type`, `required`, and `description`:

@@ -26,13 +26,13 @@ class TestRecording:
         """Without these, a run's hook behaviour is not reconstructible."""
         record = HookRecord(
             point="pre_run",
-            command=["claim.sh", "--now"],
+            command=["claim.sh"],
             command_sha256=command_hash(("claim.sh", "--now")),
             source=SOURCE_PIPELINE,
             exit_code=0,
         ).as_json()
         assert record["point"] == "pre_run"
-        assert record["command"] == ["claim.sh", "--now"]
+        assert record["command"] == ["claim.sh"]
 
     def test_the_hash_distinguishes_different_commands(self) -> None:
         """The hash is what makes an override visible after the fact.

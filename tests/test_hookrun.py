@@ -109,7 +109,7 @@ class TestRunning:
         def refuse(*_args: object, **_kwargs: object) -> None:
             raise PermissionError(13, "Permission denied")
 
-        monkeypatch.setattr("glide.hookrun.subprocess.run", refuse)
+        monkeypatch.setattr("glide.hookrun.run_bounded", refuse)
         with pytest.raises(HookRefused) as caught:
             run_hook(
                 resolve_hooks({"pre_run": [str(hooks_dir / "ok.sh")]}),
@@ -157,7 +157,7 @@ class TestRecordedFailures:
         def refuse(*_args: object, **_kwargs: object) -> None:
             raise PermissionError(13, "Permission denied")
 
-        monkeypatch.setattr("glide.hookrun.subprocess.run", refuse)
+        monkeypatch.setattr("glide.hookrun.run_bounded", refuse)
         record = run_hook(
             resolve_hooks({"post_run": [str(hooks_dir / "ok.sh")]}),
             "post_run",

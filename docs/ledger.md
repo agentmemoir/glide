@@ -55,7 +55,7 @@ A failed repair keeps `repair.json` with `status: failed` and the reason. The ti
 
 Accepting a signal touches three durable files: the ledger, the rotation counter, and the resume state. A crash between them leaves a run that is *partly* recorded, and the next resume cannot tell whether the harness succeeded.
 
-So the order is fixed. Write `.pending-commit.json` first, carrying the full accepted output; then apply the three files idempotently; then clear the pending record. A crash at any boundary leaves the record on disk, and the next resume replays it instead of invoking the harness again.
+So the order is fixed. Write `.pending-commit.json` first, carrying the full accepted output; then apply the three files idempotently; then clear the pending record. A crash at any boundary leaves the record on disk, and the next resume checks it and replays it instead of invoking the harness again.
 
 The record carries the **full output**, not a reference, because it must survive the crash that cleared memory—a reference would be useless exactly when it is needed. Applying is idempotent, so replaying twice is the same as replaying once.
 
@@ -63,11 +63,11 @@ The record carries the **full output**, not a reference, because it must survive
 
 A resume tries three paths, most trustworthy first:
 
-1. **A pending commit.** Replaying it is exactly right: the harness already did the work, and re-invoking would double-spend and race on the run directory.
+1. **A pending commit that the step's own evidence proves.** The harness already did the work, and re-invoking would double-spend and race on the run directory. The journal is a claim, so glide checks it first: it must be for the step the run is at and name that step's newest task file, its signal must be in the run log or the console capture with that file's nonce, its output must be the run log text, and it must go where the signal routes. The `post_step` hook then runs again. A hook that refuses stops the run, records nothing, and keeps the journal for the next resume. A journal that is not proven is dropped with one note on stderr, and the resume goes on with the next path. A `--mark-done` that crashed before its last write leaves such a journal, because the signal you gave holds no nonce: give the command again before you resume, or the step runs again.
 2. **A completed ledger entry whose output hash matches.** The completion is durable and the advancement is not, so routing is re-derived from the ledger rather than by running the harness again.
 3. **The resume snapshot alone**, trusted as-is, but only after its ledger has been re-proven against the current state.
 
-A stale pending commit with no resume state is also replayed, for the same reason: a previous fresh start crashed mid-commit, and starting over would run the harness twice.
+A stale pending commit with no resume state is checked and replayed in the same way: a previous fresh start crashed mid-commit, and starting over would run the harness twice.
 
 ## Inspecting and Repairing the Ledger
 

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import subprocess
 
+from glide.procgroup import run_bounded
+
 # Every listing is bounded so a hung CLI cannot hold the check open.
 LISTING_TIMEOUT_S = 120
 
@@ -35,19 +37,13 @@ def listing_check(
         ``(ok, detail)``, with ``None`` when the catalog is unavailable.
     """
     try:
-        result = subprocess.run(
-            [binary, "models"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        result = run_bounded([binary, "models"], timeout)
     except (OSError, subprocess.SubprocessError):
         return None, f"{binary} model catalog unavailable"
     if result.returncode != 0:
         return None, f"{binary} model catalog unavailable"
     needle = model.rsplit("/", 1)[-1]
-    found = needle.lower() in result.stdout.lower()
+    found = needle.lower() in result.stdout.decode(errors="replace").lower()
     return found, f"slug in {binary} models" if found else f"{needle} missing"
 
 

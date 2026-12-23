@@ -212,13 +212,11 @@ def test_selftest_shares_model_presence_only_for_catalog_checks(
     assert [result["ok"] for result in results] == [share, True]
 
 
-@pytest.mark.parametrize("replace_overlay", [True, False], ids=["changed", "removed"])
 def test_selftest_checks_saved_overlay_options(
     build: Any,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: Any,
-    replace_overlay: bool,
 ) -> None:
     """A bound selftest checks the same saved choices that resume will keep."""
 
@@ -261,10 +259,7 @@ def test_selftest_checks_saved_overlay_options(
     saved_plan, _ = plan_harnesses(initial_run, lookup=saved_lookup)
     save_plan(initial_run.run_dir, saved_plan)
 
-    if replace_overlay:
-        overlay.write_text(json.dumps({"stages": {"s": [LOCAL]}}))
-    else:
-        overlay.unlink()
+    overlay.write_text(json.dumps({"stages": {"s": [LOCAL, HARNESS_B]}}))
     bound_run = build_run(args)
     assert bound_run is not None
     assert run_selftest(bound_run, live=True) == 0
@@ -298,7 +293,7 @@ def test_selftest_reports_a_saved_harness_only_edit(
     model_checks: list[str] = []
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     overlay = pipe.with_name(".pipeline.json")
-    overlay.write_text(json.dumps({"stages": {"s": [HARNESS_B]}}))
+    overlay.write_text(json.dumps({"stages": {"s": [HARNESS_B, LOCAL]}}))
     args = build_parser().parse_args(
         ["selftest", "--pipeline", str(pipe), "--repo", str(tmp_path)]
     )
@@ -318,8 +313,8 @@ def test_selftest_reports_a_saved_harness_only_edit(
 
     report = json.loads(capsys.readouterr().out)
     names = [item["check"] for item in report["checks"]]
-    # The saved option list keeps the old alternative and gains the edited id:
-    # both are reported, and neither fails the command.
+    # The saved option list keeps the old alternative beside the edited id: both
+    # are reported, and neither fails the command.
     assert f"{LOCAL} binary" in names
     assert f"{HARNESS_B} binary" in names
     assert model_checks == [HARNESS_B, LOCAL]

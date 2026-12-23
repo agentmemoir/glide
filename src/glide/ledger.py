@@ -50,6 +50,10 @@ from glide.jsonio import (
 # A report with neither is "nothing to do", which routes rather than fails.
 _ACTIONABLE_KEYS = ("findings", "addressed_issues")
 
+# The most a required artifact may hold and still be read to see whether it is
+# empty. The agent decides its size.
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+
 # What a step's absent or unusable ``snapshot`` block reads as. A step definition
 # is validated before it reaches here, so this is only ever an absent field.
 _NO_FIELDS: dict[str, Any] = {}
@@ -60,7 +64,8 @@ def artifact_is_empty(path: Path) -> bool:
 
     A findings-style report is actionable when either defect findings or directly
     in-scope issue candidates remain. Any other artifact keeps the plain non-empty
-    rule.
+    rule. An artifact above :data:`MAX_ARTIFACT_BYTES` counts as having content and
+    is not read.
 
     Args:
         path: The artifact.
@@ -72,6 +77,8 @@ def artifact_is_empty(path: Path) -> bool:
         Fail: The artifact exists but could not be read.
     """
     try:
+        if Path(path).stat().st_size > MAX_ARTIFACT_BYTES:
+            return False
         text = Path(path).read_text(errors="replace")
     except OSError as err:
         raise Fail(f"required artifact is unreadable: {path}") from err
