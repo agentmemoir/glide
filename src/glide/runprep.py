@@ -64,7 +64,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
         return
     try:
         decoded: object = json.loads(marker.read_text())
-    except ValueError:
+    except (ValueError, RecursionError):
         decoded = None
     record = maybe_record(decoded)
     state = record.get("state", "?") if record is not None else "unparseable"

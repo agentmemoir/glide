@@ -77,7 +77,7 @@ def artifact_is_empty(path: Path) -> bool:
         raise Fail(f"required artifact is unreadable: {path}") from err
     try:
         report = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return not text.strip()
     record = maybe_record(report)
     if record is not None and _ACTIONABLE_KEYS[0] in record:

@@ -176,7 +176,7 @@ def read_json(path: Path, *, absent_ok: bool = True) -> object | None:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     try:
         decoded: object = json.loads(raw)
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise Fail(f"{Path(path).name} does not parse ({err})") from None
     return decoded
 

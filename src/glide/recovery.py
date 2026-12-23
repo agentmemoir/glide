@@ -26,7 +26,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger, output_matches, pinned_paths
-from glide.commit import KIND_TERMINAL, apply_pending, clear_pending, read_pending
+from glide.commit import (
+    KIND_TERMINAL,
+    apply_pending,
+    check_resume_fields,
+    clear_pending,
+    read_pending,
+)
 from glide.errors import Fail
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
@@ -155,11 +161,6 @@ def restore(
     return current
 
 
-def _is_count(value: object) -> bool:
-    """Return whether a visit or rotation count is a non-negative integer."""
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     """Refuse a resume snapshot whose fields are not the shape the engine writes.
 
@@ -174,23 +175,7 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     current = resumed.get("current")
     if not isinstance(current, str) or current not in (*run.steps, *run.pipe.ends):
         raise Fail(f"resume.json names no known step: {path}")
-    for key in ("outputs", "visits", "harness_use"):
-        if not isinstance(resumed.get(key, {}), dict):
-            raise Fail(f"resume.json {key} is not a mapping: {path}")
-    for key in ("visits", "harness_use"):
-        if not all(_is_count(n) for n in resumed.get(key, {}).values()):
-            raise Fail(f"resume.json {key} counts are not integers: {path}")
-    if not all(isinstance(v, str) for v in resumed.get("outputs", {}).values()):
-        raise Fail(f"resume.json outputs are not strings: {path}")
-    for key in ("transcript", "events"):
-        items = resumed.get(key, [])
-        if not isinstance(items, list):
-            raise Fail(f"resume.json {key} is not a list: {path}")
-        if not all(isinstance(item, dict) for item in cast("list[object]", items)):
-            raise Fail(f"resume.json {key} has an entry that is not a mapping: {path}")
-    prev = resumed.get("prev_step")
-    if prev is not None and not isinstance(prev, str):
-        raise Fail(f"resume.json prev_step is not a string: {path}")
+    check_resume_fields(resumed, "resume.json", path)
 
 
 def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:

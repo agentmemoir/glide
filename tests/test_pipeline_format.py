@@ -252,6 +252,19 @@ class TestPipelineValidation:
         with pytest.raises(Fail, match="snapshot needs exactly from/to"):
             load(path)
 
+    @pytest.mark.parametrize("key", ["require_file", "record_as"])
+    @pytest.mark.parametrize("value", [["a.json"], 5, ""])
+    def test_a_name_must_be_a_non_empty_string(
+        self, build: Builder, key: str, value: Any
+    ) -> None:
+        """A list or number passed the load, then broke the step at run time.
+
+        Source: glide/stepcheck.py, check_paths.
+        """
+        path = build({"s": one_step(**{key: value})})
+        with pytest.raises(Fail, match=f"step s: {key} must be a non-empty string"):
+            load(path)
+
     def test_default_rounds_must_be_positive(self, build: Builder) -> None:
         """The pipeline-wide round cap is validated like a step's."""
         path = build({"s": one_step()})

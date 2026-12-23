@@ -170,7 +170,7 @@ jobs:
             echo "pytest exited $status, expected 1" >&2
             exit 1
           fi
-          if ! ls -A /mnt/noexec/pytest | grep -q .; then
+          if [ -z "$(ls -A /mnt/noexec/pytest)" ]; then
             echo "the suite did not use the noexec root as its temp root" >&2
             exit 1
           fi
@@ -178,3 +178,21 @@ jobs:
           sed -n 's/^FAILED \([^ ]*\).*/\1/p' "$RUNNER_TEMP/noexec-suite.log" \
             | LC_ALL=C sort > "$RUNNER_TEMP/actual.txt"
           diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+
+  # The one check a branch rule needs to require. It runs even when a job
+  # above failed or was cancelled, so a missing result can never read as green.
+  pr-ok:
+    name: pr-ok
+    needs: [verify, coverage, noexec]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

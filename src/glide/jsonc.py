@@ -82,5 +82,5 @@ def read_jsonc(path: Path, *, absent_ok: bool = True) -> object | None:
         raise Fail(f"{path} unreadable ({err})") from None
     try:
         return loads(raw)
-    except ValueError as err:
+    except (ValueError, RecursionError) as err:
         raise Fail(f"{path} does not parse ({err})") from None
