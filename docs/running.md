@@ -61,6 +61,8 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 The visit that reruns the named step is not held to that step's round cap, so the rerun runs even when earlier visits reached it. A rerun that is interrupted, stops with an error, or ends blocked keeps that exemption: a plain `--resume` runs the step again, or records its completion when the harness had finished, and the run goes on. Every later visit counts against the cap again. `resume.json` names the exempt visit as `rerun_visit`.
 
+If a crash journal for the named step is replayed, its commit is recorded and the run continues at the step it routes to, so the named step does not run again.
+
 A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so its stale terminal marker is dropped and the run continues.
 
 ## The Three States a Step Can End In

@@ -44,7 +44,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
 | `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
-| `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. |
+| `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. If a crash journal for `STEP` is replayed, its commit is recorded and the run continues at the step it routes to, so `STEP` does not run again. |
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. A directory that holds files but no glide run is refused. |
 | `--customize-harness` | Choose each stage's harness before the job starts. |
 | `--reset-rotation` | Delete this pipeline's rotation file and exit. |
