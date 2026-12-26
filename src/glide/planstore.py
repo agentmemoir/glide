@@ -9,15 +9,17 @@ where the rules allow: a new map, an explicit ``--customize-harness``, or a
 an owner edit from the driver's own map and how a crash between the ``--fresh``
 archive and the save repairs.
 
-Three rules live here: the start-up race is closed by ``O_EXCL`` creation, and
-the loser re-reads the winner; a present-but-unusable file is retried a bounded
-number of times, then stopped with one line; and a missing file on a resume is
-a stop, not a silent re-decide.
+Three rules live here: the start-up race is closed by linking a complete new map
+into place, and the loser re-reads the winner; a present-but-unusable file is
+retried a bounded number of times, then stopped with one line; and a missing
+file on a resume is a stop, not a silent re-decide.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
+import secrets
 import time
 from pathlib import Path
 from typing import Any
@@ -238,8 +240,10 @@ def snapshot_plan(path: Path | None, plan: dict[str, Any]) -> None:
 def create_plan(run_dir: Path | None, plan: dict[str, Any]) -> bool:
     """Create a new plan file only when none exists, and report who won.
 
-    The ``O_EXCL`` claim is the start-up race guarantee: when two processes
-    decide a new map at once, the loser re-reads the winner instead of
+    The map is written whole under a scratch name and then linked into place, so
+    a crash never leaves the plan file present and incomplete. The link fails
+    when the plan exists, which is the start-up race guarantee: when two
+    processes decide a new map at once, the loser re-reads the winner instead of
     replacing it.
 
     Args:
@@ -255,15 +259,45 @@ def create_plan(run_dir: Path | None, plan: dict[str, Any]) -> bool:
     path = plan_path(run_dir)
     if path is None:
         raise Fail("plan: the run has no run directory to save the harness map into")
+    staged = path.with_name(f".{path.name}.{secrets.token_hex(6)}.new")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        write_json_atomic(staged, plan)
+        if not _claim(staged, path):
+            return False
+    except (Fail, OSError) as err:
+        raise Fail(f"plan: cannot write {PLAN_FILENAME} ({err})") from err
+    finally:
+        with contextlib.suppress(OSError):
+            staged.unlink()
+    # The snapshot write also syncs the directory, which makes the link durable.
+    snapshot_plan(driver_path(run_dir), plan)
+    return True
+
+
+def _claim(staged: Path, path: Path) -> bool:
+    """Give a complete staged file the plan's name, unless the name is taken.
+
+    Args:
+        staged: The written and synced file.
+        path: The plan file.
+
+    Returns:
+        Whether the staged file became the plan.
+
+    Raises:
+        OSError: The file could not be put in place.
+    """
+    try:
+        os.link(staged, path)
     except FileExistsError:
         return False
-    except OSError as err:
-        raise Fail(f"plan: cannot write {PLAN_FILENAME} ({err})") from err
-    os.close(fd)
-    save_plan(run_dir, plan)
+    except OSError:
+        # A filesystem without hard links. The run lock keeps every other glide
+        # process out of this directory, so check-then-replace is enough here.
+        if os.path.lexists(path):
+            return False
+        staged.replace(path)
     return True
 
 

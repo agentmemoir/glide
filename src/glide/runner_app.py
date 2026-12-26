@@ -208,7 +208,7 @@ def live(run: Run, args: Any) -> int:
         if preserved is not None or fresh or replan or customize:
             save_plan(run.run_dir, plan)
         elif not had_saved and not create_plan(run.run_dir, plan):
-            # Another process won the O_EXCL create: re-read the winner and use it
+            # Another process won the exclusive create: re-read the winner and use it
             # rather than replacing it.
             plan, _changed = plan_harnesses(
                 run, offsets=plan_offsets(run, resumed), lookup=_lookup()
@@ -271,7 +271,7 @@ def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -
 def _plan_file_exists(run: Run) -> bool:
     """Whether a saved plan file exists, as a fast path before planning.
 
-    The guarantee is the ``O_EXCL`` create: a process that loses the create
+    The guarantee is the exclusive create: a process that loses the create
     re-reads the winner instead of replacing it.
 
     Args:
