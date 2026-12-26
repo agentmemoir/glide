@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A plain resume after an automatic repair that ended `blocked` runs the step again, instead of answering `blocked` on every resume. ([#233](https://github.com/agentmemoir/glide/issues/233))
 - An automatic repair whose task file is not UTF-8 stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. `--from-step` runs the step again. ([#242](https://github.com/agentmemoir/glide/issues/242))
 - A crash during `--mark-done` with a `BLOCKED` signal no longer leaves a journal that every resume refuses with `pending commit ends at an unknown state 'blocked'`. The journal is replayed when the ledger holds the completion and dropped otherwise, and the step stays resumable. ([#223](https://github.com/agentmemoir/glide/issues/223), [#248](https://github.com/agentmemoir/glide/pull/248))
 - `--mark-done` with a `BLOCKED` signal on a `--from-step` rerun keeps that visit's exemption from the round cap, as a blocked harness signal does, so a plain `--resume` runs the step again instead of ending the run at `on_exhausted`. A resume that finds the visit already completed ends the exemption, so a later visit counts against the cap. ([#238](https://github.com/agentmemoir/glide/issues/238), [#249](https://github.com/agentmemoir/glide/pull/249))
