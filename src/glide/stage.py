@@ -37,6 +37,17 @@ TOKEN_RE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
 # and never bound by a pipeline: it names the model actually running.
 HARNESS_TOKEN = "harness"
 
+# What PyYAML raises for text it cannot decode: its own error, the plain errors of
+# its scalar constructors, such as a date in month 99, and its recursion limit.
+YAML_ERRORS = (
+    yaml.YAMLError,
+    ValueError,
+    LookupError,
+    ArithmeticError,
+    AttributeError,
+    RecursionError,
+)
+
 # Frontmatter keys a stage file may declare. An unknown key is a typo, and a
 # typo here means a setting the author believed was in force was not.
 STAGE_KEYS = frozenset(
@@ -133,7 +144,7 @@ def load_stage(path: Path) -> Stage:
         raise Fail(f"{path.name}: missing frontmatter delimited by ---")
     try:
         loaded = yaml.safe_load(parts[1])
-    except yaml.YAMLError as err:
+    except YAML_ERRORS as err:
         raise Fail(f"{path.name}: frontmatter does not parse ({err})") from err
     meta = require_mapping(loaded, f"{path.name}: frontmatter")
     for key in meta:

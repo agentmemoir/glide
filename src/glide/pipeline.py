@@ -29,7 +29,7 @@ import yaml
 from glide.errors import Fail
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
 from glide.jsonio import require_mapping, require_names
-from glide.stage import Stage, load_stage
+from glide.stage import YAML_ERRORS, Stage, load_stage
 from glide.stepcheck import (
     check_bindings,
     check_paths,
@@ -191,8 +191,8 @@ def load(path: Path) -> Pipeline:
         raise Fail(f"pipeline: cannot read {path} ({err})") from err
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as err:
-        raise Fail(f"pipeline YAML does not parse ({err})") from err
+    except YAML_ERRORS as err:
+        raise Fail(f"pipeline: {path} does not parse ({err})") from err
     return validate(raw, path.parent, path=path)
 
 

@@ -111,7 +111,10 @@ def _check_file(path: Path, rel: str) -> list[str]:
     Returns:
         The problems found, empty when the worker satisfies the contract.
     """
-    text = path.read_text()
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as err:
+        return [f"worker {rel} cannot be read ({err})"]
     problems: list[str] = []
     positions: list[int] = []
     for heading in REQUIRED_HEADINGS:

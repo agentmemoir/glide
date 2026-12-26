@@ -29,7 +29,12 @@ from pathlib import Path
 from typing import Any
 
 from glide.authority import task_files
-from glide.commit import KIND_ADVANCE, KIND_TERMINAL, resume_outputs
+from glide.commit import (
+    KIND_ADVANCE,
+    KIND_TERMINAL,
+    check_resume_fields,
+    resume_outputs,
+)
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
@@ -90,9 +95,7 @@ def mark_done(
     verify_ledger(run, run.outputs, step_id)
 
     when = list(step["when"]) if "when" in step else None
-    last = (log_text(log_path.read_bytes()).strip().splitlines() or [""])[-1].strip()
-    if last != line:
-        append_signal(log_path, line)
+    append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
     if find_signal(text, when) != clean_line(line):
         raise Fail(
@@ -117,7 +120,6 @@ def mark_done(
     harness: Any = entry.get("harness") if entry is not None else None
     if not isinstance(harness, str) or not harness:
         raise Fail(f"--mark-done: no saved harness entry for step {step_id!r}")
-    harness = str(harness)
     agent = run.display_name(step_id, harness)
     run.outputs[step_id] = text
     task_path = _task_path(run, step_id, log_path)
@@ -192,7 +194,7 @@ def mark_done(
 
 
 def append_signal(log_path: Path, line: str) -> None:
-    """Append a signal to a run log, on a line of its own.
+    """End a run log with a signal, on a line of its own.
 
     A log whose last line lacks a newline would otherwise glue the signal onto it,
     producing one line that matches nothing — not even the signal just written.
@@ -205,13 +207,12 @@ def append_signal(log_path: Path, line: str) -> None:
         Fail: The log cannot be opened, for example because it is a symbolic link.
     """
     try:
-        with open(log_path, "a+", opener=nofollow) as handle:
-            handle.seek(0, 2)
-            if handle.tell() > 0:
-                handle.seek(handle.tell() - 1)
-                if handle.read(1) != "\n":
-                    handle.write("\n")
-            handle.write(line + "\n")
+        raw = log_path.read_bytes()
+        if (log_text(raw).strip().splitlines() or [""])[-1].strip() == line:
+            return
+        start = "\n" if raw and not raw.endswith(b"\n") else ""
+        with open(log_path, "a", opener=nofollow) as handle:
+            handle.write(f"{start}{line}\n")
     except OSError as err:
         raise Fail(f"--mark-done: cannot append to {log_path} ({err})") from err
 
@@ -227,9 +228,7 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
         The resume snapshot.
 
     Raises:
-        Fail: There is no resume state, it does not parse, or it is at a different
-            step. Recovering a step the run is not actually at would advance from
-            the wrong place.
+        Fail: There is no resume state, it is unusable, or it is at another step.
     """
     path = Path(run.run_dir) / RESUME_FILENAME
     if not path.is_file():
@@ -241,6 +240,7 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
         raise Fail(
             f"--mark-done: resume is at {resumed.get('current')!r}, not {step_id!r}"
         )
+    check_resume_fields(resumed, "resume.json", path)
     return resumed
 
 
@@ -324,7 +324,7 @@ def _event(
     prompt = ""
     duration = 0.0
     try:
-        prompt = task_path.read_text()
+        prompt = task_path.read_text(errors="replace")
         duration = round(log_path.stat().st_mtime - task_path.stat().st_mtime, 3)
     except OSError:
         pass

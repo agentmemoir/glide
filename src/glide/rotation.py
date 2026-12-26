@@ -153,7 +153,7 @@ def load_rotation(state: Path, key: str) -> dict[str, int]:
         raw = path.read_text()
     except FileNotFoundError:
         return {}
-    except OSError as err:
+    except (OSError, UnicodeDecodeError) as err:
         raise Fail(f"rotation: {path.name} unreadable ({err}); {_REPAIR}") from err
     try:
         data = json.loads(raw)

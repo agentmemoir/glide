@@ -219,7 +219,7 @@ def _read_override(path: Path) -> dict[str, Argv]:
     """
     try:
         data = tomllib.loads(path.read_text())
-    except (OSError, tomllib.TOMLDecodeError) as err:
+    except (OSError, ValueError, RecursionError) as err:
         raise Fail(f"hook override {path.name} is unusable ({err})") from err
     block = require_mapping(
         data.get("hooks") or {},
