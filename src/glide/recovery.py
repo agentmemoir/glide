@@ -43,6 +43,7 @@ from glide.repair import (
     clear_marker,
     repair_from_evidence,
     retry_step,
+    set_aside_marker,
 )
 from glide.routelog import result, write_resume
 
@@ -95,6 +96,10 @@ def restore(
         verify_ledger(run, run.outputs, None)
         return result(run, current, transcript, events)
 
+    rerun = resumed.get("rerun") == current
+    if rerun:
+        set_aside_marker(run, current)
+
     expected_sha = resumed.get("task_sha256")
     if isinstance(expected_sha, str) and expected_sha:
         task_file = resumed.get("task_file")
@@ -130,12 +135,12 @@ def restore(
         return replay(run, pending, transcript, events)
 
     # A pending or failed repair marker names the step the next tick must retry,
-    # even when a crash left the resume state pointing at the routed target.
-    retry = retry_step(run, current)
+    # even when a crash left the resume state pointing at the routed target. A step
+    # named by --from-step wins over it.
+    retry = None if rerun else retry_step(run, current)
     if retry is not None and retry in run.steps:
         current = retry
 
-    rerun = resumed.get("rerun") == current
     if rerun:
         run.reframe = False
     completed = (

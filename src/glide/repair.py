@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.authority import NONCE_MARKER, load_ledger, task_files
+from glide.cliparse import note
 from glide.errors import Fail, HookFailure, LoopCapUnrouted
 from glide.jsonio import (
     maybe_record,
@@ -92,6 +93,29 @@ def retry_step(run: Any, current: str) -> str | None:
             clear_marker(run)
             return None
     return step
+
+
+def set_aside_marker(run: Any, current: str) -> None:
+    """Remove a repair marker for another step than the one ``--from-step`` names.
+
+    The marker only points at the step's task file and run log, which stay in the
+    run directory. A resume at that step finds them again and repairs it.
+
+    Args:
+        run: The run being driven.
+        current: The step named on the command line.
+
+    Raises:
+        Fail: The ledger is unreadable.
+    """
+    step = retry_step(run, current)
+    if step is None or step == current:
+        return
+    clear_marker(run)
+    note(
+        f"repair of step {step!r} set aside, not recorded: --from-step names "
+        f"{current!r}; its task file and run log are kept"
+    )
 
 
 def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
@@ -273,5 +297,6 @@ __all__ = [
     "read_marker",
     "repair_from_evidence",
     "retry_step",
+    "set_aside_marker",
     "task_snapshot",
 ]
