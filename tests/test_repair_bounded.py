@@ -8,6 +8,7 @@ Source: ``glide/repair.py`` (``MAX_ATTEMPTS``). Regression tests for glide issue
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -36,11 +37,8 @@ def _crashed_after_signal(build: Any, root: Path) -> Any:
     return run
 
 
-def test_a_lasting_repair_error_stops_the_resume_until_it_is_fixed(
-    build: Any, tmp_path: Path, monkeypatch: Any, capsys: Any
-) -> None:
-    """Two resumes retry, every later one exits 2, and write access heals the run."""
-    run = _crashed_after_signal(build, tmp_path)
+def _stub_cli(run: Any, monkeypatch: Any) -> None:
+    """Let ``execute`` resume the run with stub harnesses that must not launch."""
     plan = run.plan
     save_plan(run.run_dir, plan)
 
@@ -50,6 +48,14 @@ def test_a_lasting_repair_error_stops_the_resume_until_it_is_fixed(
     monkeypatch.setattr("glide.runner_app._lookup", lambda: _lookup)
     monkeypatch.setattr("glide.runner_app.plan_harnesses", unchanged_plan)
     monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
+
+
+def test_a_lasting_repair_error_stops_the_resume_until_it_is_fixed(
+    build: Any, tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """Two resumes retry, every later one exits 2, and write access heals the run."""
+    run = _crashed_after_signal(build, tmp_path)
+    _stub_cli(run, monkeypatch)
     log = run.run_dir / "s-task-r1.log"
 
     log.chmod(0o400)
@@ -67,6 +73,28 @@ def test_a_lasting_repair_error_stops_the_resume_until_it_is_fixed(
     assert [execute(run, _args()) for _ in range(2)] == [0, 0]
     assert json.loads((run.run_dir / "run.json").read_text())["state"] == "completed"
     assert ledger_of(run.run_dir)["steps"]["s"]["via"] == "auto-repair"
+
+
+def test_a_task_file_that_is_not_utf8_stops_every_resume_at_once(
+    build: Any, tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """No retry can record the step, so the first resume exits 2 and names the file."""
+    run = _crashed_after_signal(build, tmp_path)
+    _stub_cli(run, monkeypatch)
+    task = run.run_dir / "s-task-r1.md"
+    task.write_bytes(b"\xff" + task.read_bytes())
+    snapshot = _snapshot("s", task_sha256=hashlib.sha256(task.read_bytes()).hexdigest())
+    (run.run_dir / "resume.json").write_text(json.dumps(snapshot))
+
+    for _ in range(2):
+        assert execute(run, _args()) == 2
+        failed = json.loads((run.run_dir / "result.json").read_text())
+        assert failed["state"] == "failed"
+        assert f"task file {task} of step 's' cannot be read" in failed["reason"]
+        assert not (run.run_dir / repair.REPAIR_FILENAME).exists()
+    output = capsys.readouterr()
+    assert repair.REPAIR_PENDING not in output.out
+    assert "Traceback" not in output.out + output.err
 
 
 @pytest.mark.parametrize(
