@@ -59,7 +59,7 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 `--from-step STEP` resumes at a named step, and only after proving that every *dominator* of that step—a step every path to it must pass through—has a completion record. Jumping to a step whose inputs were never produced would run it with no evidence that the work it depends on happened.
 
-The visit that reruns the named step is not held to that step's round cap, so the rerun runs even when earlier visits reached it. Every later visit counts against the cap again. The pre-invocation `resume.json` names the exempt visit as `rerun_visit`, so a resume after a crash of that visit records its completion with the exemption.
+The visit that reruns the named step is not held to that step's round cap, so the rerun runs even when earlier visits reached it. A rerun that is interrupted, stops with an error, or ends blocked keeps that exemption: a plain `--resume` runs the step again, or records its completion when the harness had finished, and the run goes on. Every later visit counts against the cap again. `resume.json` names the exempt visit as `rerun_visit`.
 
 A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so its stale terminal marker is dropped and the run continues.
 
@@ -69,7 +69,7 @@ A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: 
 
 **Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's output and visits are saved, nothing is consumed, and the operator can fix the blocker and continue. Blocked is the *resumable* non-success: the resume state is kept. The signal is read from the run log; a `*_BLOCKED` word on the console capture, or in echoed tool output, does not end the run.
 
-**Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted` state. A cap with no `on_exhausted` is a config error rather than a silent continue.
+**Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted` state. A cap with no `on_exhausted` is a config error rather than a silent continue. The error names the two ways on: `--mark-done STEP SIGNAL --force` accepts the work the step did, and `--from-step STEP` runs the step again.
 
 ## When a Step Does Not Signal
 

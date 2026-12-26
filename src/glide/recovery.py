@@ -100,6 +100,13 @@ def restore(
     if rerun:
         set_aside_marker(run, current)
 
+    if resumed.get("rerun_visit") == {
+        "step": current,
+        "visit": run.visits.get(current),
+    }:
+        # The --from-step rerun visit started and did not finish. Its journal, its
+        # repair and the visit that runs it again keep the exemption it had.
+        run.rerun_step = current
     expected_sha = resumed.get("task_sha256")
     if isinstance(expected_sha, str) and expected_sha:
         task_file = resumed.get("task_file")
@@ -123,16 +130,10 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
-    if resumed.get("rerun_visit") == {
-        "step": current,
-        "visit": run.visits.get(current),
-    }:
-        # A crash stopped the --from-step rerun visit after it was invoked. Its
-        # journal and its repair route with the exemption that visit had.
-        run.rerun_step = current
     pending = proven_pending(run, current)
     if pending is not None:
         replayed = replay(run, pending, transcript, events)
+        run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
         if resumed.get("rerun") != current or pending["step"] == current:
             return replayed
         # --from-step named another step: the commit is recorded, then that one runs.

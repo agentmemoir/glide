@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """A crash of the ``--from-step`` rerun visit keeps that visit's cap exemption.
 
-Sources: ``glide/routelog.py`` (the pre-invocation resume state names the exempt
-visit), ``glide/recovery.py`` (a resume restores it before the crash journal is
-checked) and ``glide/runprep.py`` (only ``--from-step`` names a rerun). Regression
-tests for glide issue #208.
+Sources: ``glide/routelog.py`` (the resume state names the exempt visit),
+``glide/recovery.py`` (a resume restores it before the crash journal is checked) and
+``glide/runprep.py`` (only ``--from-step`` names a rerun). Regression tests for glide
+issue #208. ``test_interrupted_rerun.py`` covers the visit that runs again.
 """
 
 from __future__ import annotations
@@ -82,18 +82,6 @@ def test_a_crashed_from_step_rerun_keeps_its_exemption(
     assert states.count("repair_pending") <= 1
     assert ran == ["c"]
     assert ledger_of(run_dir)["steps"]["b"]["routed_to"] == "c"
-
-
-def test_the_saved_rerun_mark_exempts_no_later_visit(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A rerun that stopped inside its harness runs again as a capped visit."""
-    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
-    assert resume_of(run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
-
-    states, ran = resumes(build, tmp_path, CHAIN, 1)
-
-    assert (states, ran) == (["rejected"], ["b"])
 
 
 def test_a_resume_state_without_the_rerun_mark_still_loads(
