@@ -45,7 +45,11 @@ def resolve_run_root(given: str | None) -> Path | None:
     if given is None:
         return None
     # An empty value is an unset variable in a script, not the current directory.
-    if not given or not Path(given).is_dir():
+    try:
+        found = bool(given) and Path(given).is_dir()
+    except OSError as err:
+        raise Fail(f"--run-root cannot be examined: {err}") from err
+    if not found:
         raise Fail(f"--run-root must be an existing folder, not {given!r}")
     declared = Path(given).absolute()
     root = declared.resolve()
@@ -91,13 +95,32 @@ def resolve_run_dir(
         raise Fail(
             f"run_dir {pipe.run_dir!r} must resolve inside {place}, not {run_dir}"
         )
-    # A run root may hold the repository, and --fresh moves the whole run directory.
-    if repo.is_relative_to(run_dir):
-        raise Fail(f"run_dir {pipe.run_dir!r} must not hold the repository: {run_dir}")
     refuse_git_dir("run_dir", declared, root)
+    if run_root is not None:
+        _refuse_checkout(pipe.run_dir, run_dir, repo)
     if fresh:
         _require_run(run_dir)
     return run_dir
+
+
+def _refuse_checkout(template: str, run_dir: Path, repo: Path) -> None:
+    """Refuse a run directory that holds the repository or is a git checkout.
+
+    A run root may hold either, and ``--fresh`` moves the whole run directory.
+    Folders are compared as files, so another spelling of one is still that one.
+
+    Raises:
+        Fail: The directory is one of the two, or cannot be examined.
+    """
+    try:
+        if any(run_dir.samefile(place) for place in (repo, *repo.parents)):
+            raise Fail(f"run_dir {template!r} must not hold the repository: {run_dir}")
+        (run_dir / ".git").lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as err:
+        raise Fail(f"run directory {run_dir} cannot be examined ({err})") from err
+    raise Fail(f"run_dir {template!r} must not be a git checkout: {run_dir}")
 
 
 def refuse_git_dir(name: str, path: Path, repo: Path) -> None:

@@ -24,7 +24,7 @@ from builders import (
 )
 from conftest import stub_engine
 from glide.cli import build_parser, build_run, main
-from glide.cliparse import EXIT_CONFIG, EXIT_OK
+from glide.cliparse import EXIT_CONFIG, EXIT_OK, EXIT_TERMINAL
 from glide.rotation import load_rotation, rotation_file, rotation_key_for
 from steps import edge_step, one_step
 
@@ -215,6 +215,71 @@ def test_the_run_folder_never_holds_the_repository(
     assert tree(top / "work") == {"repo", "repo/task.md", "repo/run.json"}
 
 
+@pytest.mark.parametrize("kind", ["directory", "file"])
+def test_a_git_checkout_is_never_the_run_folder(
+    build: Any, repo: Path, root: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """``--fresh`` would move a whole checkout, even one that holds a run file."""
+    checkout = root / "other"
+    checkout.mkdir()
+    if kind == "file":
+        (checkout / ".git").write_text("gitdir: elsewhere")
+    else:
+        (checkout / ".git").mkdir()
+    (checkout / "run.json").write_text("{}")
+    before = tree(root)
+    assert glide(pipeline(build, "other"), repo, root, "--fresh") == EXIT_CONFIG
+    assert "must not be a git checkout" in refusal(capsys)
+    assert tree(root) == before
+
+
+@pytest.mark.parametrize("place", ["work/repo", "work"])
+def test_another_spelling_of_the_repository_is_refused(
+    build: Any,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+) -> None:
+    """The folders are compared as files, so a second path to one is no way in."""
+    top = repo.parent.parent
+    alias = top / "alias"
+    alias.mkdir()
+    same = Path.samefile
+
+    def one_folder(first: Path, second: Path) -> bool:
+        """Answer as a case-insensitive file system does for ``alias``."""
+        return same(top / place if first == alias else first, second)
+
+    monkeypatch.setattr(Path, "samefile", one_folder)
+    assert glide(pipeline(build, "alias"), repo, top) == EXIT_CONFIG
+    assert "must not hold the repository" in refusal(capsys)
+    assert tree(alias) == set()
+
+
+@pytest.mark.parametrize("target", ["run_root", "run_dir"])
+def test_a_folder_that_cannot_be_examined_is_a_config_error(
+    build: Any,
+    repo: Path,
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    target: str,
+) -> None:
+    """A permission error ends as a payload, not as a traceback."""
+    locked = root / "locked"
+    (locked / "inner").mkdir(parents=True)
+    under_root = target == "run_dir"
+    pipe = pipeline(build, "locked/inner" if under_root else "runs/one")
+    locked.chmod(0)
+    try:
+        code = glide(pipe, repo, root if under_root else locked / "inner")
+    finally:
+        locked.chmod(0o700)
+    assert code == EXIT_CONFIG
+    message = refusal(capsys)
+    assert ("run directory" if under_root else "--run-root") in message
+
+
 def test_fresh_keeps_files_that_no_glide_run_wrote(
     build: Any, repo: Path, root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -252,15 +317,17 @@ def test_every_recovery_command_uses_the_run_root(
     assert glide(pipe, repo, root, "--migrate-ledger") == EXIT_OK
     assert glide(pipe, repo, root, "--repin-head", "--repin-reason", "x") == EXIT_OK
     assert set(asked) == {repo.resolve()}
-    assert glide(pipe, repo, root, "--resume") != EXIT_OK
-    assert glide(pipe, repo, root, "--from-step", "t") != EXIT_OK
+    # From here t signals that it is blocked, which ends a run without a config error.
+    monkeypatch.setattr("glide.invoke.invoke", stub_invoke({"t": "T_BLOCKED"}))
+    assert glide(pipe, repo, root, "--resume") == EXIT_TERMINAL
+    assert glide(pipe, repo, root, "--from-step", "t") == EXIT_TERMINAL
     assert glide(pipe, repo, root, "--mark-done", "t", "T_DONE") == EXIT_OK
     assert "t" in ledger_of(run_dir)["steps"]
     rotation = rotation_file(root / "runs", rotation_key_for(pipe.resolve()))
     assert rotation.is_file()
     assert glide(pipe, repo, root, "--reset-rotation") == EXIT_OK
     assert not rotation.exists()
-    assert glide(pipe, repo, root, "--fresh") != EXIT_OK
+    assert glide(pipe, repo, root, "--fresh") == EXIT_TERMINAL
     assert list((root / "runs").glob("one.prev-*/ledger.json"))
     assert tree(repo) == {"task.md"}
 

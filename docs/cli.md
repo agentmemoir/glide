@@ -63,7 +63,7 @@ The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are co
 
 Without this flag, `run_dir` must lie inside the repository. With `--run-root DIR`, a relative `run_dir` and a relative `state_dir` resolve against `DIR`, and both must lie inside `DIR` after symbolic links are followed. The stages, the inputs, and the git commands keep `--repo`.
 
-`DIR` must be an existing folder, and it must not be a `.git` directory or lie inside one. A relative `DIR` is taken from the current directory. `run_dir` must not be `DIR` itself or a folder that holds the repository. A folder that breaks a rule stops the command with a `config_error`, before anything is created.
+`DIR` must be an existing folder, and it must not be a `.git` directory or lie inside one. A relative `DIR` is taken from the current directory. `run_dir` must not be `DIR` itself, a folder that holds the repository, or a git checkout (a folder with a `.git` entry). A folder that breaks a rule stops the command with a `config_error`, before anything is created.
 
 The flag is not saved with the run. Give the same `--run-root` to every later command for that run: `--resume`, `--from-step`, `--mark-done`, `--fresh`, `--reset-rotation`, `--audit-ledger`, `--migrate-ledger`, and `--repin-head`.
 
