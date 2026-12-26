@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A resume of a run whose snapshot is at an end state reports it as ended, instead of `corrupt (step resolves nowhere; start fresh)`. ([#243](https://github.com/agentmemoir/glide/issues/243), [#256](https://github.com/agentmemoir/glide/pull/256))
 - A plain resume after an automatic repair that ended `blocked` runs the step again, instead of answering `blocked` on every resume. ([#233](https://github.com/agentmemoir/glide/issues/233))
 - An automatic repair whose task file is not UTF-8 stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. `--from-step` runs the step again. ([#242](https://github.com/agentmemoir/glide/issues/242))
 - `glide run` and `glide selftest` take `--run-root DIR`, which keeps the run folder and the rotation state in an existing folder outside the repository. `run_dir` and `state_dir` resolve against `DIR` and must stay inside it; without the flag, `run_dir` must still lie inside the repository. ([#240](https://github.com/agentmemoir/glide/issues/240), [#241](https://github.com/agentmemoir/glide/pull/241))
