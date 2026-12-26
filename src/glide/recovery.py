@@ -25,13 +25,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
-from glide.authority import load_ledger, output_matches, pinned_paths
+from glide.authority import load_ledger, output_matches
 from glide.commit import (
     KIND_TERMINAL,
     apply_pending,
     check_resume_fields,
     clear_pending,
-    read_pending,
 )
 from glide.errors import Fail
 from glide.journalproof import proven_pending
@@ -46,6 +45,7 @@ from glide.repair import (
     set_aside_marker,
 )
 from glide.routelog import result, write_resume
+from glide.scratch import _clean_step_scratch
 
 
 def restore(
@@ -100,6 +100,13 @@ def restore(
     if rerun:
         set_aside_marker(run, current)
 
+    if resumed.get("rerun_visit") == {
+        "step": current,
+        "visit": run.visits.get(current),
+    }:
+        # The --from-step rerun visit started and did not finish. Its journal, its
+        # repair and the visit that runs it again keep the exemption it had.
+        run.rerun_step = current
     expected_sha = resumed.get("task_sha256")
     if isinstance(expected_sha, str) and expected_sha:
         task_file = resumed.get("task_file")
@@ -123,16 +130,10 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
-    if resumed.get("rerun_visit") == {
-        "step": current,
-        "visit": run.visits.get(current),
-    }:
-        # A crash stopped the --from-step rerun visit after it was invoked. Its
-        # journal and its repair route with the exemption that visit had.
-        run.rerun_step = current
     pending = proven_pending(run, current)
     if pending is not None:
         replayed = replay(run, pending, transcript, events)
+        run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
         if resumed.get("rerun") != current or pending["step"] == current:
             return replayed
         # --from-step named another step: the commit is recorded, then that one runs.
@@ -194,34 +195,6 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     if not isinstance(current, str) or current not in (*run.steps, *run.pipe.ends):
         raise Fail(f"resume.json names no known step: {path}")
     check_resume_fields(resumed, "resume.json", path)
-
-
-def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
-    """Reset a step to re-run from scratch when its task input hash mismatched.
-
-    Args:
-        run: The run being driven.
-        ledger: The authoritative ledger record of completions.
-        current: The step whose input changed.
-
-    Returns:
-        Nothing.
-    """
-    run.reframe = False
-    if current not in ledger.get("steps", {}):
-        run.outputs.pop(current, None)
-    pending = read_pending(run.run_dir)
-    if pending is not None and pending.get("step") == current:
-        clear_pending(run.run_dir)
-    step = run.steps.get(current, {})
-    pinned = pinned_paths(ledger)
-    required = step.get("require_file")
-    if isinstance(required, str) and required and required not in pinned:
-        require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
-    snapshot = maybe_record(step.get("snapshot"))
-    to = snapshot.get("to") if snapshot else None
-    if isinstance(to, str) and to and to not in pinned:
-        require_inside(run.run_dir, to, "snapshot.to").unlink(missing_ok=True)
 
 
 def replay(

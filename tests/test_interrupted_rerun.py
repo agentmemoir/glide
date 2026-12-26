@@ -1,0 +1,112 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""A ``--from-step`` rerun that did not finish keeps its cap exemption on a resume.
+
+Sources: ``glide/recovery.py`` (a resume restores the exemption, and drops it once
+the visit is recorded), ``glide/router.py`` (a blocked visit keeps it) and
+``glide/routedecide.py`` (the cap error names the ways on). Regression tests for
+glide issue #211.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from builders import resume_of, stub_invoke
+from glide.commit import read_pending
+from glide.errors import Fail
+from glide.markdone import mark_done
+from glide.router import drive
+from glide.runprep import rebase_on_step
+from test_resume_capped_repair import LOOP, Crash, capped_run, crash, resumes
+from test_resume_rerun_visit import CHAIN, _rerun_b_until
+
+
+@pytest.mark.parametrize("stops", [1, 2])
+def test_a_plain_resume_finishes_an_interrupted_rerun(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stops: int
+) -> None:
+    """The rerun of `b` stopped inside its harness runs again and routes to `c`."""
+    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
+    for _ in range(stops - 1):
+        run = capped_run(build, tmp_path, CHAIN, 1)
+        with pytest.raises(Crash):
+            drive(run, run.pipe, crash, resume_of(run_dir))
+
+    assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+def test_a_rerun_with_a_changed_task_file_keeps_its_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step starts from scratch, and it is still the visit that was named."""
+    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
+    (run_dir / "b-task-r2.md").write_text("changed\n")
+
+    assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+def test_a_blocked_rerun_keeps_its_exemption(build: Any, tmp_path: Path) -> None:
+    """A blocked visit consumes nothing, so the resume after it is not capped."""
+    run = capped_run(build, tmp_path, CHAIN, 1)
+    drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "b")
+    outcome = drive(run, run.pipe, stub_invoke({"b": "B_BLOCKED"}), resumed)
+    assert outcome["state"] == "blocked"
+
+    assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+@pytest.mark.parametrize("journal, ran", [(False, ["loop", "loop"]), (True, ["loop"])])
+def test_the_visit_after_the_rerun_is_capped(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    journal: bool,
+    ran: list[str],
+) -> None:
+    """`loop` routes to itself; the exemption ends when the named visit is recorded."""
+    run = capped_run(build, tmp_path, LOOP, 1)
+    drive(run, run.pipe, stub_invoke({"loop": "LOOP_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "loop")
+    with monkeypatch.context() as patch:
+        if journal:
+            patch.setattr("glide.routelog.apply_pending", crash)
+        with pytest.raises(Crash):
+            drive(run, run.pipe, stub_invoke() if journal else crash, resumed)
+    assert (read_pending(run.run_dir) is not None) == journal
+
+    assert resumes(build, tmp_path, LOOP, 1) == (["rejected"], ran)
+
+
+@pytest.mark.parametrize("way", ["mark-done", "from-step"])
+def test_the_cap_error_names_two_commands_that_continue_the_run(
+    build: Any, tmp_path: Path, way: str
+) -> None:
+    """With no ``on_exhausted``, each command in the message finishes the run."""
+    steps = {
+        "b": {k: v for k, v in CHAIN["b"].items() if k != "on_exhausted"},
+        "c": CHAIN["c"],
+    }
+    run = capped_run(build, tmp_path, steps, 1)
+    drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))
+    resumed = {**resume_of(run.run_dir), "current": "b"}
+    with pytest.raises(Fail) as caught:
+        drive(run, run.pipe, stub_invoke(), resumed)
+    assert "--mark-done b SIGNAL --force" in str(caught.value)
+    assert "--from-step b" in str(caught.value)
+
+    run = capped_run(build, tmp_path, steps, 1)
+    if way == "mark-done":
+        assert mark_done(run, "b", "B_DONE", force=True)["advanced_to"] == "c"
+        resumed = resume_of(run.run_dir)
+    else:
+        resumed = resume_of(run.run_dir)
+        rebase_on_step(run, resumed, "b")
+    run = capped_run(build, tmp_path, steps, 1)
+    assert drive(run, run.pipe, stub_invoke(), resumed)["state"] == "completed"
