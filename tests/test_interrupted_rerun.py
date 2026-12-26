@@ -5,11 +5,12 @@
 Sources: ``glide/recovery.py`` (a resume restores the exemption, and drops it once
 the visit is recorded), ``glide/router.py`` (a blocked visit keeps it) and
 ``glide/routedecide.py`` (the cap error names the ways on). Regression tests for
-glide issue #211.
+glide issues #211 and #238.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 from builders import resume_of, stub_invoke
 from glide.commit import clear_pending, read_pending
 from glide.errors import Fail
+from glide.jsonio import write_json_atomic
 from glide.markdone import mark_done
 from glide.router import drive
 from glide.runprep import rebase_on_step
@@ -82,12 +84,23 @@ def test_a_rerun_the_ledger_proves_complete_ends_its_exemption(
     drive(run, run.pipe, stub_invoke({"loop": "LOOP_BLOCKED"}))
     resumed = resume_of(run.run_dir)
     rebase_on_step(run, resumed, "loop")
+
+    def stop_at_resume(path: Path, payload: Any, **kwargs: Any) -> None:
+        """Let the journal reach the disk, and stop before the resume state."""
+        if path.name == "resume.json":
+            raise Crash
+        write_json_atomic(path, payload, **kwargs)
+
     with monkeypatch.context() as patch:
-        patch.setattr("glide.commit.write_json_atomic", crash)
+        patch.setattr("glide.commit.write_json_atomic", stop_at_resume)
         with pytest.raises(Crash):
             drive(run, run.pipe, stub_invoke(), resumed)
+    journal = read_pending(run.run_dir)
+    assert journal is not None
+    saved = {**resume_of(run.run_dir), "outputs": journal["resume_after"]["outputs"]}
+    assert saved["rerun_visit"] == {"step": "loop", "visit": 2}
+    (run.run_dir / "resume.json").write_text(json.dumps(saved))
     clear_pending(run.run_dir)
-    assert resume_of(run.run_dir)["rerun_visit"] == {"step": "loop", "visit": 2}
 
     assert resumes(build, tmp_path, LOOP, 1) == (["rejected"], ["loop"])
 
