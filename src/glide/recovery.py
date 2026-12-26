@@ -157,6 +157,7 @@ def restore(
         else already_completed(run, current, run.visits.get(current), expected_sha)
     )
     if completed is not None:
+        run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
         clear_marker(run)
         verify_ledger(run, run.outputs, current)
         # The step finished, so whatever it routes to is a fresh attempt.
