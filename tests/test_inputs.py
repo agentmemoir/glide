@@ -118,6 +118,19 @@ class TestPathInputs:
         with pytest.raises(Fail, match="input 'task' names no file: 'TASK.md'"):
             require_paths(specs, resolved, tmp_path)
 
+    def test_unreadable_folder_is_a_config_error(self, tmp_path: Path) -> None:
+        """A path that cannot be examined stops with a message, not a traceback."""
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        specs = validate_inputs({"task": {"type": "path", "required": True}})
+        resolved = resolve_inputs(specs, {"task": "locked/TASK.md"})
+        locked.chmod(0)
+        try:
+            with pytest.raises(Fail, match="input 'task'"):
+                require_paths(specs, resolved, tmp_path)
+        finally:
+            locked.chmod(0o700)
+
     def test_existing_file_is_accepted(self, tmp_path: Path) -> None:
         """A path that names a file under the repository root passes the check."""
         (tmp_path / "TASK.md").write_text("task\n", encoding="utf-8")

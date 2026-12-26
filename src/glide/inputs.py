@@ -152,14 +152,18 @@ def require_paths(
         repo: The repository root.
 
     Raises:
-        Fail: A path input names no file.
+        Fail: A path input names no file, or the path cannot be examined.
     """
     for name, spec in specs.items():
         if spec.type != "path" or name not in resolved:
             continue
         given = Path(str(resolved[name]))
         target = given if given.is_absolute() else repo / given
-        if not target.is_file():
+        try:
+            found = target.is_file()
+        except OSError as err:
+            raise Fail(f"input {name!r}: cannot examine {target} ({err})") from err
+        if not found:
             raise Fail(
                 f"input {name!r} names no file: {str(resolved[name])!r} "
                 f"(looked for {target})"
