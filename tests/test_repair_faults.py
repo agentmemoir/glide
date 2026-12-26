@@ -153,10 +153,10 @@ def test_a_first_tick_does_not_advance_before_the_output_and_entry_exist(
     assert ledger_of(run.run_dir)["steps"]["s"]["output_sha256"]
 
 
-def test_a_first_marker_write_fault_does_not_halt(
+def test_an_attempt_that_cannot_be_counted_stops_the_resume(
     build: Any, tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """A failed first repair write returns repair_pending, not a stop."""
+    """With no saved count the retries have no bound, so the failure is an error."""
     run = build_run(build, {"s": one_step()}, tmp_path)
     _finished(run, "s", "S_DONE")
     snapshot = _snapshot("s")
@@ -167,9 +167,8 @@ def test_a_first_marker_write_fault_does_not_halt(
 
     monkeypatch.setattr(repair, "write_json_atomic", boom)
 
-    outcome = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
-    assert outcome["state"] == REPAIR_PENDING
-    assert "injected" in outcome["repair"]["error"]
+    with pytest.raises(Fail, match="injected: run directory is read-only"):
+        drive(run, run.pipe, _forbid_harness, resumed=snapshot)
     assert not (run.run_dir / REPAIR_FILENAME).exists()
 
 

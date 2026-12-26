@@ -16,11 +16,15 @@ ticks.
 
 A failure at any boundary after the evidence is found records ``failed`` with the
 reason and still returns ``repair_pending``; the next tick reads the marker and
-retries the same step. A crash between the ledger write and the resume rewind is
-covered by reading ``pending`` or ``failed`` at the start of a resume: when the
-ledger holds the repaired completion and the run has moved on, the marker is
-removed and the run continues where it is. No evidence, or a corrupt marker,
-keeps the ordinary re-run behaviour.
+retries the same step. The marker counts the attempts for one invocation. From
+attempt ``MAX_ATTEMPTS`` on, or when the count cannot be saved, a failure stops the
+resume with an error; a later resume tries once more, so a fixed cause heals.
+
+A crash between the ledger write and the resume rewind is covered by reading
+``pending`` or ``failed`` at the start of a resume: when the ledger holds the
+repaired completion and the run has moved on, the marker is removed and the run
+continues where it is. No evidence, or a corrupt marker, keeps the ordinary re-run
+behaviour.
 """
 
 from __future__ import annotations
@@ -57,6 +61,9 @@ REPAIR_PENDING = "repair_pending"
 
 # A marker in one of these states means the next tick retries the repair.
 RETRY_STATUSES = ("pending", "failed")
+
+# The failed attempt that stops the resume. Earlier ones wait for the next tick.
+MAX_ATTEMPTS = 3
 
 # The per-invocation nonce token in a task file's footer.
 _FOOTER_NONCE_RE = re.compile(r" `([^`\s]+)`")
@@ -124,8 +131,9 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     The protocol is two ticks by design. This tick writes the step's output and
     its ledger entry through the crash journal, then rewinds the resume state to
     the same step, so no later step starts before the next tick re-proves the
-    entry. Every failure after evidence is found records ``failed`` and returns
-    the record; only a missing evidence set returns ``None``.
+    entry. A failure after evidence is found records ``failed`` and returns the
+    record until the attempts run out; only a missing evidence set returns
+    ``None``.
 
     Args:
         run: The run being driven.
@@ -134,14 +142,20 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     Returns:
         The repair record when a repair was attempted, or ``None`` when no
         evidence exists and the caller should keep the re-run behaviour.
+
+    Raises:
+        Fail: The ``post_step`` hook refused, the step is at a round cap with no
+            route, the attempts ran out, or the attempt count was not saved.
     """
     evidence = _evidence(run, step_id)
     if evidence is None:
         return None
+    attempts = _earlier_attempts(run, step_id, evidence) + 1
     record: dict[str, Any] = {
         "status": "pending",
         "step": step_id,
         "evidence": evidence,
+        "attempts": attempts,
         "attempted_at": _utc_now(),
         "error": None,
     }
@@ -173,7 +187,38 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
             _rewind_resume(run, step_id, evidence)
         with contextlib.suppress(Fail, OSError):
             write_json_atomic(marker_path(run), record)
+        saved = _earlier_attempts(run, step_id, evidence) == attempts
+        if attempts >= MAX_ATTEMPTS or not saved:
+            raise Fail(
+                f"automatic repair of step {step_id!r} failed on attempt {attempts}: "
+                f"{err}. Fix this cause, then resume: the resume tries the repair again"
+            ) from err
     return record
+
+
+def _earlier_attempts(run: Any, step_id: str, evidence: dict[str, Any]) -> int:
+    """Return how many repairs of this same invocation the marker counts.
+
+    Args:
+        run: The run being driven.
+        step_id: The step being repaired.
+        evidence: The evidence found now. Another task hash is another invocation,
+            which starts its own count.
+
+    Returns:
+        The count, or ``0`` when no marker holds a valid one for this invocation.
+    """
+    marker = read_marker(run) or {}
+    earlier = maybe_record(marker.get("evidence")) or {}
+    if (
+        marker.get("step") != step_id
+        or earlier.get("task_sha256") != evidence["task_sha256"]
+    ):
+        return 0
+    count = marker.get("attempts")
+    if isinstance(count, bool) or not isinstance(count, int):
+        return 0
+    return max(count, 0)
 
 
 def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
