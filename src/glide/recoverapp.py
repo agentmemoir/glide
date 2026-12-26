@@ -67,10 +67,12 @@ def recover(run: Run, args: Any) -> int:
         if state != "completed":
             run.hook("on_blocked", state=state)
         outcome["hooks"] = run.hook_records()
+    # run.json comes last: it stops a later start from correcting result.json.
+    write_outcome(run, outcome)
+    if state != ADVANCED:
         write_result(run, outcome)
         if state != BLOCKED:
             clear_resume(run)
-    write_outcome(run, outcome)
     emit(outcome)
     # The same rule as a live run: only completed is success. Any other named end
     # (rejected, blocked, exhausted) exits 1 whatever the pipeline lists in ends.

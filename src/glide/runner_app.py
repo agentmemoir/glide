@@ -12,7 +12,7 @@ This is the order of operations for one ``glide run``, and the order is the desi
    the model for every stage; an unsaved plan must not start a job.
 4. **The ``pre_run`` hook gates the run.** A host's claim, its sync, its policy
    checks all live there, and a failure stops the run at that point.
-5. **Drive, then record the terminal state and the hooks that ran.**
+5. **Drive, then write ``result.json``, and the ``run.json`` marker after it.**
 6. **The resume state is deleted only on a non-blocked finish.** A blocked run is
    resumable, so its resume state is the operator's way back in.
 """
@@ -237,8 +237,8 @@ def live(run: Run, args: Any) -> int:
         run.hook("on_blocked", state=state)
     # The hooks above ran after drive() built the outcome, so it is refreshed here.
     outcome["hooks"] = run.hook_records()
-    write_result(run, outcome)
     write_outcome(run, outcome)
+    write_result(run, outcome)
     if state != BLOCKED:
         clear_resume(run)
     emit(outcome)
