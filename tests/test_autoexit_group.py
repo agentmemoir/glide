@@ -17,6 +17,7 @@ import pytest
 
 from glide import ptysession
 from glide.attach import terminate
+from hostprobe import PROCESS_DENIAL, needs
 
 # A harness that starts one child and waits for it. The child is a separate
 # process, the kind a tool call leaves running.
@@ -53,6 +54,7 @@ def wait_gone(pid: int, seconds: float = 10.0) -> bool:
     return process_gone(pid)
 
 
+@needs(PROCESS_DENIAL)
 @pytest.mark.parametrize("own_session", [False, True])
 def test_terminate_stops_the_children_of_the_harness(own_session: bool) -> None:
     """A child the harness started is gone once the step is closed.
@@ -78,6 +80,7 @@ def test_terminate_stops_the_children_of_the_harness(own_session: bool) -> None:
             proc.wait()
 
 
+@needs(PROCESS_DENIAL)
 def test_reap_closes_the_children_of_a_lingering_pty_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

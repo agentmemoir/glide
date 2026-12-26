@@ -47,7 +47,12 @@ ROTATION_SUFFIX = ".json"
 _REPAIR = "repair it, or reset the rotation explicitly"
 
 
-def state_dir(run_dir: Path, declared: str | None, repo: Path | None = None) -> Path:
+def state_dir(
+    run_dir: Path,
+    declared: str | None,
+    repo: Path | None = None,
+    run_root: Path | None = None,
+) -> Path:
     """Resolve where cross-run engine state lives for a run.
 
     A declared ``state_dir`` is a path like any other in a pipeline file, so it
@@ -61,13 +66,25 @@ def state_dir(run_dir: Path, declared: str | None, repo: Path | None = None) -> 
         declared: The pipeline's ``state_dir``, or ``None`` to use the run
             directory's parent.
         repo: The working directory, defaulting to the run directory's parent.
+        run_root: The resolved ``--run-root`` folder, or ``None``. When it is
+            named, a declared directory resolves against it and must stay inside it.
 
     Returns:
         The state directory. Nothing is created here.
 
     Raises:
-        Fail: The declared directory is a ``.git`` directory or lies inside one.
+        Fail: The declared directory is a ``.git`` directory or lies inside one,
+            or it leaves the ``--run-root`` folder.
     """
+    if declared and run_root is not None:
+        path = (run_root / declared).resolve()
+        if not path.is_relative_to(run_root):
+            raise Fail(
+                f"state_dir {declared!r} must resolve inside --run-root {run_root}, "
+                f"not {path}"
+            )
+        refuse_git_dir("state_dir", run_root / declared, run_root)
+        return path
     if declared:
         base = Path(repo) if repo is not None else Path(run_dir).parent
         path = base / declared

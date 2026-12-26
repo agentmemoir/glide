@@ -31,6 +31,7 @@ from glide import ptypump
 from glide.nudge import looks_busy
 from glide.ptypump import State, pump
 from glide.signals import clean_mirror
+from hostprobe import PTY_DENIAL, needs
 from ptyloop import end_session
 from screenfix import SCREEN_COLS, SCREEN_ROWS, set_window_size
 
@@ -138,6 +139,7 @@ LINE_BOUND_S = 10.0
 LINE_POLL_S = 0.05
 
 
+@needs(PTY_DENIAL)
 def test_console_repaints_do_not_hold_the_reminder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,6 +261,7 @@ def _drive_frame_harness(
     )
 
 
+@needs(PTY_DENIAL)
 def test_a_busy_screen_holds_the_reminder_for_one_quiet_interval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -290,6 +293,7 @@ def test_a_busy_screen_holds_the_reminder_for_one_quiet_interval(
     assert not looks_busy(clean_mirror(capture))
 
 
+@needs(PTY_DENIAL)
 def test_the_busy_hold_ends_by_age(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -316,6 +320,7 @@ def test_the_busy_hold_ends_by_age(
     assert "the engine could not confirm progress" in sidecar
 
 
+@needs(PTY_DENIAL)
 def test_a_frozen_busy_screen_still_gets_the_recovery_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
