@@ -98,6 +98,27 @@ glide run --pipeline pipeline.yaml --repin-head --repin-reason "…"
 
 This is not a failure. A check that cannot be answered in the current environment — a missing model catalog, for example — is reported as **skipped**, because reporting an environment gap as a failure trains you to ignore red output, and that is how a real failure gets missed.
 
+## `<file> does not parse (nested deeper than <n> levels)`
+
+**Symptom.** Exit code 2 with a `config_error` payload. The message names the file and the limit, for example `resume.json does not parse (nested deeper than 200 levels)`. A write that is too deep fails as `cannot write <file>: nested deeper than <n> levels`.
+
+**Cause.** A JSON state file nests deeper than the limit: 200 levels for state files, and 201 for the crash journal, `.pending-commit.json`. The limit is far above any record glide writes, so the file was probably edited by hand or damaged.
+
+**Fix.** Restore the file from a copy of the run directory. Without a copy, run `--fresh` on its own, without `--resume` or `--from-step`. It archives the run directory to `<run_dir>.prev-<epoch>` and starts over, so the damaged file stays in that archive.
+
+## `config_error: step <id>: loop cap hit with no on_exhausted`
+
+**Symptom.** Exit code 2 with a `config_error` payload that names the step. The loop reached its `max_rounds` cap, and the step has no `on_exhausted` state to route to.
+
+**Cause.** A cap with no `on_exhausted` is a config error, because routing onward anyway would silently ignore the cap.
+
+**Fix.** Use one of the two ways on that the error names:
+
+- `--mark-done STEP SIGNAL --force` accepts the work the step already did, and the run moves on.
+- `--from-step STEP` runs the step again. That rerun visit is not held to the cap.
+
+To end the loop at a normal state instead, add `on_exhausted` to the step. `pipeline-format.md` describes it.
+
 ## Nothing in the docs matches
 
 Report it with the command you ran, what came back, and the version:

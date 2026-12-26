@@ -152,4 +152,8 @@ Every message names the step and the key, so the fix is obvious from the error a
 
 `resume.json` is written before every invocation and after every routing decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure, or a blocked ending, because those are the cases where the operator needs to come back.
 
+`resume.json` holds a `rerun_visit` key that names the step and visit number a `--from-step` rerun exempts from the round cap. A resume restores that exemption for that visit only. Every later visit counts against the cap again.
+
+A JSON state file that nests more than 200 levels deep is refused with a config error when it is read or written. The crash journal, `.pending-commit.json`, allows 201 levels, because it holds a whole resume snapshot one level down.
+
 The run log is the record. The console capture beside it—`<step>-task-r<N>.tui.log` —is a second signal channel and is excluded from every search for “the” run log. It carries a done signal only when the invocation nonce sits beside it; a blocked completion is read from the run log alone, because the capture also holds the agent’s tool output and the echoed task text.
