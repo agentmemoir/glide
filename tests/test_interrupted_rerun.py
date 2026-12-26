@@ -23,6 +23,7 @@ from glide.jsonio import write_json_atomic
 from glide.markdone import mark_done
 from glide.router import drive
 from glide.runprep import rebase_on_step
+from test_authority import build_run
 from test_resume_capped_repair import LOOP, Crash, capped_run, crash, resumes
 from test_resume_rerun_visit import CHAIN, _rerun_b_until
 
@@ -74,6 +75,40 @@ def test_a_blocked_mark_done_keeps_the_exemption(
     assert resume_of(run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
 
     assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+def test_a_done_mark_done_into_a_blocked_end_ends_the_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`blocked` can be a declared end, and a done signal records the visit."""
+    steps = {"b": {**CHAIN["b"], "when": {"B_DONE": "blocked"}}}
+    ends = ["blocked", "rejected"]
+    run = build_run(build, steps, tmp_path, ends=ends, extra="default_rounds: 1\n")
+    drive(run, run.pipe, stub_invoke({"b": "B_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "b")
+    with pytest.raises(Crash):
+        drive(run, run.pipe, crash, resumed)
+    assert resume_of(run.run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
+
+    assert mark_done(run, "b", "B_DONE")["state"] == "blocked"
+
+    assert "rerun_visit" not in resume_of(run.run_dir)
+
+
+def test_mark_done_ignores_a_rerun_visit_with_no_visit_count(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A null visit does not match a step that has no recorded visit."""
+    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
+    saved = resume_of(run_dir)
+    del saved["visits"]["b"]
+    saved["rerun_visit"] = {"step": "b", "visit": None}
+    (run_dir / "resume.json").write_text(json.dumps(saved))
+    run = capped_run(build, tmp_path, CHAIN, 1)
+
+    assert mark_done(run, "b", "B_BLOCKED why")["state"] == "blocked"
+    assert "rerun_visit" not in resume_of(run_dir)
 
 
 def test_a_rerun_the_ledger_proves_complete_ends_its_exemption(

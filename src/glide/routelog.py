@@ -34,6 +34,7 @@ from glide.jsonio import run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
 from glide.outcomerecord import BLOCKED
 from glide.repairmarker import clear_marker, read_marker
+from glide.signals import is_blocked, signal_head
 
 
 def transcript_row(
@@ -257,7 +258,9 @@ def commit(
         # from the ledger. A blocked end stays unnamed: its step runs again.
         resume_after["task_file"] = run_relative_path(run.run_dir, task_path)
         resume_after["task_sha256"] = sha_file(task_path)
-    if terminal_state == BLOCKED:
+    if is_blocked(signal_head(signal)):
+        # Only a blocked signal leaves the visit open. A declared end named
+        # `blocked` records it.
         resume_after.update(_exempt_visit(run, current_on_resume))
     record: dict[str, Any] = {
         "version": COMMIT_VERSION,
