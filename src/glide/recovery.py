@@ -91,9 +91,13 @@ def restore(
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
     if current in pipe.ends:
-        # An edge into an end state finished the run, so no commit is left to replay.
+        # An edge into an end state finished the run, so no commit is left to
+        # replay, but the snapshot alone cannot vouch for one: a ledger entry
+        # that routes here must prove the run got there.
         proven_pending(run, current)
         verify_ledger(run, run.outputs, None)
+        if _ledger_routes_to_end(run, current) is None:
+            raise Fail(f"resume names end state {current!r}, no routed ledger entry")
         return result(run, current, transcript, events)
 
     rerun = resumed.get("rerun") == current
@@ -178,6 +182,35 @@ def restore(
         outcome["repair"] = record
         return outcome
     return current
+
+
+def _ledger_routes_to_end(run: Any, end: str) -> str | None:
+    """Return a step whose ledger entry records a route into an end state.
+
+    Args:
+        run: The run being driven.
+        end: The end state a resume snapshot names.
+
+    Returns:
+        The step id of an entry that routes to *end* and still proves, or
+        ``None`` when no entry does, so the ledger cannot evidence the state.
+
+    Raises:
+        Fail: An entry that routes to *end* is malformed, tampered, or changed.
+    """
+    ledger = load_ledger(run.run_dir)
+    if ledger is None:
+        return None
+    for sid in ledger["order"]:
+        if not isinstance(sid, str) or sid not in ledger["steps"]:
+            continue
+        entry = maybe_record(ledger["steps"][sid])
+        if entry is None or entry.get("routed_to") != end:
+            continue
+        attempt = run.prove_authority(sid)
+        if attempt is not None and output_matches(attempt, run.outputs.get(sid, "")):
+            return sid
+    return None
 
 
 def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
