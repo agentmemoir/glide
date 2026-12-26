@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from glide.ptysession import HAVE_PTY, spawn
+from hostprobe import PTY_DENIAL, needs
 
 # A stand-in harness. It installs its resize handler *before* announcing itself,
 # so a test that waits for the announcement cannot race a resize into the gap. It
@@ -176,6 +177,7 @@ def _stop(proc: subprocess.Popen[bytes], master: int) -> None:
     os.close(master)
 
 
+@needs(PTY_DENIAL)
 @pytest.mark.skipif(not HAVE_PTY, reason="needs a pty, which this platform lacks")
 class TestHarnessOwnsItsTerminal:
     """The harness leads the pty it runs on, and a resize reaches it."""

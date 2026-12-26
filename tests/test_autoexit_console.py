@@ -25,6 +25,7 @@ import pytest
 
 from glide import ptypump
 from glide.ptypump import State, pump
+from hostprobe import PTY_DENIAL, needs
 from ptyloop import end_session
 
 NONCE = "a1b2c3d4"
@@ -82,6 +83,7 @@ def wait_for_close(
     pytest.fail(f"{message} (waited {elapsed:.1f}s, bound {CLOSE_BOUND_S:.0f}s)")
 
 
+@needs(PTY_DENIAL)
 def test_console_repaints_do_not_hold_the_session_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -139,6 +141,7 @@ for i in range(100000):
 """
 
 
+@needs(PTY_DENIAL)
 def test_console_only_signal_closes_while_tui_repaints(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -195,6 +198,7 @@ for i in range(100000):
 """
 
 
+@needs(PTY_DENIAL)
 def test_console_only_blocked_does_not_close_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
