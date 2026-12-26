@@ -67,6 +67,8 @@ A resume tries three paths, most trustworthy first:
 2. **A completed ledger entry whose output hash matches.** The completion is durable and the advancement is not, so routing is re-derived from the ledger rather than by running the harness again.
 3. **The resume snapshot alone**, trusted as-is, but only after its ledger has been re-proven against the current state.
 
+A commit that ends the run also names the finished step's task file and hash in the resume state, so a crash before `run.json` is written does not run the step again: the next start takes path 2 and writes the records. A run that ends as `blocked` is resumable, so its step runs again. `result.json` is written before `run.json`, because a `run.json` that says the run finished refuses every later start.
+
 A stale pending commit with no resume state is checked and replayed in the same way: a previous fresh start crashed mid-commit, and starting over would run the harness twice.
 
 ## Inspecting and Repairing the Ledger
