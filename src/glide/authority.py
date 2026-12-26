@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from glide.errors import Fail
+from glide.errors import Fail, TaskFileNotText
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -112,12 +112,14 @@ def read_task_file(path: Path, step_id: str) -> str:
         The file's text.
 
     Raises:
-        Fail: The file cannot be read, or is not UTF-8.
+        Fail: The file cannot be read.
+        TaskFileNotText: The file is not UTF-8.
     """
     try:
         return path.read_text()
     except (OSError, UnicodeDecodeError) as err:
-        raise Fail(
+        kind = TaskFileNotText if isinstance(err, UnicodeDecodeError) else Fail
+        raise kind(
             f"task file {path} of step {step_id!r} cannot be read ({err}); run the "
             f"step again with --from-step {step_id}"
         ) from err

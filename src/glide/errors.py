@@ -53,6 +53,10 @@ class LoopCapUnrouted(Fail):
     """
 
 
+class TaskFileNotText(Fail):
+    """A task file is not UTF-8 text, so no retry can read it."""
+
+
 class Aborted(Fail):
     """The operator declined a prompt; nothing was started.
 

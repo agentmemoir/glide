@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- An automatic repair whose task file is not UTF-8 stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. `--from-step` runs the step again. ([#242](https://github.com/agentmemoir/glide/issues/242))
 - `glide run` and `glide selftest` take `--run-root DIR`, which keeps the run folder and the rotation state in an existing folder outside the repository. `run_dir` and `state_dir` resolve against `DIR` and must stay inside it; without the flag, `run_dir` must still lie inside the repository. ([#240](https://github.com/agentmemoir/glide/issues/240), [#241](https://github.com/agentmemoir/glide/pull/241))
 - A resume state that names an end state is accepted only when `ledger.json` records a step that routed there; without that record the run stops with a config error instead of finishing. ([#245](https://github.com/agentmemoir/glide/pull/245))
 - A crash during `--mark-done` with a `BLOCKED` signal no longer leaves a journal that every resume refuses with `pending commit ends at an unknown state 'blocked'`. The journal is replayed when the ledger holds the completion and dropped otherwise, and the step stays resumable. ([#223](https://github.com/agentmemoir/glide/issues/223), [#248](https://github.com/agentmemoir/glide/pull/248))
