@@ -49,7 +49,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--fresh` | Archive the run directory (to `<run_dir>.prev-<epoch>`) and start over. A directory that holds files but no glide run is refused. |
 | `--customize-harness` | Choose each stage's harness before the job starts. |
 | `--reset-rotation` | Delete this pipeline's rotation file and exit. |
-| `--mark-done STEP SIGNAL` | Record `STEP` as finished with `SIGNAL` and advance without invoking any harness. The step's `post_step` hook runs first, and a refusal stops the command. |
+| `--mark-done STEP SIGNAL` | Record `STEP` as finished with `SIGNAL` and advance without invoking any harness. The step's `post_step` hook runs first, and a refusal stops the command. A finished run refuses the flag, and its records stay as they are. |
 | `--force` | With `--mark-done`, allow advancing past a `max_rounds` loop cap. |
 | `--audit-ledger` | Report ledger authority gaps without changing files. |
 | `--migrate-ledger` | Backfill deterministic ledger task pointers. |
