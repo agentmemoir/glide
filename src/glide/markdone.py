@@ -125,16 +125,7 @@ def mark_done(
     events = list(resumed.get("events", []))
     transcript.append(transcript_row(step_id, harness, agent, line))
     events.append(
-        _event(
-            run,
-            step_id,
-            harness,
-            agent,
-            line,
-            log_path,
-            task_path,
-            via=via or "mark-done",
-        )
+        _event(run, step_id, harness, agent, line, log_path, task_path, routed, via)
     )
     terminal = target in run.pipe.ends
     if blocked or terminal:
@@ -300,8 +291,8 @@ def _event(
     line: str,
     log_path: Path,
     task_path: Path,
-    *,
-    via: str,
+    routed_to: str,
+    via: str | None,
 ) -> dict[str, Any]:
     """Build the run event for a recovered step.
 
@@ -313,7 +304,8 @@ def _event(
         line: The signal line.
         log_path: The step's run log.
         task_path: The task file the ledger will name.
-        via: The recorded provenance.
+        routed_to: Where the step routed; ``--from-step`` finds predecessors by it.
+        via: The recorded provenance, when it is not ``--mark-done``.
 
     Returns:
         The event, marked with its provenance so the record shows the completion
@@ -335,7 +327,8 @@ def _event(
         "duration_s": duration,
         "visits": run.visits.get(step_id, 0),
         "signal": line,
-        "via": via,
+        "via": via or "mark-done",
+        "routed_to": routed_to,
         "recovered_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

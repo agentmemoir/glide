@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from glide.jsonio import maybe_record
+
 
 def successors(steps: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
     """Return each step's successors, counting every way it can route onward.
@@ -71,4 +73,45 @@ def dominators(pipe: Any) -> dict[str, set[str]]:
     return dom
 
 
-__all__ = ["dominators", "successors"]
+def predecessor(
+    steps: dict[str, dict[str, Any]],
+    events: list[dict[str, Any]],
+    completed: dict[str, Any],
+    target: str,
+) -> str | None:
+    """Return the step whose completion last routed to a step.
+
+    An automatic repair or ``--mark-done`` once wrote its event with no
+    ``routed_to``. The route of such an event is read from the ledger entry of the
+    same visit. A later visit replaces that entry, so an earlier visit takes the next
+    event's step, when the pipeline has an edge to it.
+
+    Args:
+        steps: The pipeline's step mapping.
+        events: The run's events, oldest first.
+        completed: The ledger's step entries.
+        target: The step that was routed to.
+
+    Returns:
+        The step id, or ``None`` when no event is known to route there.
+    """
+    edges = successors(steps)
+    following = ""
+    for event in reversed(events):
+        sid = event.get("step")
+        if not isinstance(sid, str):
+            continue
+        routed = event.get("routed_to")
+        if routed is None:
+            entry = maybe_record(completed.get(sid)) or {}
+            if entry.get("visits") == event.get("visits"):
+                routed = entry.get("routed_to")
+            elif following in edges.get(sid, ()):
+                routed = following
+        if routed == target:
+            return sid
+        following = sid
+    return None
+
+
+__all__ = ["dominators", "predecessor", "successors"]

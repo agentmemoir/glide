@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger
-from glide.dominate import dominators
+from glide.dominate import dominators, predecessor
 from glide.errors import Fail
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
@@ -147,11 +147,9 @@ def rebase_on_step(run: Run, resumed: dict[str, Any], want_from: str) -> None:
     resumed["current"] = want_from
     # Naming a step means running it, even when it already has a completion record.
     resumed["rerun"] = want_from
-    resumed["prev_step"] = None
-    for event in reversed(resumed.get("events", [])):
-        if event.get("routed_to") == want_from:
-            resumed["prev_step"] = event["step"]
-            break
+    resumed["prev_step"] = predecessor(
+        run.steps, resumed.get("events", []), ledger["steps"], want_from
+    )
 
 
 def assess(run: Run, step_id: str | None) -> dict[str, Any]:
