@@ -18,7 +18,7 @@ from glide.markdone import mark_done
 from glide.outcomerecord import ADVANCED, write_outcome
 from glide.planstore import load_driver_plan, load_plan
 from glide.run import Run
-from glide.runprep import BLOCKED, clear_resume, write_result
+from glide.runprep import BLOCKED, clear_resume, guard_finished, write_result
 
 
 def _hold_saved_map(run: Run) -> None:
@@ -53,7 +53,11 @@ def recover(run: Run, args: Any) -> int:
 
     Returns:
         ``0`` when the step advanced or the run completed, else ``1``.
+
+    Raises:
+        Fail: The run already finished, or the recovery is refused.
     """
+    guard_finished(run, False)  # ``--fresh`` archives nothing on this path
     step_id, signal = args.mark_done
     _hold_saved_map(run)
     outcome = mark_done(run, step_id, signal, force=getattr(args, "force", False))
