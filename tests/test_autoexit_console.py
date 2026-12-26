@@ -25,6 +25,7 @@ import pytest
 
 from glide import ptypump
 from glide.ptypump import State, pump
+from ptyloop import end_session
 
 NONCE = "a1b2c3d4"
 
@@ -120,11 +121,7 @@ def test_console_repaints_do_not_hold_the_session_open(
     try:
         wait_for_close(proc, thread, "console repaints held the session open")
     finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
-        os.close(devnull)
-        os.close(operator)
+        end_session(proc, thread, master, devnull, operator)
 
 
 # Renders the signal on the console the way a real TUI does: the word and the
@@ -182,11 +179,7 @@ def test_console_only_signal_closes_while_tui_repaints(
     try:
         wait_for_close(proc, thread, "a console-only signal never closed the session")
     finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
-        os.close(devnull)
-        os.close(operator)
+        end_session(proc, thread, master, devnull, operator)
 
 
 # Prints a blocked word on the console the way a real TUI does, writes nothing
@@ -248,8 +241,4 @@ def test_console_only_blocked_does_not_close_the_session(
         assert proc.poll() is None
         assert state.stable == 0, "a blocked word counted as a completion signal"
     finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
-        os.close(devnull)
-        os.close(operator)
+        end_session(proc, thread, master, devnull, operator)

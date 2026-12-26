@@ -179,7 +179,7 @@ def drive(
             "post_step",
             step=current,
             signal=signal,
-            routed_to=decision.get("routed_to"),
+            routed_to=str(event["routed_to"]),
         )
         transcript.append(transcript_row(current, harness, agent, signal))
         events.append(event)
