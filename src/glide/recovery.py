@@ -127,7 +127,14 @@ def restore(
         run.rerun_step = current
     pending = proven_pending(run, current)
     if pending is not None:
-        return replay(run, pending, transcript, events)
+        replayed = replay(run, pending, transcript, events)
+        if resumed.get("rerun") != current or pending["step"] == current:
+            return replayed
+        # --from-step named another step: the commit is recorded, then that one runs.
+        run.reframe = False
+        if replayed != current:
+            run.prev_step = resumed.get("prev_step")
+        return current
 
     # A pending or failed repair marker names the step the next tick must retry,
     # even when a crash left the resume state pointing at the routed target.
