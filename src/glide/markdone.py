@@ -90,6 +90,11 @@ def mark_done(
     resumed = _load_resume(run, step_id)
     run.outputs = resume_outputs(run.run_dir, resumed)
     run.visits = dict(resumed.get("visits", {}))
+    if resumed.get("rerun_visit") == {
+        "step": step_id,
+        "visit": run.visits.get(step_id),
+    }:
+        run.rerun_step = step_id  # A blocked signal must not end its cap exemption.
     run.merge_rotation(resumed, recovered_step=step_id)
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)

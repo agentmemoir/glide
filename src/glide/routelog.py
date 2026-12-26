@@ -158,11 +158,25 @@ def write_resume(
             candidate = run.run_dir / candidate
         if candidate.is_file():
             payload["task_sha256"] = sha_file(candidate)
-    if run.rerun_step == current:
-        # The visit a --from-step rerun exempts from the round cap, named so a
-        # resume finishes this visit with the exemption and gives it to no later one.
-        payload["rerun_visit"] = {"step": current, "visit": run.visits[current]}
+    payload.update(_exempt_visit(run, current))
     write_json_atomic(run.run_dir / "resume.json", payload)
+
+
+def _exempt_visit(run: Any, current: str) -> dict[str, Any]:
+    """Name the visit a ``--from-step`` rerun exempts from the round cap.
+
+    A resume finishes this visit with the exemption and gives it to no later one.
+
+    Args:
+        run: The run being driven.
+        current: The step the resume state points at.
+
+    Returns:
+        The ``rerun_visit`` field, or nothing when ``current`` is not exempt.
+    """
+    if run.rerun_step != current:
+        return {}
+    return {"rerun_visit": {"step": current, "visit": run.visits[current]}}
 
 
 def _retire_marker(run: Any, step_id: str) -> None:
@@ -243,6 +257,8 @@ def commit(
         # from the ledger. A blocked end stays unnamed: its step runs again.
         resume_after["task_file"] = run_relative_path(run.run_dir, task_path)
         resume_after["task_sha256"] = sha_file(task_path)
+    if terminal_state == BLOCKED:
+        resume_after.update(_exempt_visit(run, current_on_resume))
     record: dict[str, Any] = {
         "version": COMMIT_VERSION,
         "kind": kind,
