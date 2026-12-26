@@ -145,6 +145,53 @@ def test_a_crashed_mark_done_the_ledger_holds_is_applied(
     assert _resume(build, tmp_path, STEPS) == ("completed", ["b"])
 
 
+@pytest.mark.parametrize(
+    ("target", "replayed"),
+    [
+        ("glide.routelog.note_completion", False),
+        ("glide.commit.write_json_atomic", True),
+        ("glide.routelog.clear_pending", True),
+    ],
+    ids=["before-ledger", "before-resume", "before-clear"],
+)
+def test_a_crashed_blocked_mark_done_can_be_resumed(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    replayed: bool,
+) -> None:
+    """A blocked end is no pipeline end, and its journal still resumes (#223)."""
+
+    def no_signal(*_args: Any, **_kwargs: Any) -> Any:
+        """Stop inside the harness, with a run log that holds no signal."""
+        (tmp_path / "rd" / "a-task-r1.log").write_text("work\n")
+        raise Crash
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        """Stop at the boundary; let the ledger reach the disk first."""
+        if target.endswith("write_json_atomic") and args[0].name != "resume.json":
+            write_json_atomic(*args, **kwargs)
+            return
+        raise Crash
+
+    run = build_run(build, STEPS, tmp_path)
+    with pytest.raises(Crash):
+        drive(run, run.pipe, no_signal)
+    run = build_run(build, STEPS, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(target, stop)
+        with pytest.raises(Crash):
+            mark_done(run, "a", "A_BLOCKED reason")
+    assert read_pending(Path(run.run_dir)) is not None
+
+    if replayed:
+        assert _resume(build, tmp_path, STEPS) == ("blocked", [])
+        assert read_pending(Path(run.run_dir)) is None
+    assert _resume(build, tmp_path, STEPS) == ("completed", ["a", "b"])
+    assert read_pending(Path(run.run_dir)) is None
+
+
 def test_a_refusing_hook_keeps_a_journal_the_ledger_holds(
     build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
