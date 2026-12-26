@@ -38,7 +38,7 @@ from glide.inputs import require_paths, resolve_inputs
 from glide.pipeline import load as load_pipeline
 from glide.rotation import reset_rotation, rotation_key_for, state_dir
 from glide.run import Run
-from glide.rundir import resolve_run_dir
+from glide.rundir import resolve_run_dir, resolve_run_root
 from glide.runner_app import execute
 
 # Flags that never start a job. One of them with --customize-harness is a usage error,
@@ -85,6 +85,14 @@ def build_parser() -> argparse.ArgumentParser:
     selftest.add_argument(
         "--live", action="store_true", help="also send one-word live probes (spends)"
     )
+    # Not a shared flag: doctor has no run directory, so there it would do nothing.
+    for command in (run, selftest):
+        command.add_argument(
+            "--run-root",
+            default=None,
+            metavar="DIR",
+            help="existing folder that holds run_dir and state_dir (default: --repo)",
+        )
 
     fuzz = sub.add_parser("fuzz", help="randomized router property trials")
     fuzz.add_argument("--trials", type=int, default=50, help="how many trials to run")
@@ -200,7 +208,9 @@ def build_run(args: argparse.Namespace) -> Run | None:
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
         require_paths(pipe.inputs, inputs, repo)
-        run_dir = resolve_run_dir(pipe, repo, inputs, getattr(args, "fresh", False))
+        run_root = resolve_run_root(getattr(args, "run_root", None))
+        fresh = getattr(args, "fresh", False)
+        run_dir = resolve_run_dir(pipe, repo, inputs, fresh, run_root)
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
         explicit = getattr(args, "harness_overlay", None)
@@ -211,7 +221,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
             repo,
             inputs,
             run_dir,
-            state_dir(run_dir, pipe.state_dir, repo),
+            state_dir(run_dir, pipe.state_dir, repo, run_root),
             rotation_key_for(Path(args.pipeline).resolve()),
             hooks,
             overlay=overlay,

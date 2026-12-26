@@ -41,6 +41,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--pipeline PATH` | Path to the pipeline YAML file. Required by `run`, `selftest`, `doctor`, and `check-workers`. |
 | `--input KEY=VALUE` | Set a declared input; repeatable. |
 | `--repo DIR` | Working directory the run executes against. Defaults to the current directory. |
+| `--run-root DIR` | Folder that holds `run_dir` and `state_dir`, for a run whose repository is another folder, such as a linked worktree. `run` and `selftest` only. See below. |
 | `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
 | `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
@@ -57,6 +58,14 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--hooks-override PATH` | Host-local hook override file to read instead of the default. |
 
 The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are covered in `ledger.md`. Hooks are covered in `hooks.md`.
+
+### `--run-root` Keeps the Run Outside the Repository
+
+Without this flag, `run_dir` must lie inside the repository. With `--run-root DIR`, a relative `run_dir` and a relative `state_dir` resolve against `DIR`, and both must lie inside `DIR` after symbolic links are followed. The stages, the inputs, and the git commands keep `--repo`.
+
+`DIR` must be an existing folder, and it must not be a `.git` directory or lie inside one. A relative `DIR` is taken from the current directory. `run_dir` must not be `DIR` itself or a folder that holds the repository. A folder that breaks a rule stops the command with a `config_error`, before anything is created.
+
+The flag is not saved with the run. Give the same `--run-root` to every later command for that run: `--resume`, `--from-step`, `--mark-done`, `--fresh`, `--reset-rotation`, `--audit-ledger`, `--migrate-ledger`, and `--repin-head`.
 
 ### `--customize-harness` Applies Only to a Run That Starts Harnesses
 
