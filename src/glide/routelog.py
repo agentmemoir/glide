@@ -32,6 +32,7 @@ from glide.commit import (
 )
 from glide.jsonio import run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
+from glide.outcomerecord import BLOCKED
 from glide.repairmarker import clear_marker, read_marker
 
 
@@ -237,6 +238,11 @@ def commit(
         "transcript": list(transcript),
         "events": list(events),
     }
+    if kind == KIND_TERMINAL and terminal_state != BLOCKED:
+        # Names the finished attempt, so a resume that finds no run.json proves it
+        # from the ledger. A blocked end stays unnamed: its step runs again.
+        resume_after["task_file"] = run_relative_path(run.run_dir, task_path)
+        resume_after["task_sha256"] = sha_file(task_path)
     record: dict[str, Any] = {
         "version": COMMIT_VERSION,
         "kind": kind,

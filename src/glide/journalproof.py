@@ -5,17 +5,20 @@
 A pending commit is a claim that a step completed. It lies in the run directory, so
 it is checked against the step's own evidence, as an automatic repair is, and the
 ``post_step`` hook runs again before anything is recorded. A claim that does not hold
-is dropped with one note, and the step is decided from its own records.
+is dropped with one note, and the step is decided from its own records. A completion
+the ledger already holds needs no second proof: dropping its journal would lose the
+output the ledger pins, and no later resume could prove the ledger.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from glide.authority import output_matches
 from glide.cliparse import note
 from glide.commit import KIND_TERMINAL, clear_pending, read_pending
 from glide.errors import Fail
-from glide.jsonio import read_json
+from glide.jsonio import maybe_record, read_json
 from glide.repair import task_snapshot
 from glide.routedecide import loop_route
 from glide.runlog import MIRROR_NOTE, MIRROR_SUFFIX, log_text, mirror_signal
@@ -31,7 +34,8 @@ def proven_pending(run: Any, current: str) -> dict[str, Any] | None:
 
     Returns:
         The pending commit, or ``None`` when there is none, when it is already
-        applied, or when it does not prove a completion. The last two clear it.
+        applied, or when neither the step's evidence nor the ledger proves it. The
+        last two clear it.
 
     Raises:
         Fail: The journal is unreadable, malformed or names an unknown target, or the
@@ -49,9 +53,11 @@ def proven_pending(run: Any, current: str) -> dict[str, Any] | None:
     try:
         routed = _proven_route(run, pending, current)
     except (Fail, OSError) as err:
-        clear_pending(run.run_dir)
-        note(f"pending commit for step {step_id!r} dropped, not recorded: {err}")
-        return None
+        if not _in_ledger(run, pending):
+            clear_pending(run.run_dir)
+            note(f"pending commit for step {step_id!r} dropped, not recorded: {err}")
+            return None
+        routed = str(pending["routed_to"])
     run.hook("post_step", step=step_id, signal=pending["signal"], routed_to=routed)
     return pending
 
@@ -88,6 +94,38 @@ def _applied(run: Any, pending: dict[str, Any]) -> bool:
     return bool(read_json(run.run_dir / "resume.json") == after)
 
 
+def _in_ledger(run: Any, pending: dict[str, Any]) -> bool:
+    """Return whether the ledger holds this commit and the resume state does not.
+
+    That is what a crash between those two writes leaves. The entry's task hash is
+    checked against the task file on disk, and its output hash against the journal's
+    output. Every other field the replay writes again must match the entry too.
+    """
+    step_id = pending["step"]
+    try:
+        entry = run.prove_authority(step_id)
+        saved = maybe_record(read_json(run.run_dir / "resume.json"))
+    except (Fail, OSError):
+        return False
+    if entry is None or (saved is not None and saved.get("current") != step_id):
+        return False
+    fields = ("signal", "harness", "task_file", "via", "routed_to", "repaired_at")
+    return (
+        output_matches(entry, pending.get("output", ""))
+        and all(entry.get(key) == pending.get(key) for key in fields)
+        and entry.get("visits")
+        == pending["resume_after"].get("visits", {}).get(step_id)
+        and entry.get("routed_to") == _claimed_route(pending)
+    )
+
+
+def _claimed_route(pending: dict[str, Any]) -> Any:
+    """Return the step or end state this commit sends the run to."""
+    if pending.get("kind") == KIND_TERMINAL:
+        return pending.get("terminal_state")
+    return pending["resume_after"].get("current")
+
+
 def _proven_route(run: Any, pending: dict[str, Any], current: str) -> str:
     """Return where the completion routes, once the step's evidence proves it.
 
@@ -117,10 +155,7 @@ def _proven_route(run: Any, pending: dict[str, Any], current: str) -> str:
     if pending.get("output") != text:
         raise Fail("its output is not the step's run log")
     routed = loop_route(run, step_id, step, signal)
-    if pending.get("kind") == KIND_TERMINAL:
-        claimed = pending.get("terminal_state")
-    else:
-        claimed = pending["resume_after"].get("current")
+    claimed = _claimed_route(pending)
     if claimed != routed:
         raise Fail(f"its signal routes to {routed!r}, not {claimed!r}")
     return routed

@@ -35,7 +35,7 @@ from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
 from glide.nofollow import nofollow
 from glide.routedecide import loop_route, route_target, skip_target
-from glide.routelog import commit, transcript_row, write_resume
+from glide.routelog import commit, transcript_row
 from glide.runlog import latest_run_log, log_text
 from glide.signals import clean_line, find_signal, is_blocked, signal_head
 
@@ -155,8 +155,6 @@ def mark_done(
             terminal_state="blocked" if blocked else str(target),
             repaired_at=repaired_at,
         )
-        if not blocked:
-            write_resume(run, step_id, transcript, events)
         return {
             "run_id": run.run_id,
             "state": "blocked" if blocked else str(target),
