@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `--mark-done` on a finished run is refused as `run already finished`, and a command that fails on a finished run, such as `--repin-head` with no reason, no longer records `failed` in `result.json`. ([#234](https://github.com/agentmemoir/glide/issues/234))
 - A resume of a run whose snapshot is at an end state reports it as ended, instead of `corrupt (step resolves nowhere; start fresh)`. ([#243](https://github.com/agentmemoir/glide/issues/243), [#256](https://github.com/agentmemoir/glide/pull/256))
 - A plain resume after an automatic repair that ended `blocked` runs the step again, instead of answering `blocked` on every resume. ([#233](https://github.com/agentmemoir/glide/issues/233))
 - An automatic repair whose task file is not UTF-8 stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. `--from-step` runs the step again. ([#242](https://github.com/agentmemoir/glide/issues/242))

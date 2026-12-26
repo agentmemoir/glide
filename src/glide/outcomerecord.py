@@ -107,11 +107,16 @@ def write_outcome(run: Any, outcome: dict[str, Any]) -> None:
 def write_failed_outcome(run: Any, err: Fail) -> None:
     """Best-effort stable ``failed`` record when the engine itself fails.
 
+    A finished run keeps its record: a command that fails later is not its outcome.
+
     Args:
         run: The run that failed.
         err: The failure.
     """
+    from glide.runprep import guard_finished  # runprep reaches this module
+
     try:
+        guard_finished(run, False)  # raises on a finished run
         write_json_atomic(Path(run.run_dir) / RESULT_FILENAME, failed_record(str(err)))
     except Exception:  # noqa: BLE001 - a failure record must not mask the error
         return
