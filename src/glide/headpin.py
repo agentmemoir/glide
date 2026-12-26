@@ -138,7 +138,10 @@ def _recorded_heads(steps: dict[str, Any]) -> list[str]:
     for sid, raw in steps.items():
         head = (maybe_record(raw) or {}).get("git_head")
         if head is not None and not isinstance(head, str):
-            raise Fail(f"repin: {LEDGER_FILENAME} entry {sid!r}: git_head is not text")
+            raise Fail(
+                f"repin: {LEDGER_FILENAME} entry {sid!r}: git_head is not text; "
+                "continue without --repin-head, because a resume does not read it"
+            )
         if head:
             heads.append(head)
     return heads

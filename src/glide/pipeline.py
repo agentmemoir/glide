@@ -237,6 +237,10 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         if end in steps:
             raise Fail(f"end state {end!r} collides with a step id")
 
+    state = mapping.get("state_dir")
+    if state is not None and not isinstance(state, str):
+        raise Fail(f"pipeline state_dir must be a path, not {state!r}")
+
     for sid in steps:
         check_step_id(sid)
     stages: dict[str, Stage] = {}
@@ -250,7 +254,7 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         start=str(mapping["start"]),
         ends=list(ends),
         inputs=validate_inputs(mapping["inputs"]),
-        state_dir=mapping.get("state_dir"),
+        state_dir=state,
         run_id=mapping.get("run_id"),
         default_rounds=check_default_rounds(mapping.get("default_rounds", 1)),
         hooks=mapping.get("hooks") or {},

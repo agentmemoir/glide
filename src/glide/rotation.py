@@ -260,9 +260,18 @@ def reset_rotation(state: Path, key: str) -> Path:
 
     Returns:
         The path that was removed, whether or not it existed.
+
+    Raises:
+        Fail: The path cannot be removed, for example because it is a directory.
     """
     path = rotation_file(state, key)
-    path.unlink(missing_ok=True)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as err:
+        raise Fail(
+            f"cannot delete rotation file {path} ({err}); move it away, and "
+            "rotation restarts at slot 0"
+        ) from err
     return path
 
 

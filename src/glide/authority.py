@@ -101,6 +101,28 @@ def task_files(run_dir: Path, step_id: str) -> list[str]:
     return [name for _, name in sorted(found)]
 
 
+def read_task_file(path: Path, step_id: str) -> str:
+    """Read a step's task file, for a caller that needs its text.
+
+    Args:
+        path: The task file.
+        step_id: The step it belongs to, for the error message.
+
+    Returns:
+        The file's text.
+
+    Raises:
+        Fail: The file cannot be read, or is not UTF-8.
+    """
+    try:
+        return path.read_text()
+    except (OSError, UnicodeDecodeError) as err:
+        raise Fail(
+            f"task file {path} of step {step_id!r} cannot be read ({err}); run the "
+            f"step again with --from-step {step_id}"
+        ) from err
+
+
 def strip_nonce_footer(text: str) -> str:
     """Remove the per-invocation nonce footer from a stored snapshot.
 

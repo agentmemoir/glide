@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from glide.authority import task_files
+from glide.authority import read_task_file, task_files
 from glide.commit import (
     KIND_ADVANCE,
     KIND_TERMINAL,
@@ -72,8 +72,8 @@ def mark_done(
 
     Raises:
         Fail: The step is unknown, the signal is empty or matches no edge, there is
-            no run log or resume state, the appended signal does not parse, a
-            required artifact is missing, or the step is at its round cap.
+            no run log or resume state, the task file cannot be read, the appended
+            signal does not parse, or the step is at its round cap.
     """
     if step_id not in run.steps:
         raise Fail(f"--mark-done {step_id!r} resolves to no step")
@@ -95,6 +95,9 @@ def mark_done(
     verify_ledger(run, run.outputs, step_id)
 
     when = list(step["when"]) if "when" in step else None
+    task_path = _task_path(run, step_id, log_path)
+    if task_path.exists():
+        read_task_file(task_path, step_id)  # A later step may bind this text.
     append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
     if find_signal(text, when) != clean_line(line):
@@ -122,7 +125,6 @@ def mark_done(
         raise Fail(f"--mark-done: no saved harness entry for step {step_id!r}")
     agent = run.display_name(step_id, harness)
     run.outputs[step_id] = text
-    task_path = _task_path(run, step_id, log_path)
     transcript = list(resumed.get("transcript", []))
     events = list(resumed.get("events", []))
     transcript.append(transcript_row(step_id, harness, agent, line))
@@ -287,8 +289,7 @@ def _task_path(run: Any, step_id: str, log_path: Path) -> Path:
         log_path: The step's run log.
 
     Returns:
-        The newest task file, or the log path with a markdown suffix when the step
-        has none.
+        The newest task file, or the log's markdown path when the step has none.
     """
     names = task_files(run.run_dir, step_id)
     return run.run_dir / names[-1] if names else log_path.with_suffix(".md")
@@ -321,10 +322,9 @@ def _event(
         The event, marked with its provenance so the record shows the completion
         was a recovery rather than a harness signal.
     """
-    prompt = ""
-    duration = 0.0
+    prompt, duration = "", 0.0
     try:
-        prompt = task_path.read_text(errors="replace")
+        prompt = task_path.read_text()
         duration = round(log_path.stat().st_mtime - task_path.stat().st_mtime, 3)
     except OSError:
         pass
