@@ -31,6 +31,7 @@ from glide import ptypump
 from glide.nudge import looks_busy
 from glide.ptypump import State, pump
 from glide.signals import clean_mirror
+from ptyloop import end_session
 from screenfix import SCREEN_COLS, SCREEN_ROWS, set_window_size
 
 NONCE = "a1b2c3d4"
@@ -179,11 +180,7 @@ def test_console_repaints_do_not_hold_the_reminder(
         assert seen.exists(), "the reminder never reached the harness"
         assert "REMINDER" in seen.read_text()
     finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
-        os.close(devnull)
-        os.close(operator)
+        end_session(proc, thread, master, devnull, operator)
 
 
 def _drive_frame_harness(
@@ -255,11 +252,7 @@ def _drive_frame_harness(
                 f"the harness exited {proc.poll()}; it wrote: {harness[-300:]!r}"
             )
     finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
-        os.close(devnull)
-        os.close(operator)
+        end_session(proc, thread, master, devnull, operator)
     return (
         seen.read_text() if seen.exists() else "",
         sidecar.read_text() if sidecar.is_file() else "",
