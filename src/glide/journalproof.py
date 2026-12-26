@@ -19,6 +19,7 @@ from glide.cliparse import note
 from glide.commit import KIND_TERMINAL, clear_pending, read_pending
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json
+from glide.outcomerecord import BLOCKED
 from glide.repair import task_snapshot
 from glide.routedecide import loop_route
 from glide.runlog import MIRROR_NOTE, MIRROR_SUFFIX, log_text, mirror_signal
@@ -78,7 +79,7 @@ def _check_targets(run: Any, pending: dict[str, Any]) -> None:
     if current not in (*run.steps, *run.pipe.ends):
         raise Fail(f"pending commit resumes at an unknown target {current!r}")
     if pending.get("kind") == KIND_TERMINAL and (
-        pending.get("terminal_state") not in run.pipe.ends
+        pending.get("terminal_state") not in (BLOCKED, *run.pipe.ends)
     ):
         raise Fail(
             f"pending commit ends at an unknown state {pending.get('terminal_state')!r}"
