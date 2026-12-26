@@ -29,6 +29,7 @@ from glide.harness.launch import TASK_POINTER
 from glide.nudge import current_screen, looks_busy, screen_busy
 from glide.ptysession import screen_rows
 from glide.signals import clean_mirror
+from hostprobe import PTY_DENIAL, needs
 from screenfix import SCREEN_COLS, SCREEN_ROWS, set_window_size
 
 
@@ -138,6 +139,7 @@ def test_the_screen_window_survives_a_hostile_console() -> None:
     assert not screen_busy(b"\x00\x1b[2J\x1b[H\xff", alive=True, rows=SCREEN_ROWS)
 
 
+@needs(PTY_DENIAL)
 def test_the_screen_height_comes_from_the_pty() -> None:
     """The engine learns how tall a screen is from the pty it owns.
 
