@@ -5,22 +5,25 @@
 Sources: ``glide/recovery.py`` (a resume restores the exemption, and drops it once
 the visit is recorded), ``glide/router.py`` (a blocked visit keeps it) and
 ``glide/routedecide.py`` (the cap error names the ways on). Regression tests for
-glide issue #211.
+glide issues #211 and #238.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from builders import resume_of, stub_invoke
-from glide.commit import read_pending
+from glide.commit import clear_pending, read_pending
 from glide.errors import Fail
+from glide.jsonio import write_json_atomic
 from glide.markdone import mark_done
 from glide.router import drive
 from glide.runprep import rebase_on_step
+from test_authority import build_run
 from test_resume_capped_repair import LOOP, Crash, capped_run, crash, resumes
 from test_resume_rerun_visit import CHAIN, _rerun_b_until
 
@@ -59,6 +62,82 @@ def test_a_blocked_rerun_keeps_its_exemption(build: Any, tmp_path: Path) -> None
     assert outcome["state"] == "blocked"
 
     assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+@pytest.mark.parametrize("boundary", ["glide.router.commit", "invoke"])
+def test_a_blocked_mark_done_keeps_the_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str
+) -> None:
+    """The operator's blocked signal leaves the rerun visit open (issue #238)."""
+    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, boundary)
+    run = capped_run(build, tmp_path, CHAIN, 1)
+    assert mark_done(run, "b", "B_BLOCKED why")["state"] == "blocked"
+    assert resume_of(run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
+
+    assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
+def test_a_done_mark_done_into_a_blocked_end_ends_the_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`blocked` can be a declared end, and a done signal records the visit."""
+    steps = {"b": {**CHAIN["b"], "when": {"B_DONE": "blocked"}}}
+    ends = ["blocked", "rejected"]
+    run = build_run(build, steps, tmp_path, ends=ends, extra="default_rounds: 1\n")
+    drive(run, run.pipe, stub_invoke({"b": "B_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "b")
+    with pytest.raises(Crash):
+        drive(run, run.pipe, crash, resumed)
+    assert resume_of(run.run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
+
+    assert mark_done(run, "b", "B_DONE")["state"] == "blocked"
+
+    assert "rerun_visit" not in resume_of(run.run_dir)
+
+
+def test_mark_done_ignores_a_rerun_visit_with_no_visit_count(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A null visit does not match a step that has no recorded visit."""
+    run_dir = _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
+    saved = resume_of(run_dir)
+    del saved["visits"]["b"]
+    saved["rerun_visit"] = {"step": "b", "visit": None}
+    (run_dir / "resume.json").write_text(json.dumps(saved))
+    run = capped_run(build, tmp_path, CHAIN, 1)
+
+    assert mark_done(run, "b", "B_BLOCKED why")["state"] == "blocked"
+    assert "rerun_visit" not in resume_of(run_dir)
+
+
+def test_a_rerun_the_ledger_proves_complete_ends_its_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the journal gone, the ledger proves the visit; the next one is capped."""
+    run = capped_run(build, tmp_path, LOOP, 1)
+    drive(run, run.pipe, stub_invoke({"loop": "LOOP_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "loop")
+
+    def stop_at_resume(path: Path, payload: Any, **kwargs: Any) -> None:
+        """Let the journal reach the disk, and stop before the resume state."""
+        if path.name == "resume.json":
+            raise Crash
+        write_json_atomic(path, payload, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("glide.commit.write_json_atomic", stop_at_resume)
+        with pytest.raises(Crash):
+            drive(run, run.pipe, stub_invoke(), resumed)
+    journal = read_pending(run.run_dir)
+    assert journal is not None
+    saved = {**resume_of(run.run_dir), "outputs": journal["resume_after"]["outputs"]}
+    assert saved["rerun_visit"] == {"step": "loop", "visit": 2}
+    (run.run_dir / "resume.json").write_text(json.dumps(saved))
+    clear_pending(run.run_dir)
+
+    assert resumes(build, tmp_path, LOOP, 1) == (["rejected"], ["loop"])
 
 
 @pytest.mark.parametrize("journal, ran", [(False, ["loop", "loop"]), (True, ["loop"])])
