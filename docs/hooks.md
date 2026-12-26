@@ -86,4 +86,4 @@ That hash is what makes an override *visible* after the fact: the record shows t
 
 There is no glide home-directory registry. Any state a hook needs lives with its owner—for a host with a shared coordination board, that is the host's own versioned state, not something glide maintains on its behalf.
 
-The only cross-run state the engine keeps is the harness rotation counter, and it lives in the pipeline's declared `state_dir` inside the project. That is what makes rotation span executions without the engine owning anything.
+The only cross-run state the engine keeps is the harness rotation counter, and it lives in the pipeline's declared `state_dir` inside the project — or under the `--run-root DIR` folder, when a run keeps its run folder outside the repository (`cli.md` has the rules). That is what makes rotation span executions without the engine owning anything.
