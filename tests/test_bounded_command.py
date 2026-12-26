@@ -21,6 +21,7 @@ from glide.errors import HookFailure
 from glide.harness.catalog import listing_check
 from glide.hookrun import TIMEOUT_EXIT, run_hook
 from glide.hooks import resolve_hooks
+from hostprobe import PROCESS_DENIAL, needs
 from test_autoexit_group import process_gone, wait_gone
 
 # A command that starts one child, says which, and waits for it.
@@ -45,6 +46,7 @@ def _stop(pid: int) -> None:
         os.kill(pid, 9)
 
 
+@needs(PROCESS_DENIAL)
 def test_a_recorded_hook_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -60,6 +62,7 @@ def test_a_recorded_hook_leaves_nothing_running(
         _stop(child)
 
 
+@needs(PROCESS_DENIAL)
 def test_a_gating_hook_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -75,6 +78,7 @@ def test_a_gating_hook_leaves_nothing_running(
         _stop(child)
 
 
+@needs(PROCESS_DENIAL)
 def test_a_hook_that_ignores_the_first_signal_is_stopped_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -90,6 +94,7 @@ def test_a_hook_that_ignores_the_first_signal_is_stopped_too(
         _stop(child)
 
 
+@needs(PROCESS_DENIAL)
 def test_an_interrupt_stops_the_running_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -113,6 +118,7 @@ def test_an_interrupt_stops_the_running_hook(
         _stop(child)
 
 
+@needs(PROCESS_DENIAL)
 def test_a_finished_hook_keeps_what_it_started(tmp_path: Path) -> None:
     """A hook that ends in time may leave a process running on purpose."""
     hooks = resolve_hooks({"pre_run": ["sh", "-c", LEAVING]})
@@ -125,6 +131,7 @@ def test_a_finished_hook_keeps_what_it_started(tmp_path: Path) -> None:
         _stop(child)
 
 
+@needs(PROCESS_DENIAL)
 def test_a_model_listing_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

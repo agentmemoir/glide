@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Where a run lives: its run directory, which must sit inside the repository.
 
+Only ``--run-root`` moves that boundary: it names another existing folder, and the
+run directory must then sit inside that folder instead.
+
 The run directory is formatted from pipeline and input values. With ``--fresh``
 every entry in it is moved aside, so a directory that is the repository itself,
 lies outside it, belongs to git, or holds files but no glide run is refused before
@@ -26,37 +29,98 @@ RUN_MARKERS = frozenset({"run.json", "resume.json", "ledger.json", "harnesses.js
 _START_FILES = frozenset({".glide.lock", "result.json"})
 
 
+def resolve_run_root(given: str | None) -> Path | None:
+    """Resolve the folder named with ``--run-root``.
+
+    Args:
+        given: The flag's value, or ``None`` when the flag is absent.
+
+    Returns:
+        The resolved folder, or ``None`` when the flag is absent.
+
+    Raises:
+        Fail: The value names no existing folder, or a ``.git`` directory or a
+            folder inside one.
+    """
+    if given is None:
+        return None
+    # An empty value is an unset variable in a script, not the current directory.
+    try:
+        found = bool(given) and Path(given).is_dir()
+    except OSError as err:
+        raise Fail(f"--run-root cannot be examined: {err}") from err
+    if not found:
+        raise Fail(f"--run-root must be an existing folder, not {given!r}")
+    declared = Path(given).absolute()
+    root = declared.resolve()
+    if _has_git_part(declared) or _has_git_part(root):
+        raise Fail(f"--run-root must not be a .git directory or inside one: {given}")
+    return root
+
+
 def resolve_run_dir(
-    pipe: Pipeline, repo: Path, inputs: dict[str, Any], fresh: bool = False
+    pipe: Pipeline,
+    repo: Path,
+    inputs: dict[str, Any],
+    fresh: bool = False,
+    run_root: Path | None = None,
 ) -> Path:
-    """Resolve the run directory, which must lie strictly inside the repository.
+    """Resolve the run directory, which must lie strictly inside its root.
+
+    The root is the repository, or the ``--run-root`` folder when one is named.
 
     Args:
         pipe: The validated pipeline, whose ``run_dir`` template is formatted.
         repo: The repository root.
         inputs: The resolved input values.
         fresh: Whether the run will move the directory's content aside.
+        run_root: The resolved ``--run-root`` folder, or ``None``.
 
     Returns:
         The resolved run directory.
 
     Raises:
-        Fail: The template resolves to the repository itself or outside it, an
-            input leaves the place the template gives it, the directory belongs to
-            git, or ``fresh`` would move files that no glide run wrote.
+        Fail: The template resolves to the root itself or outside it, or to a
+            directory that holds the repository, an input leaves the place the
+            template gives it, the directory belongs to git, or ``fresh`` would
+            move files that no glide run wrote.
     """
     formatted = pipe.format_run_dir(inputs)
     _check_inputs(pipe.run_dir, formatted, inputs)
-    declared = repo / formatted
+    root = repo if run_root is None else run_root
+    declared = root / formatted
     run_dir = declared.resolve()
-    if run_dir == repo or not run_dir.is_relative_to(repo):
+    if run_dir == root or not run_dir.is_relative_to(root):
+        place = "the repository" if run_root is None else f"--run-root {root}"
         raise Fail(
-            f"run_dir {pipe.run_dir!r} must resolve inside the repository, not {run_dir}"
+            f"run_dir {pipe.run_dir!r} must resolve inside {place}, not {run_dir}"
         )
-    refuse_git_dir("run_dir", declared, repo)
+    refuse_git_dir("run_dir", declared, root)
+    if run_root is not None:
+        _refuse_checkout(pipe.run_dir, run_dir, repo)
     if fresh:
         _require_run(run_dir)
     return run_dir
+
+
+def _refuse_checkout(template: str, run_dir: Path, repo: Path) -> None:
+    """Refuse a run directory that holds the repository or is a git checkout.
+
+    A run root may hold either, and ``--fresh`` moves the whole run directory.
+    Folders are compared as files, so another spelling of one is still that one.
+
+    Raises:
+        Fail: The directory is one of the two, or cannot be examined.
+    """
+    try:
+        if any(run_dir.samefile(place) for place in (repo, *repo.parents)):
+            raise Fail(f"run_dir {template!r} must not hold the repository: {run_dir}")
+        (run_dir / ".git").lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as err:
+        raise Fail(f"run directory {run_dir} cannot be examined ({err})") from err
+    raise Fail(f"run_dir {template!r} must not be a git checkout: {run_dir}")
 
 
 def refuse_git_dir(name: str, path: Path, repo: Path) -> None:
@@ -68,15 +132,20 @@ def refuse_git_dir(name: str, path: Path, repo: Path) -> None:
     Args:
         name: The pipeline key that names the directory.
         path: The directory, before symbolic links are resolved.
-        repo: The repository root.
+        repo: The repository root, or the ``--run-root`` folder.
 
     Raises:
         Fail: The path, as written or resolved, has a ``.git`` part.
     """
     for place in (path, path.resolve()):
         below = place.relative_to(repo) if place.is_relative_to(repo) else place
-        if any(part.casefold() == ".git" for part in below.parts):
+        if _has_git_part(below):
             raise Fail(f"{name} must not be a .git directory or inside one: {path}")
+
+
+def _has_git_part(path: Path) -> bool:
+    """Report whether a path names a ``.git`` directory or a place inside one."""
+    return any(part.casefold() == ".git" for part in path.parts)
 
 
 def _check_inputs(template: str, formatted: str, inputs: dict[str, Any]) -> None:

@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 from glide import reminder as reminder_mod
+from hostprobe import PTY_DENIAL, needs
 
 # A stand-in for a coding-agent CLI. It reads its own stdin and echoes, so a
 # reminder typed into it is observable. It never signals, which is the situation
@@ -172,6 +173,7 @@ def _plan(**overrides: object) -> dict[str, object]:
 class TestTerminalContract:
     """The screen carries decisions, not bookkeeping."""
 
+    @needs(PTY_DENIAL)
     def test_a_suppressed_reminder_stays_off_the_terminal(self, tmp_path: Path) -> None:
         """The reported symptom, pinned end to end.
 
@@ -183,6 +185,7 @@ class TestTerminalContract:
         assert "reminder suppressed" not in err
         assert "reminder suppressed" in sidecar
 
+    @needs(PTY_DENIAL)
     def test_a_delivered_reminder_stays_off_the_terminal(self, tmp_path: Path) -> None:
         """A reminder the engine typed changes what the agent does next.
 
@@ -194,6 +197,7 @@ class TestTerminalContract:
         assert "reminder #" not in err
         assert "reminder #" in sidecar
 
+    @needs(PTY_DENIAL)
     def test_no_engine_line_reaches_the_terminal(self, tmp_path: Path) -> None:
         """No engine line about a running step reaches the terminal.
 
