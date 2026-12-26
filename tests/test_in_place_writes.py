@@ -35,12 +35,10 @@ WRITES = re.compile(
 )
 
 # Writes that need no guard, by file and by what the line holds: the temporary file
-# of an atomic replace, a file created with O_EXCL, and a file in the reader's own
-# temporary directory.
+# of an atomic replace and a file in the reader's own temporary directory.
 UNGUARDED = {
     ("jsonio.py", 'tmp.open("wb")'),
     ("jsonio.py", 'tmp.open("w", encoding="utf-8")'),
-    ("planstore.py", "os.O_EXCL"),
     ("usage_read.py", 'target.open("wb")'),
 }
 
