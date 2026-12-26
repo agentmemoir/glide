@@ -24,6 +24,7 @@ from glide.cliparse import (
     EXIT_CONFIG,
     EXIT_OK,
     PayloadParser,
+    add_pipeline_flags,
     config_error_payload,
     emit,
     missing_pipeline,
@@ -75,12 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", parser_class=PayloadParser)
 
     run = sub.add_parser("run", help="run a pipeline")
-    _add_pipeline_flags(run)
+    add_pipeline_flags(run)
 
     selftest = sub.add_parser(
         "selftest", help="static harness checks, with no inference spend"
     )
-    _add_pipeline_flags(selftest)
+    add_pipeline_flags(selftest)
     selftest.add_argument(
         "--live", action="store_true", help="also send one-word live probes (spends)"
     )
@@ -103,94 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     workers.add_argument("--pipeline", help="path to the pipeline YAML file")
 
     doctor = sub.add_parser("doctor", help="report which harness CLIs are installed")
-    _add_pipeline_flags(doctor)
+    add_pipeline_flags(doctor)
 
     return parser
-
-
-def _add_pipeline_flags(parser: argparse.ArgumentParser) -> None:
-    """Add the flags shared by the pipeline-driven subcommands.
-
-    Args:
-        parser: The subcommand parser to extend.
-    """
-    parser.add_argument("--pipeline", help="path to the pipeline YAML file")
-    parser.add_argument("--harness-overlay", type=Path, metavar="PATH")
-    parser.add_argument(
-        "--input",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="set a declared input; repeatable",
-    )
-    parser.add_argument(
-        "--repo",
-        default=None,
-        help="working directory the run executes against (default: cwd)",
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="validate and print prompts, run nothing"
-    )
-    parser.add_argument(
-        "--show-prompts",
-        action="store_true",
-        help="print full prompts with --dry-run",
-    )
-    parser.add_argument("--resume", action="store_true", help="continue a saved run")
-    parser.add_argument(
-        "--from-step", default=None, metavar="STEP", help="resume at STEP"
-    )
-    parser.add_argument(
-        "--fresh", action="store_true", help="archive the run directory and start over"
-    )
-    parser.add_argument("--replan", action="store_true", help="re-decide the map")
-    parser.add_argument(
-        "--customize-harness",
-        action="store_true",
-        help="choose each stage's harness before the job starts",
-    )
-    parser.add_argument(
-        "--reset-rotation",
-        action="store_true",
-        help="delete this pipeline's rotation file and exit",
-    )
-    parser.add_argument(
-        "--mark-done",
-        nargs=2,
-        default=None,
-        metavar=("STEP", "SIGNAL"),
-        help="record STEP as finished with SIGNAL and advance without invoking "
-        "any harness",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="with --mark-done, allow advancing past a max_rounds loop cap",
-    )
-    parser.add_argument(
-        "--audit-ledger",
-        action="store_true",
-        help="report ledger authority gaps without changing files",
-    )
-    parser.add_argument(
-        "--migrate-ledger",
-        action="store_true",
-        help="backfill deterministic ledger task pointers",
-    )
-    parser.add_argument(
-        "--repin-head",
-        action="store_true",
-        help="re-point every ledger entry's commit at the current commit",
-    )
-    parser.add_argument(
-        "--repin-reason", default=None, metavar="TEXT", help="why the commit moved"
-    )
-    parser.add_argument(
-        "--hooks-override",
-        default=None,
-        metavar="PATH",
-        help="host-local hook override file to read instead of the default",
-    )
 
 
 def main(argv: list[str] | None = None) -> int:
