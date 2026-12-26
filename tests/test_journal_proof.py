@@ -206,4 +206,4 @@ def test_one_function_decides_every_replay() -> None:
     """Recovery applies a journal only after `proven_pending` returned it."""
     source = (Path(__file__).parents[1] / "src/glide/recovery.py").read_text()
     assert source.count("proven_pending(run, ") == 3
-    assert source.count("return replay(") + source.count("else replay(") == 2
+    assert source.count(" replay(run, pending, ") == 2
