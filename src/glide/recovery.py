@@ -23,17 +23,15 @@ the harness twice.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from glide.authority import load_ledger, pinned_paths
+from glide.authority import load_ledger, output_matches
 from glide.commit import (
     KIND_TERMINAL,
     apply_pending,
     check_resume_fields,
     clear_pending,
-    read_pending,
 )
-from glide.completion import _note, already_completed
 from glide.errors import Fail
 from glide.journalproof import proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
@@ -47,6 +45,7 @@ from glide.repair import (
     set_aside_marker,
 )
 from glide.routelog import result, write_resume
+from glide.scratch import _clean_step_scratch
 
 
 def restore(
@@ -198,34 +197,6 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     check_resume_fields(resumed, "resume.json", path)
 
 
-def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
-    """Reset a step to re-run from scratch when its task input hash mismatched.
-
-    Args:
-        run: The run being driven.
-        ledger: The authoritative ledger record of completions.
-        current: The step whose input changed.
-
-    Returns:
-        Nothing.
-    """
-    run.reframe = False
-    if current not in ledger.get("steps", {}):
-        run.outputs.pop(current, None)
-    pending = read_pending(run.run_dir)
-    if pending is not None and pending.get("step") == current:
-        clear_pending(run.run_dir)
-    step = run.steps.get(current, {})
-    pinned = pinned_paths(ledger)
-    required = step.get("require_file")
-    if isinstance(required, str) and required and required not in pinned:
-        require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
-    snapshot = maybe_record(step.get("snapshot"))
-    to = snapshot.get("to") if snapshot else None
-    if isinstance(to, str) and to and to not in pinned:
-        require_inside(run.run_dir, to, "snapshot.to").unlink(missing_ok=True)
-
-
 def replay(
     run: Any,
     pending: dict[str, Any],
@@ -260,6 +231,65 @@ def replay(
         verify_ledger(run, run.outputs, None)
         return result(run, current, transcript, events)
     return current
+
+
+def already_completed(
+    run: Any,
+    step_id: str,
+    visits: int | None = None,
+    task_sha256: str | None = None,
+) -> dict[str, Any] | None:
+    """Return a step's entry when its output already proves it completed.
+
+    Args:
+        run: The run being driven.
+        step_id: The step to check.
+        visits: The step's visit count this resume is at. A ledger entry from
+            an earlier round proves that round, not this one, so a count
+            mismatch leaves the step to run instead of routing to the old
+            round's target.
+        task_sha256: The invocation hash the snapshot records, if any.
+
+    Returns:
+        The ledger entry when it proves completion of *this* round, else
+        ``None``. An unprovable entry is treated as "not completed", which is
+        the safe direction: the step re-runs rather than advancing on a record
+        that cannot be trusted.
+    """
+    try:
+        attempt = run.prove_authority(step_id)
+    except Fail:
+        return None
+    if attempt is None or step_id not in run.outputs:
+        return None
+    if not output_matches(attempt, run.outputs[step_id]):
+        return None
+    if not task_sha256 or attempt.get("task_sha256") != task_sha256:
+        return None
+    recorded = attempt.get("visits")
+    if visits is not None and (
+        isinstance(recorded, bool)
+        or not isinstance(recorded, int)
+        or recorded != visits
+    ):
+        return None
+    return cast("dict[str, Any]", attempt)
+
+
+def _note(run: Any, *args: Any, **kwargs: Any) -> None:
+    """Record one completion, forwarding to the ledger.
+
+    Exists so :func:`glide.commit.apply_pending` can be handed a plain callable
+    and so this module does not need the ledger's full signature.
+
+    Args:
+        run: The run being driven.
+        *args: Positional arguments for the ledger's recorder.
+        **kwargs: Keyword arguments for the ledger's recorder.
+    """
+    from glide.ledger import note_completion
+
+    note_completion(run, *args, **kwargs)
 
 
 __all__ = [

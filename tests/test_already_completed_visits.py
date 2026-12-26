@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A ledger entry must prove the visit it is checked against.
 
-Source: `glide/completion.py` (`already_completed`).
+Source: `glide/recovery.py` (`already_completed`).
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from glide import completion
+from glide import recovery
 from glide.recovery import already_completed
 
 
@@ -32,7 +32,7 @@ def matching_output(monkeypatch: pytest.MonkeyPatch) -> None:
     def always(_attempt: object, _text: str) -> bool:
         return True
 
-    monkeypatch.setattr(completion, "output_matches", always)
+    monkeypatch.setattr(recovery, "output_matches", always)
 
 
 def test_entry_for_the_current_round_proves_it() -> None:
