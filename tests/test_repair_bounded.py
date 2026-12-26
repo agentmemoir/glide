@@ -1,0 +1,114 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""A repair that keeps failing stops the resume, and heals once its cause is gone.
+
+Source: ``glide/repair.py`` (``MAX_ATTEMPTS``). Regression tests for glide issue
+#216.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from builders import ledger_of, resume_of
+from glide import repair
+from glide.errors import Fail
+from glide.plan import save_plan
+from glide.router import drive
+from glide.runner_app import execute
+from steps import one_step
+from test_authority import build_run
+from test_repair import _finished, _forbid_harness, _snapshot
+from test_repair_cli import _args, _lookup
+
+
+def _crashed_after_signal(build: Any, root: Path) -> Any:
+    """Return a run that crashed after its signal, with one more log line."""
+    run = build_run(build, {"s": one_step()}, root)
+    _finished(run, "s", "S_DONE")
+    with (run.run_dir / "s-task-r1.log").open("a") as log:
+        log.write("one more line\n")
+    (run.run_dir / "resume.json").write_text(json.dumps(_snapshot("s")))
+    return run
+
+
+def test_a_lasting_repair_error_stops_the_resume_until_it_is_fixed(
+    build: Any, tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """Two resumes retry, every later one exits 2, and write access heals the run."""
+    run = _crashed_after_signal(build, tmp_path)
+    plan = run.plan
+    save_plan(run.run_dir, plan)
+
+    def unchanged_plan(*_: Any, **__: Any) -> tuple[Any, bool]:
+        return plan, False
+
+    monkeypatch.setattr("glide.runner_app._lookup", lambda: _lookup)
+    monkeypatch.setattr("glide.runner_app.plan_harnesses", unchanged_plan)
+    monkeypatch.setattr("glide.invoke.invoke", _forbid_harness)
+    log = run.run_dir / "s-task-r1.log"
+
+    log.chmod(0o400)
+    codes = [execute(run, _args()) for _ in range(4)]
+
+    assert codes == [0, 0, 2, 2]
+    failed = json.loads((run.run_dir / "result.json").read_text())
+    assert failed["state"] == "failed"
+    for part in ("step 's'", "attempt 4", "cannot append to", "then resume"):
+        assert part in failed["reason"]
+    assert failed["reason"] in capsys.readouterr().out
+    assert resume_of(run.run_dir)["current"] == "s"
+
+    log.chmod(0o600)
+    assert [execute(run, _args()) for _ in range(2)] == [0, 0]
+    assert json.loads((run.run_dir / "run.json").read_text())["state"] == "completed"
+    assert ledger_of(run.run_dir)["steps"]["s"]["via"] == "auto-repair"
+
+
+@pytest.mark.parametrize(
+    ("change", "stops"),
+    [
+        ({}, True),
+        ({"status": "pending"}, True),
+        ({"evidence": {"task_sha256": "another invocation"}}, False),
+        ({"step": "other"}, False),
+        ({"attempts": True}, False),
+        ({"attempts": "2"}, False),
+        ({"attempts": -5}, False),
+    ],
+)
+def test_only_attempts_for_the_same_invocation_count(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: Any,
+    change: dict[str, Any],
+    stops: bool,
+) -> None:
+    """A crashed attempt counts; another invocation or a bad count starts at one."""
+    run = _crashed_after_signal(build, tmp_path)
+    snapshot = _snapshot("s")
+    marker = {
+        "status": "failed",
+        "step": "s",
+        "evidence": {"task_sha256": snapshot["task_sha256"]},
+        "attempts": repair.MAX_ATTEMPTS - 1,
+    }
+    path = run.run_dir / repair.REPAIR_FILENAME
+    path.write_text(json.dumps(marker | change))
+
+    def refuse(*_: Any, **__: Any) -> None:
+        raise Fail("injected: repair cannot complete")
+
+    monkeypatch.setattr(repair, "mark_done", refuse)
+
+    if stops:
+        with pytest.raises(Fail, match="attempt 3: injected"):
+            drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+    else:
+        outcome = drive(run, run.pipe, _forbid_harness, resumed=snapshot)
+        assert outcome["state"] == repair.REPAIR_PENDING
+        assert json.loads(path.read_text())["attempts"] == 1
