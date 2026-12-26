@@ -93,13 +93,13 @@ def validate_inputs(declared: object) -> dict[str, InputSpec]:
             continue
         unknown = set(fields) - _SPEC_KEYS
         if unknown:
-            raise Fail(f"input {name!r}: unknown keys {sorted(unknown)}")
+            raise Fail(f"input {name!r}: unknown keys {sorted(map(str, unknown))}")
         kind = fields.get("type", "str")
-        if kind not in INPUT_TYPES:
+        if not isinstance(kind, str) or kind not in INPUT_TYPES:
             raise Fail(f"input {name!r}: type must be one of {sorted(INPUT_TYPES)}")
         specs[str(name)] = InputSpec(
             name=str(name),
-            type=str(kind),
+            type=kind,
             default=fields.get("default"),
             required=bool(fields.get("required", False)),
             description=fields.get("description"),

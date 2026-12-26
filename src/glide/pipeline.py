@@ -29,7 +29,7 @@ import yaml
 from glide.errors import Fail
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
 from glide.jsonio import require_mapping, require_names
-from glide.stage import Stage, load_stage
+from glide.stage import YAML_ERRORS, Stage, load_stage
 from glide.stepcheck import (
     check_bindings,
     check_paths,
@@ -191,8 +191,8 @@ def load(path: Path) -> Pipeline:
         raise Fail(f"pipeline: cannot read {path} ({err})") from err
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as err:
-        raise Fail(f"pipeline YAML does not parse ({err})") from err
+    except YAML_ERRORS as err:
+        raise Fail(f"pipeline: {path} does not parse ({err})") from err
     return validate(raw, path.parent, path=path)
 
 
@@ -237,6 +237,10 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         if end in steps:
             raise Fail(f"end state {end!r} collides with a step id")
 
+    state = mapping.get("state_dir")
+    if state is not None and not isinstance(state, str):
+        raise Fail(f"pipeline state_dir must be a path, not {state!r}")
+
     for sid in steps:
         check_step_id(sid)
     stages: dict[str, Stage] = {}
@@ -250,7 +254,7 @@ def validate(pipe: Any, pipe_dir: Path, path: Path | None = None) -> Pipeline:
         start=str(mapping["start"]),
         ends=list(ends),
         inputs=validate_inputs(mapping["inputs"]),
-        state_dir=mapping.get("state_dir"),
+        state_dir=state,
         run_id=mapping.get("run_id"),
         default_rounds=check_default_rounds(mapping.get("default_rounds", 1)),
         hooks=mapping.get("hooks") or {},

@@ -27,6 +27,7 @@ from typing import Any
 
 from glide.authority import (
     ATTEMPT_AUTHORITY,
+    read_task_file,
     strip_nonce_footer,
 )
 from glide.errors import Fail
@@ -125,8 +126,8 @@ def _snapshot_text(run: Any, source_sid: str, attempt: dict[str, Any]) -> str:
         The snapshot text, nonce footer removed.
 
     Raises:
-        Fail: The snapshot has moved, escaped the run directory, or no longer
-            matches its recorded hash.
+        Fail: The snapshot has moved, escaped the run directory, cannot be read,
+            or no longer matches its recorded hash.
     """
     from glide.jsonio import require_inside
 
@@ -134,10 +135,7 @@ def _snapshot_text(run: Any, source_sid: str, attempt: dict[str, Any]) -> str:
     if not isinstance(rel, str) or not rel:
         raise Fail(f"ledger entry for {source_sid!r} has no task file")
     path = require_inside(run.run_dir, rel, f"ledger.json task file for {source_sid!r}")
-    try:
-        content = path.read_text()
-    except OSError as err:
-        raise Fail(f"authoritative task for {source_sid!r} unreadable: {err}") from err
+    content = read_task_file(path, source_sid)
     expected = attempt.get("task_sha256")
     if isinstance(expected, str) and expected and sha_str(content) != expected:
         raise Fail(

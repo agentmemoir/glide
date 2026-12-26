@@ -29,6 +29,7 @@ from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
 from glide.nesting import parse_json
 from glide.recovery import check_resume_shape
+from glide.refusal import RefusedStart
 from glide.resumecheck import verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
@@ -60,6 +61,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
 
     Raises:
         AlreadyFinished: The run already reached a terminal state.
+        RefusedStart: The run's terminal marker cannot be read.
     """
     marker = run.run_dir / RESULT_FILENAME
     if not marker.is_file() or fresh:
@@ -68,6 +70,10 @@ def guard_finished(run: Run, fresh: bool) -> None:
         decoded = parse_json(marker.read_text())
     except ValueError:
         decoded = None
+    except OSError as err:
+        raise RefusedStart(
+            f"{marker.name} unreadable ({err}); make it readable, or --fresh"
+        ) from err
     record = maybe_record(decoded)
     state = record.get("state", "?") if record is not None else "unparseable"
     if state == BLOCKED:
@@ -277,9 +283,6 @@ def write_result(run: Run, outcome: dict[str, Any]) -> None:
     Args:
         run: The run that finished.
         outcome: The run's result.
-
-    Returns:
-        Nothing.
     """
     from glide.jsonio import write_json_atomic
 
@@ -291,9 +294,6 @@ def clear_resume(run: Run) -> None:
 
     Args:
         run: The run that finished.
-
-    Returns:
-        Nothing.
     """
     (run.run_dir / RESUME_FILENAME).unlink(missing_ok=True)
 

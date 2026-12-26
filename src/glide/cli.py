@@ -12,8 +12,7 @@ Exit codes are the contract:
 * ``2`` — a config error, a declined harness plan, or a ``doctor`` report with
   a step that has no installed harness CLI. A declined plan reports
   ``state: aborted`` instead, because nothing ran and nothing was claimed.
-* ``130`` — the operator pressed Ctrl-C. The resume state is kept, so the same
-  command continues.
+* ``130`` — Ctrl-C. The resume state is kept, so the same command continues.
 """
 
 from __future__ import annotations
@@ -41,9 +40,8 @@ from glide.run import Run
 from glide.rundir import resolve_run_dir
 from glide.runner_app import execute
 
-# Flags that never start a job, so a harness plan has nothing to decide. Combining
-# one with --customize-harness is a usage error, not a silent no-op: the operator
-# must not believe they chose a model.
+# Flags that never start a job. One of them with --customize-harness is a usage error,
+# not a silent no-op: the operator must not believe they chose a model.
 _NO_JOB_FLAGS = (
     "fuzz",
     "autoexit",
@@ -72,10 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--version", action="store_true", help="print the installed version and exit"
     )
-    # Not required at the parser level: `glide --version` must work without a
-    # subcommand. main() reports a missing command itself.
-    # The subparsers use the same class, so a bad flag on `glide run` answers with
-    # a payload instead of argparse's usage text alone.
+    # Not required here: `glide --version` needs no subcommand, and main() reports a
+    # missing one. The same class makes a bad `glide run` flag answer with a payload.
     sub = parser.add_subparsers(dest="command", parser_class=PayloadParser)
 
     run = sub.add_parser("run", help="run a pipeline")
@@ -264,7 +260,11 @@ def _run(args: argparse.Namespace) -> int:
     if run is None:
         return EXIT_CONFIG
     if args.reset_rotation and not args.dry_run:
-        path = reset_rotation(run.state_dir, run.rotation_key)
+        try:
+            path = reset_rotation(run.state_dir, run.rotation_key)
+        except Fail as err:
+            emit(config_error_payload(err))
+            return EXIT_CONFIG
         emit({"reset_rotation": path.name, "reset": True})
         return EXIT_OK
     return execute(run, args, dry_run=args.dry_run)

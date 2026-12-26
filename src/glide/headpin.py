@@ -72,8 +72,8 @@ def repin_head(run: Any, reason: object) -> dict[str, Any]:
         A report naming the ledger path, the new commit, and which steps moved.
 
     Raises:
-        Fail: There is no ledger, the reason is empty, or the commit is
-            unreadable.
+        Fail: There is no ledger, the reason is empty, the commit is unreadable,
+            or an entry's recorded commit is not text.
     """
     run_dir = Path(run.run_dir)
     ledger_path = run_dir / LEDGER_FILENAME
@@ -91,13 +91,7 @@ def repin_head(run: Any, reason: object) -> dict[str, Any]:
     head = git_head(run.repo)
     if not head:
         raise Fail("repin: cannot read the current HEAD")
-    previous = sorted(
-        {
-            record["git_head"]
-            for raw in steps.values()
-            if (record := maybe_record(raw)) is not None and record.get("git_head")
-        }
-    )
+    previous = sorted(set(_recorded_heads(steps)))
     changed: list[dict[str, Any]] = []
     for sid, raw in steps.items():
         entry = maybe_record(raw)
@@ -126,6 +120,31 @@ def repin_head(run: Any, reason: object) -> dict[str, Any]:
         "steps": sorted(steps),
         "changed": changed,
     }
+
+
+def _recorded_heads(steps: dict[str, Any]) -> list[str]:
+    """Return the commit each ledger entry records, skipping entries without one.
+
+    Args:
+        steps: The ledger's step entries.
+
+    Returns:
+        The recorded commits, in ledger order.
+
+    Raises:
+        Fail: A recorded commit is not text.
+    """
+    heads: list[str] = []
+    for sid, raw in steps.items():
+        head = (maybe_record(raw) or {}).get("git_head")
+        if head is not None and not isinstance(head, str):
+            raise Fail(
+                f"repin: {LEDGER_FILENAME} entry {sid!r}: git_head is not text; "
+                "continue without --repin-head, because a resume does not read it"
+            )
+        if head:
+            heads.append(head)
+    return heads
 
 
 __all__ = ["GIT_TIMEOUT_S", "git_head", "repin_head"]

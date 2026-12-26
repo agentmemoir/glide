@@ -174,7 +174,12 @@ def resolve_hooks(
     """
     commands: dict[str, Argv] = {}
     sources: dict[str, str] = {}
-    for point, value in (declared or {}).items():
+    block = require_mapping(
+        declared or {},
+        "pipeline hooks",
+        "pipeline hooks must be a mapping of lifecycle point to command",
+    )
+    for point, value in block.items():
         _check_known_point(point, f"pipeline hooks: {point!r}")
         commands[point] = as_argv(value, point)
         sources[point] = SOURCE_PIPELINE
@@ -219,7 +224,7 @@ def _read_override(path: Path) -> dict[str, Argv]:
     """
     try:
         data = tomllib.loads(path.read_text())
-    except (OSError, tomllib.TOMLDecodeError) as err:
+    except (OSError, ValueError, RecursionError) as err:
         raise Fail(f"hook override {path.name} is unusable ({err})") from err
     block = require_mapping(
         data.get("hooks") or {},
