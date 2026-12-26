@@ -170,10 +170,10 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
         continue is the operator's call, not the engine's.
     """
     if step_id not in run.steps:
-        return {
-            "step": step_id,
-            "verdict": "corrupt (step resolves nowhere; start fresh)",
-        }
+        verdict = "corrupt (step resolves nowhere; start fresh)"
+        if step_id in run.pipe.ends:
+            verdict = "ended (at an end state; no step left to run)"
+        return {"step": step_id, "verdict": verdict}
     info: dict[str, Any] = {
         "step": step_id,
         "require_file": None,

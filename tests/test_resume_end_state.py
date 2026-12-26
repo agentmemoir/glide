@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """A resume snapshot alone cannot name an end state the run never reached.
 
-Source: ``glide/recovery.py`` (``restore``, the end-state branch). A resume
-state that names an end state is accepted only when a ledger entry that routes
-to it proves the run got there; otherwise the run stops with a config error
-instead of reporting the state as its result.
+Source: ``glide/recovery.py`` (``restore``, the end-state branch) and
+``glide/runprep.py`` (``assess``). A resume state that names an end state is
+accepted only when a ledger entry that routes to it proves the run got there;
+otherwise the run stops with a config error instead of reporting the state as
+its result. The resume assessment tells an end state from an unknown step
+(regression test for glide issue #243).
 """
 
 from __future__ import annotations
 
 import json
+from argparse import Namespace
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,7 @@ from glide.authority import load_ledger
 from glide.errors import Fail
 from glide.jsonio import sha_file, sha_str
 from glide.router import drive
+from glide.runprep import assess, load_resume
 from steps import edge_step, one_step
 from test_authority import build_run
 
@@ -107,3 +111,29 @@ class TestResumeEndStateWithLedgerProofStillFinishes:
         again = build_run(build, steps, tmp_path)
         second = drive(again, again.pipe, stub_invoke(), resumed)
         assert second["state"] == "completed"
+
+
+def test_a_resume_at_an_end_state_is_reported_as_ended(
+    build: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An edge into an end state leaves a valid snapshot that names it."""
+    steps = {"s": edge_step(S_DONE="blocked")}
+    run = build_run(build, steps, tmp_path, ends=["blocked"])
+    drive(run, run.pipe, stub_invoke({"s": "S_DONE"}))
+    assert resume_of(run.run_dir)["current"] == "blocked"
+    capsys.readouterr()
+
+    load_resume(run, Namespace(resume=True))
+
+    lines = capsys.readouterr().err.splitlines()
+    report = json.loads(next(line for line in lines if "resuming" in line))
+    assert report["verdict"] == "ended (at an end state; no step left to run)"
+
+
+def test_an_unknown_step_is_still_reported_as_corrupt(
+    build: Any, tmp_path: Path
+) -> None:
+    """A name that is neither a step nor an end state resolves nowhere."""
+    run = build_run(build, {"s": edge_step(S_DONE="completed")}, tmp_path)
+
+    assert assess(run, "gone")["verdict"].startswith("corrupt")

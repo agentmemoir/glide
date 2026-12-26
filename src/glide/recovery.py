@@ -36,6 +36,7 @@ from glide.errors import Fail
 from glide.journalproof import proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
+from glide.outcomerecord import BLOCKED
 from glide.repair import (
     REPAIR_FILENAME,
     REPAIR_PENDING,
@@ -168,6 +169,10 @@ def restore(
         run.reframe = False
         routed = completed.get("routed_to")
         if routed in pipe.ends:
+            if routed == BLOCKED:
+                # A repaired blocked end stays unnamed once reported: its step
+                # runs again.
+                write_resume(run, current, transcript, events)
             return result(run, str(routed), transcript, events)
         if isinstance(routed, str) and routed in run.steps:
             run.prev_step, current = current, routed
