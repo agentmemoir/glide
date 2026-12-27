@@ -258,7 +258,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | EXE-10 | Test | A gate that refuses, is missing or cannot start stops the run, also in a repair, in the replay of a journal and for `--mark-done`. Nothing is recorded before it agrees. | `test_hookrun.py::TestRunning`, `test_gate_refusal.py`, `test_markdone_hooks.py`, `test_journal_proof.py::test_a_refusing_hook_records_nothing_and_keeps_the_journal` |
 | EXE-11 | Test | A hook that only reports cannot change the outcome of a run. | `test_hookrun.py::TestRecordedFailures`, `test_hookrun.py::TestInterruptHook`, `test_hook_outcomes.py` |
 | EXE-12 | Test | A command that is stopped leaves no process behind. | `test_bounded_command.py`, `test_autoexit_group.py` |
-| EXE-13 | Test | The record of a run shows which hook command ran, and whether an override chose it. | `test_hookrecord.py` |
+| EXE-13 | Test | The record of a run shows the program of a hook, a hash of its whole command, and whether an override chose it. | `test_hookrecord.py` |
 | EXE-14 | Test | A preview writes no record and runs no hook, and it refuses an option that changes a run. | `test_dry_run_writes.py`, `test_stdout_contract.py::TestDryRunOutput` |
 | EXE-15 | Test | The name of the program comes from the module of the agent. When no declared agent is installed, nothing starts. | `test_harness.py::TestBinaryMapping`, `test_harness.py::TestAvailability`, `test_harness.py::TestSelection::test_none_available_returns_none` |
 | EXE-16 | Review | Is every argument of a command free of text from a run log, the screen or a file that an agent wrote? | `harness/launch.py`, `harness/providers/`, `hookrun.py` |
@@ -290,7 +290,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | PTH-03 | Test | A file that a step reads, writes or copies stays inside the run directory, also through a link. | `test_run_containment.py::TestRunPathsStayInsideRunDir`, `test_authority.py::TestAuthoritativeAttempt::test_a_snapshot_outside_the_run_directory_is_refused` |
 | PTH-04 | Test | The name of a step is a plain name, so it cannot be a path. | `test_run_containment.py::TestStepIdsArePlainNames` |
 | PTH-05 | Test | glide follows no link when it writes to a file in place. | `test_in_place_writes.py` |
-| PTH-06 | Test | A state file is written whole or not at all. | `test_jsonio.py`, `test_atomic_copies.py`, `test_staged_plan_atomic.py` |
+| PTH-06 | Test | A state file is written whole or not at all. The file and its folder are synced to the disk. | `test_jsonio.py`, `test_atomic_copies.py`, `test_staged_plan_atomic.py` |
 | PTH-07 | Test | State stays with the project, not in the home folder. | `test_state.py::TestStateDir`, `test_hookrun.py::TestNoHostKnowledge` |
 | PTH-08 | Test | An input that must be a file and is none stops the run before its first step. | `test_inputs.py::TestPathInputs`, `test_missing_task_file.py` |
 | PTH-09 | Test | A folder that glide may not read stops the run with its name. It never counts as an empty folder. | `test_unreadable_folder.py` |
@@ -298,6 +298,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | PTH-11 | Review | Is a path judged after its links are followed, and before it is used? | Search `link`; `rundir.py` |
 | PTH-12 | Review | Is every temporary file made with a name that nobody can guess? | Search `write`, the lines with `mkstemp` and `TemporaryDirectory` |
 | PTH-13 | Diff | Every new write since `BASE` is explained by its pull request. | `grown write` |
+| PTH-14 | Guard | glide widens the rights of no file: a new file gets the rights that the settings of the operator allow. | `git grep -nE 'chmod\|umask' "$COMMIT" -- src/glide` prints nothing |
 
 ### 5.9 SEC: Secrets in Prompts, Logs and Child Processes
 
@@ -398,7 +399,7 @@ In each area the checks look at four things. `not checked` stands where no check
 | Repository gate (INV, SCN, TST) | INV-01, INV-03 | `not checked`: the gate reads only files of the repository | INV-02, INV-05, INV-06, INV-07, TST-03, TST-05, TST-06, TST-07, TST-08, TST-09 | INV-04, SCN-01, SCN-02, SCN-03, SCN-05, SCN-07, TST-01, TST-02, TST-04, TST-10 |
 | Signals: text of a model that decides the outcome of a step (SIG) | SIG-01, SIG-04, SIG-07, SIG-11, SIG-12, SIG-13, SIG-14, SIG-16, SIG-17, SIG-19 | SIG-02, SIG-03, SIG-05, SIG-06, SIG-08, SIG-15, SIG-18 | SIG-09, SIG-20 | SIG-10, SCN-03 |
 | Commands, arguments and typed text (EXE, TYP) | EXE-05, EXE-07, EXE-08, EXE-10, TYP-01, TYP-02, TYP-03 | EXE-03, EXE-04, EXE-16, EXE-17, EXE-19, TYP-04, TYP-08 | EXE-06, EXE-09, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15, EXE-18, EXE-20, TYP-05, TYP-06, TYP-09 | EXE-01, EXE-02, TYP-07, SCN-03 |
-| Paths, links and the run directory (PTH, DEL) | PTH-03, PTH-05, DEL-01, DEL-02, DEL-03 | PTH-01, PTH-02, PTH-04, PTH-08, PTH-09, PTH-11 | PTH-06, PTH-07, PTH-10, PTH-12, PTH-13, DEL-04, DEL-06, DEL-07 | DEL-05, SCN-03 |
+| Paths, links and the run directory (PTH, DEL) | PTH-03, PTH-05, DEL-01, DEL-02, DEL-03 | PTH-01, PTH-02, PTH-04, PTH-08, PTH-09, PTH-11 | PTH-06, PTH-07, PTH-10, PTH-12, PTH-13, DEL-04, DEL-06, DEL-07 | PTH-14, DEL-05, SCN-03 |
 | Secrets in prompts, logs and child processes (SEC) | SEC-01, SEC-04 | SEC-02, SEC-03, SEC-07 | SEC-06, SEC-08 | SEC-05, SCN-02 |
 | State, several processes and crashes (REC) | REC-01, REC-03, REC-05, REC-07 | REC-02 | REC-04, REC-06, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, REC-14, REC-15 | `not checked`: no tool here judges a record |
 | Limits (RES) | `not checked`: a limit holds for everyone | RES-01, RES-03, RES-06 | RES-02, RES-04, RES-05, RES-07, RES-08, RES-09, RES-10 | SCN-01 |
@@ -453,7 +454,7 @@ A pass shows that a named protection was in place at `COMMIT` and gave the state
 | LIM-04 | What an agent does in its shell, in the project and in the run directory. | An agent has the rights of the operator. "Agent Permissions" in `SECURITY.md` describes them |
 | LIM-05 | How a real agent program behaves in a real terminal. | The tests use stand-ins. A real start costs money |
 | LIM-06 | Whether an agent writes a secret into its run log or into a file. | glide does not read these texts for secrets |
-| LIM-07 | Who else on the host can read the files of a run. | That depends on the folder and on the settings of the operator |
+| LIM-07 | Who else on the host can read the files of a run. | That depends on the folder and on the settings of the operator. PTH-14 shows only that glide widens nothing |
 | LIM-08 | The behaviour on macOS or Windows. | CI runs on Linux only |
 | LIM-09 | A crash at every possible point, and a loss of power. | The tests stop a run at points that someone chose. No test takes the power away |
 | LIM-10 | Two runs in every possible order. | The tests run the orders that someone thought of |
