@@ -78,6 +78,33 @@ def test_a_blocked_mark_done_keeps_the_exemption(
     assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
 
 
+@pytest.mark.parametrize(
+    ("boundary", "replayed"),
+    [("write_pending", False), ("apply_pending", False), ("clear_pending", True)],
+)
+def test_a_crashed_blocked_mark_done_keeps_the_exemption(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    boundary: str,
+    replayed: bool,
+) -> None:
+    """The operator's blocked record stops part way; the rerun is still not capped.
+
+    A blocked journal the ledger does not hold is dropped, so the step runs again.
+    """
+    _rerun_b_until(build, tmp_path, monkeypatch, "invoke")
+    run = capped_run(build, tmp_path, CHAIN, 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(f"glide.routelog.{boundary}", crash)
+        with pytest.raises(Crash):
+            mark_done(run, "b", "B_BLOCKED why")
+    if replayed:
+        assert resumes(build, tmp_path, CHAIN, 1) == (["blocked"], [])
+
+    assert resumes(build, tmp_path, CHAIN, 1) == (["completed"], ["b", "c"])
+
+
 def test_a_done_mark_done_into_a_blocked_end_ends_the_exemption(
     build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
