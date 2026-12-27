@@ -13,7 +13,8 @@ on which rule happened to be tested first:
 3. **End.** A step with no routing map terminates at its declared state.
 4. **Exhausted.** A route, by edge or skip, back into a step this run has already visited caps at
    that step's ``max_rounds`` and then terminates.
-5. **Edge.** Otherwise, the matched signal's target.
+5. **Edge.** Otherwise, the matched signal's target. An edge or skip into a
+   ``blocked`` end terminates there, as an end step does.
 
 Two orderings are load-bearing. A blocked signal is checked *before* the routing
 map, so a step cannot route itself out of a blocked state by declaring a matching
@@ -28,6 +29,7 @@ from typing import Any
 from glide.errors import Fail, LoopCapUnrouted
 from glide.jsonio import require_inside
 from glide.ledger import artifact_is_empty
+from glide.outcomerecord import BLOCKED
 from glide.signals import END_TOKENS, is_blocked, match_signal, signal_head
 
 
@@ -172,6 +174,10 @@ def _route(
         }
     event["via"] = via
     event["routed_to"] = target
+    if target == BLOCKED and target in run.pipe.ends:
+        # A blocked end is resumable. Ending here, as a step's ``end`` does,
+        # leaves the resume state at this step, so the next start runs it again.
+        return {"terminal": True, "state": target, "via": via}
     return {"target": target, "via": via}
 
 

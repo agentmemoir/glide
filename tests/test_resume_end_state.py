@@ -117,10 +117,10 @@ def test_a_resume_at_an_end_state_is_reported_as_ended(
     build: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An edge into an end state leaves a valid snapshot that names it."""
-    steps = {"s": edge_step(S_DONE="blocked")}
-    run = build_run(build, steps, tmp_path, ends=["blocked"])
+    steps = {"s": edge_step(S_DONE="rejected")}
+    run = build_run(build, steps, tmp_path, ends=["rejected"])
     drive(run, run.pipe, stub_invoke({"s": "S_DONE"}))
-    assert resume_of(run.run_dir)["current"] == "blocked"
+    assert resume_of(run.run_dir)["current"] == "rejected"
     capsys.readouterr()
 
     load_resume(run, Namespace(resume=True))
