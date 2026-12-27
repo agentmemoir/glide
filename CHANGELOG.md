@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A run that reaches a `blocked` end through an edge or `skip_when_empty` runs that step again on a plain resume, as a step with `end: blocked` does, instead of answering `blocked` on every start. A run that an earlier checkout already stopped this way goes on with `--from-step` and that step. ([#224](https://github.com/agentmemoir/glide/issues/224))
 - `--mark-done` on a finished run is refused as `run already finished`, and a command that fails on a finished run, such as `--repin-head` with no reason, no longer records `failed` in `result.json`. ([#234](https://github.com/agentmemoir/glide/issues/234))
 - A resume of a run whose snapshot is at an end state reports it as ended, instead of `corrupt (step resolves nowhere; start fresh)`. ([#243](https://github.com/agentmemoir/glide/issues/243), [#256](https://github.com/agentmemoir/glide/pull/256))
 - A plain resume after an automatic repair that ended `blocked` runs the step again, instead of answering `blocked` on every resume. ([#233](https://github.com/agentmemoir/glide/issues/233))

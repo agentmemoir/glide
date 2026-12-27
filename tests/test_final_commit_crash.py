@@ -162,13 +162,32 @@ def test_a_continued_blocked_run_ends_with_records_that_agree(
     assert (launched, states(run)) == ([], ("completed", "done"))
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        one_step(end="blocked"),
+        edge_step(S_DONE="blocked"),
+        {**edge_step(S_DONE="completed"), "skip_when_empty": "blocked"},
+    ],
+    ids=["end", "edge", "skip"],
+)
 def test_a_step_that_ends_the_run_as_blocked_still_runs_on_resume(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: dict[str, Any]
+) -> None:
+    """A blocked end is resumable, however the run reaches it (glide issue #224)."""
+    starts = [start(build, tmp_path, {"s": step}, monkeypatch) for _ in range(3)]
+
+    assert [launched for _, launched in starts] == [["s"]] * 3
+    assert states(starts[-1][0]) == ("blocked", "blocked")
+
+
+def test_mark_done_records_a_step_whose_edge_ended_the_run_blocked(
     build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A blocked end is resumable, so its step is launched again."""
-    steps = {"s": one_step(end="blocked")}
-    start(build, tmp_path, steps, monkeypatch)
+    """``--mark-done`` takes another signal, as after a step's blocked end."""
+    steps = {"s": edge_step(S_DONE="blocked", S_APPROVED="completed")}
+    run, _ = start(build, tmp_path, steps, monkeypatch)
 
-    run, launched = start(build, tmp_path, steps, monkeypatch)
+    code = recover(run, SimpleNamespace(mark_done=("s", "S_APPROVED"), force=False))
 
-    assert (launched, states(run)) == (["s"], ("blocked", "blocked"))
+    assert (code, states(run)) == (0, ("completed", "done"))
