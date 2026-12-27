@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from glide.authority import load_ledger
 from glide.commit import (
     COMMIT_VERSION,
     KIND_ADVANCE,
@@ -30,7 +31,7 @@ from glide.commit import (
     clear_pending,
     write_pending,
 )
-from glide.jsonio import run_relative_path, sha_file, write_json_atomic
+from glide.jsonio import maybe_record, run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
 from glide.outcomerecord import BLOCKED
 from glide.repairmarker import clear_marker, read_marker
@@ -178,6 +179,21 @@ def _exempt_visit(run: Any, current: str) -> dict[str, Any]:
     if run.rerun_step != current:
         return {}
     return {"rerun_visit": {"step": current, "visit": run.visits[current]}}
+
+
+def open_exempt_visit(run: Any, resumed: dict[str, Any], current: str) -> bool:
+    """Whether the resume state's ``--from-step`` rerun visit is still open.
+
+    A crash can leave a resume state older than the ledger. A visit the ledger holds
+    is over, unless a ``*_BLOCKED`` signal ended it.
+    """
+    visit = run.visits.get(current)
+    if resumed.get("rerun_visit") != {"step": current, "visit": visit}:
+        return False
+    steps = maybe_record((load_ledger(run.run_dir) or {}).get("steps")) or {}
+    entry = maybe_record(steps.get(current)) or {}
+    signal = str(entry.get("signal", ""))
+    return entry.get("visits") != visit or is_blocked(signal_head(signal))
 
 
 def _retire_marker(run: Any, step_id: str) -> None:

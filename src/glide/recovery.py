@@ -45,7 +45,7 @@ from glide.repair import (
     retry_step,
     set_aside_marker,
 )
-from glide.routelog import result, write_resume
+from glide.routelog import open_exempt_visit, result, write_resume
 from glide.scratch import _clean_step_scratch
 
 
@@ -105,10 +105,7 @@ def restore(
     if rerun:
         set_aside_marker(run, current)
 
-    if resumed.get("rerun_visit") == {
-        "step": current,
-        "visit": run.visits.get(current),
-    }:
+    if open_exempt_visit(run, resumed, current):
         # The --from-step rerun visit started and did not finish. Its journal, its
         # repair and the visit that runs it again keep the exemption it had.
         run.rerun_step = current

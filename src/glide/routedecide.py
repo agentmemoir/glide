@@ -229,9 +229,10 @@ def loop_exhausted(run: Any, step_id: str, target: str) -> bool:
 
     The visit that reruns a step named with ``--from-step`` is exempt: the operator
     asked for that step to run, and a cap reached by its earlier visits would stop
-    the rerun with no way to continue. A rerun visit that was interrupted or ended
-    blocked keeps the exemption on the resume that runs it again. Later visits count
-    again. See PHILOSOPHY.md, belief 2 and belief 6 (glide issues #132 and #211).
+    the rerun with no way to continue. A rerun visit that was interrupted before the
+    ledger recorded it, or ended on a ``*_BLOCKED`` signal, keeps the exemption on the
+    resume that runs it again. Later visits count again. See PHILOSOPHY.md, belief 2
+    and belief 6 (glide issues #132 and #211).
 
     Args:
         run: The run being driven.

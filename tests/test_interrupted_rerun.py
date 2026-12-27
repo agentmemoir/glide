@@ -11,12 +11,13 @@ glide issues #211 and #238.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from builders import resume_of, stub_invoke
+from builders import ledger_of, resume_of, stub_invoke
 from glide.commit import clear_pending, read_pending
 from glide.errors import Fail
 from glide.jsonio import write_json_atomic
@@ -138,6 +139,89 @@ def test_a_rerun_the_ledger_proves_complete_ends_its_exemption(
     clear_pending(run.run_dir)
 
     assert resumes(build, tmp_path, LOOP, 1) == (["rejected"], ["loop"])
+
+
+def _stop_after_the_ledger(
+    patch: pytest.MonkeyPatch, step_under_crash: Callable[[], object]
+) -> None:
+    """Run a commit that reaches the ledger and stops before the resume state."""
+
+    def stop_at_resume(path: Path, payload: Any, **kwargs: Any) -> None:
+        """Write every file of the commit but ``resume.json``."""
+        if path.name == "resume.json":
+            raise Crash
+        write_json_atomic(path, payload, **kwargs)
+
+    with patch.context() as scoped:
+        scoped.setattr("glide.commit.write_json_atomic", stop_at_resume)
+        with pytest.raises(Crash):
+            step_under_crash()
+
+
+@pytest.mark.parametrize(
+    "commit, lost, state, ran",
+    [
+        ("loop", True, "rejected", ["b"]),
+        ("repair", True, "rejected", ["b"]),
+        ("blocked", True, "completed", ["b", "c"]),
+        ("loop", False, "completed", ["c"]),
+        ("repair", False, "completed", ["c"]),
+        ("blocked", False, "completed", ["b", "c"]),
+    ],
+)
+def test_a_crash_after_the_ledger_write_keeps_only_a_blocked_exemption(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    commit: str,
+    lost: bool,
+    state: str,
+    ran: list[str],
+) -> None:
+    """A recorded visit is over on the next resume, unless it ended blocked (#251).
+
+    The crash leaves ``resume.json`` from before the visit, which still names it as
+    the rerun's. The commit is the routing loop's, an automatic repair's, or a
+    blocked ``--mark-done``. The journal is replayed, or lost: a resume with an
+    edited task file drops it and is refused, and once the file is restored, a run
+    log with no signal left makes `b` run again.
+    """
+    run = capped_run(build, tmp_path, CHAIN, 1)
+    drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "b")
+    if commit == "loop":
+        _stop_after_the_ledger(
+            monkeypatch, lambda: drive(run, run.pipe, stub_invoke(), resumed)
+        )
+    else:
+        with monkeypatch.context() as patch:
+            patch.setattr("glide.router.commit", crash)
+            with pytest.raises(Crash):
+                drive(run, run.pipe, stub_invoke(), resumed)
+        again = capped_run(build, tmp_path, CHAIN, 1)
+        _stop_after_the_ledger(
+            monkeypatch,
+            (lambda: drive(again, again.pipe, crash, resume_of(run.run_dir)))
+            if commit == "repair"
+            else (lambda: mark_done(again, "b", "B_BLOCKED why")),
+        )
+    assert ledger_of(run.run_dir)["steps"]["b"]["visits"] == 2
+    assert resume_of(run.run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
+    if lost:
+        task = run.run_dir / "b-task-r2.md"
+        recorded = task.read_bytes()
+        task.write_text("changed\n")
+        with pytest.raises(Fail, match="changed since completion"):
+            resumes(build, tmp_path, CHAIN, 1)
+        task.write_bytes(recorded)
+        (run.run_dir / "b-task-r2.log").write_text("no signal\n")
+    elif commit == "blocked":
+        replayed = capped_run(build, tmp_path, CHAIN, 1)
+        outcome = drive(replayed, replayed.pipe, crash, resume_of(run.run_dir))
+        assert outcome["state"] == "blocked"
+
+    assert resumes(build, tmp_path, CHAIN, 1) == ([state], ran)
 
 
 @pytest.mark.parametrize("journal, ran", [(False, ["loop", "loop"]), (True, ["loop"])])
