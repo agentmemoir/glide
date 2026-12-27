@@ -33,6 +33,7 @@ from typing import Any
 
 from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.headpin import git_head
 from glide.jsonio import (
     as_record,
@@ -285,7 +286,7 @@ def _verify_artifacts(
         if rel in mutable:
             continue
         path = run_dir / rel
-        if not path.is_file():
+        if not is_file(path, f"ledger: step {sid} artifact"):
             raise Fail(f"ledger: step {sid} artifact {rel} is gone")
         if sha_file(path) != pinned["sha256"]:
             raise Fail(f"ledger: step {sid} artifact {rel} changed since completion")

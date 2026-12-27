@@ -1,0 +1,38 @@
+# Copyright 2026 Agent Memoir (https://agentmemoir.com/)
+# SPDX-License-Identifier: Apache-2.0
+"""Asking whether a path names a file, when its folder may refuse to answer.
+
+``Path.is_file`` raises on an unreadable folder up to Python 3.13 and answers
+``False`` from 3.14, so on neither can a caller refuse the path by name.
+"""
+
+from __future__ import annotations
+
+import stat
+from pathlib import Path
+
+from glide.errors import Fail
+
+
+def is_file(path: Path, label: str) -> bool:
+    """Report whether a path names a regular file, without guessing.
+
+    Args:
+        path: The path to examine.
+        label: What the path is, used in the error message.
+
+    Returns:
+        ``True`` for a regular file, ``False`` when nothing or something else is there.
+
+    Raises:
+        Fail: The path cannot be examined.
+    """
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return False
+    except OSError as err:
+        raise Fail(f"{label}: cannot examine {path} ({err})") from err
+
+
+__all__ = ["is_file"]

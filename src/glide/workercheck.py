@@ -26,6 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from glide.examine import is_file
 from glide.stage import load_stage
 
 # The headings a worker file must declare, in the order they must appear. Both were
@@ -71,13 +72,16 @@ def check_workers(pipeline_path: Path) -> dict[str, Any]:
         for rel in stage.workers:
             problems: list[str] = []
             path = (stage_dir / rel).resolve()
-            if not path.is_file():
-                problems.append(
-                    f"step {step_id} declares worker {rel!r}, which does not exist "
-                    f"(resolved to {path})"
-                )
-            else:
-                problems += _check_file(path, rel)
+            try:
+                if is_file(path, f"worker {rel}"):
+                    problems += _check_file(path, rel)
+                else:
+                    problems.append(
+                        f"step {step_id} declares worker {rel!r}, which does not "
+                        f"exist (resolved to {path})"
+                    )
+            except Fail as err:
+                problems.append(str(err))
             workers[f"{step_id} -> {rel}"] = {
                 "path": rel,
                 "step": step_id,

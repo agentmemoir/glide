@@ -23,6 +23,7 @@ from typing import Any, cast
 from glide.authority import load_ledger
 from glide.dominate import dominators, predecessor
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
@@ -30,7 +31,7 @@ from glide.jsonio import maybe_record, read_json, require_inside, require_mappin
 from glide.nesting import parse_json
 from glide.recovery import check_resume_shape
 from glide.refusal import RefusedStart
-from glide.resumecheck import verify_resume
+from glide.resumecheck import end_verdict, verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
 from glide.rundir import RUN_MARKERS
@@ -172,7 +173,7 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
     if step_id not in run.steps:
         verdict = "corrupt (step resolves nowhere; start fresh)"
         if step_id in run.pipe.ends:
-            verdict = "ended (at an end state; no step left to run)"
+            verdict = end_verdict(run, str(step_id))
         return {"step": step_id, "verdict": verdict}
     info: dict[str, Any] = {
         "step": step_id,
@@ -183,11 +184,9 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
     required = run.steps[step_id].get("require_file")
     if required:
         path = require_inside(run.run_dir, required, "require_file")
-        info["require_file"] = {
-            "path": str(path),
-            "exists": path.is_file(),
-            "bytes": path.stat().st_size if path.is_file() else 0,
-        }
+        found = is_file(path, "require_file")
+        size = path.stat().st_size if found else 0
+        info["require_file"] = {"path": str(path), "exists": found, "bytes": size}
     info["tracked_touched"] = touched_files(run.repo)
     require_file = maybe_record(info["require_file"])
     file_bytes = cast("int", require_file.get("bytes", 0)) if require_file else 0

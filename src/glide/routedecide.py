@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import Any
 
 from glide.errors import Fail, LoopCapUnrouted
+from glide.examine import is_file
 from glide.jsonio import require_inside
 from glide.ledger import artifact_is_empty
 from glide.outcomerecord import BLOCKED
@@ -209,7 +210,7 @@ def skip_target(
         empty = True
     else:
         path = require_inside(run.run_dir, rel, "require_file")
-        if not path.is_file():
+        if not is_file(path, "require_file"):
             raise Fail(f"step {step_id}: signal received but {path} missing")
         empty = artifact_is_empty(path)
     if "skip_when_empty" in step and empty:

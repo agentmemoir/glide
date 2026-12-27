@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from glide.authority import load_ledger
 from glide.commit import resume_outputs
+from glide.jsonio import maybe_record
 from glide.ledger import verify_ledger
 from glide.planstore import hold_saved_plan
 
@@ -32,4 +34,24 @@ def verify_resume(run: Any, resumed: dict[str, Any]) -> None:
     verify_ledger(run, resume_outputs(run.run_dir, resumed), resumed.get("current"))
 
 
-__all__ = ["verify_resume"]
+def end_verdict(run: Any, end: str) -> str:
+    """Word the resume assessment of an end state by what the ledger records.
+
+    :func:`verify_resume` has proven every ledger entry by now, so the route is the
+    one fact left to read. Recovery stops a resume that has no such entry.
+
+    Args:
+        run: The run being continued.
+        end: The end state the resume snapshot names.
+
+    Returns:
+        ``ended`` only when a ledger entry routes to *end*, else ``unproven``.
+    """
+    ledger = load_ledger(run.run_dir) or {"steps": {}}
+    for entry in ledger["steps"].values():
+        if (maybe_record(entry) or {}).get("routed_to") == end:
+            return "ended (at an end state; no step left to run)"
+    return "unproven (no ledger entry routes to this end state; the resume stops)"
+
+
+__all__ = ["end_verdict", "verify_resume"]
