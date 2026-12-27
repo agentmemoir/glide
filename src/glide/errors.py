@@ -53,8 +53,12 @@ class LoopCapUnrouted(Fail):
     """
 
 
-class TaskFileNotText(Fail):
-    """A task file is not UTF-8 text, so no retry can read it."""
+class UnusableFile(Fail):
+    """A run file the engine cannot use as it is, so no retry changes the result.
+
+    A task file that is not UTF-8 text, a symbolic link where the engine writes in
+    place, or a path that leaves the run directory.
+    """
 
 
 class Aborted(Fail):
