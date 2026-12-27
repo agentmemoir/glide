@@ -23,6 +23,7 @@ from typing import Any
 from glide import cliparse
 from glide.checkresult import check
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.harness.providers import provider_for
 from glide.harness.registry import binary_for, harness_lookup
@@ -269,7 +270,7 @@ def run_selftest(run: Run, live: bool = False) -> int:
 def _saved_overlay_harnesses(run: Run) -> dict[str, list[str]] | None:
     """Return validated saved overlay choices for a bound run, if present."""
     path = plan_path(run.run_dir)
-    if path is None or not path.exists():
+    if path is None or not is_file(path, "harness plan"):
         return None
     saved = load_plan(run.run_dir)
     if saved is None or saved.get("harness_overlay") is not True:

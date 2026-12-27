@@ -211,6 +211,10 @@ def build_run(args: argparse.Namespace) -> Run | None:
         run_root = resolve_run_root(getattr(args, "run_root", None))
         fresh = getattr(args, "fresh", False)
         run_dir = resolve_run_dir(pipe, repo, inputs, fresh, run_root)
+        keyed = Path(args.pipeline).resolve()
+        if run_root is not None and keyed.is_relative_to(repo):
+            # Every linked worktree holds its own copy, and they share this counter.
+            keyed = run_root / keyed.relative_to(repo)
         override = getattr(args, "hooks_override", None)
         hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
         explicit = getattr(args, "harness_overlay", None)
@@ -222,7 +226,7 @@ def build_run(args: argparse.Namespace) -> Run | None:
             inputs,
             run_dir,
             state_dir(run_dir, pipe.state_dir, repo, run_root),
-            rotation_key_for(Path(args.pipeline).resolve()),
+            rotation_key_for(keyed),
             hooks,
             overlay=overlay,
             overlay_path=overlay_path,

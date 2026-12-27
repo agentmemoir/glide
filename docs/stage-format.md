@@ -52,7 +52,7 @@ An id this stage does not declare falls back to the raw id at *display* time rat
 
 A list of harness ids means round-robin **across executions**. Within a single run the choice is fixed: every round of a loop step, every retry, and every rendered prompt names the same model. Repeating an id in the list gives it proportional weight.
 
-The rotation counter lives in the pipeline's `state_dir` and is keyed by pipeline *path*, so two pipelines that happen to share a stem rotate independently.
+The rotation counter lives in the pipeline's `state_dir` and is keyed by pipeline *path*, so two pipelines that happen to share a stem rotate independently. With `--run-root DIR`, a pipeline file inside the repository is keyed by the same relative path under `DIR`, so the copy in each linked worktree shares one counter.
 
 ## Placeholders
 

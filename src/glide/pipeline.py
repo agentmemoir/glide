@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.inputs import InputSpec, check_default_rounds, validate_inputs
 from glide.jsonio import require_mapping, require_names
 from glide.stage import YAML_ERRORS, Stage, load_stage
@@ -329,7 +330,7 @@ def _validate_step(
     check_paths(sid, record)
 
     stage_path = (pipe_dir / str(record["stage"])).resolve()
-    if not stage_path.is_file():
+    if not is_file(stage_path, f"step {sid}: stage file"):
         raise Fail(f"step {sid}: stage file missing: {stage_path}")
     stage = load_stage(stage_path)
     check_bindings(sid, record, stage)

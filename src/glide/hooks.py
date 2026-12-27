@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.jsonio import require_mapping
 
 # Whether a failing hook stops the run or is only recorded.
@@ -185,7 +186,7 @@ def resolve_hooks(
         sources[point] = SOURCE_PIPELINE
 
     path = override_path if override_path is not None else default_override_path()
-    if Path(path).is_file():
+    if is_file(Path(path), "hook override"):
         for point, argv in _read_override(Path(path)).items():
             commands[point] = argv
             sources[point] = SOURCE_OVERRIDE

@@ -113,7 +113,7 @@ def _refuse_checkout(template: str, run_dir: Path, repo: Path) -> None:
         Fail: The directory is one of the two, or cannot be examined.
     """
     try:
-        if any(run_dir.samefile(place) for place in (repo, *repo.parents)):
+        if any(_is_same(run_dir, place) for place in (repo, *repo.parents)):
             raise Fail(f"run_dir {template!r} must not hold the repository: {run_dir}")
         (run_dir / ".git").lstat()
     except (FileNotFoundError, NotADirectoryError):
@@ -121,6 +121,17 @@ def _refuse_checkout(template: str, run_dir: Path, repo: Path) -> None:
     except OSError as err:
         raise Fail(f"run directory {run_dir} cannot be examined ({err})") from err
     raise Fail(f"run_dir {template!r} must not be a git checkout: {run_dir}")
+
+
+def _is_same(run_dir: Path, place: Path) -> bool:
+    """Compare two folders as files. One that is not there is not the other.
+
+    A missing ``--repo`` must not end the check before its parents and ``.git``.
+    """
+    try:
+        return run_dir.samefile(place)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
 
 
 def refuse_git_dir(name: str, path: Path, repo: Path) -> None:

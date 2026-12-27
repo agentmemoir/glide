@@ -130,6 +130,20 @@ def test_a_resume_at_an_end_state_is_reported_as_ended(
     assert report["verdict"] == "ended (at an end state; no step left to run)"
 
 
+def test_an_unproven_end_state_is_not_reported_as_ended(
+    build: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The assessment comes before recovery, so it reads the ledger itself."""
+    run = build_run(build, {"a": edge_step(A_DONE="completed")}, tmp_path)
+    (run.run_dir / "resume.json").write_text(json.dumps(_snapshot("completed")))
+
+    load_resume(run, Namespace(resume=True))
+
+    lines = capsys.readouterr().err.splitlines()
+    report = json.loads(next(line for line in lines if "resuming" in line))
+    assert report["verdict"].startswith("unproven (no ledger entry routes")
+
+
 def test_an_unknown_step_is_still_reported_as_corrupt(
     build: Any, tmp_path: Path
 ) -> None:
