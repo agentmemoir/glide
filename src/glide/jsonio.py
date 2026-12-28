@@ -21,7 +21,7 @@ import secrets
 from pathlib import Path
 from typing import Any, cast
 
-from glide.errors import Fail
+from glide.errors import Fail, UnusableFile
 from glide.nesting import MAX_NESTING, check_nesting, parse_json
 
 
@@ -304,7 +304,7 @@ def run_relative_path(run_dir: Path, path: Path | str) -> str:
         The path relative to ``run_dir``, as a POSIX-style string.
 
     Raises:
-        Fail: The path resolves outside ``run_dir``, or cannot be resolved.
+        UnusableFile: The path resolves outside ``run_dir``, or cannot be resolved.
     """
     root = Path(run_dir).resolve()
     candidate = Path(path)
@@ -313,7 +313,7 @@ def run_relative_path(run_dir: Path, path: Path | str) -> str:
     try:
         return str(candidate.resolve().relative_to(root))
     except (OSError, ValueError, RuntimeError) as err:
-        raise Fail(f"path escapes run directory: {path}") from err
+        raise UnusableFile(f"path escapes run directory: {path}") from err
 
 
 def require_inside(run_dir: Path, path: Path | str, label: str) -> Path:

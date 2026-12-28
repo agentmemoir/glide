@@ -37,7 +37,7 @@ from typing import Any
 
 from glide.authority import NONCE_MARKER, load_ledger, task_files
 from glide.cliparse import note
-from glide.errors import Fail, HookFailure, LoopCapUnrouted, TaskFileNotText
+from glide.errors import Fail, HookFailure, LoopCapUnrouted, UnusableFile
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -145,8 +145,8 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
 
     Raises:
         Fail: The ``post_step`` hook refused, the step is at a round cap with no
-            route, the task file is not UTF-8, the attempts ran out, or the attempt
-            count was not saved.
+            route, a file of the run is unusable, the attempts ran out, or the
+            attempt count was not saved.
     """
     evidence = _evidence(run, step_id)
     if evidence is None:
@@ -173,10 +173,10 @@ def repair_from_evidence(run: Any, step_id: str) -> dict[str, Any] | None:
         record.update(status="ok", error=None, attempted_at=_utc_now())
         write_json_atomic(marker_path(run), record)
         clear_marker(run)
-    except (HookFailure, LoopCapUnrouted, TaskFileNotText):
+    except (HookFailure, LoopCapUnrouted, UnusableFile):
         # The post_step hook refused the completion, the step is at its round cap
-        # with no on_exhausted, or no retry can read the task file. The step stays
-        # open and no retry is queued, so the next resume stops at the same place.
+        # with no on_exhausted, or no retry can use a file of the run. No retry is
+        # queued, so the next resume stops at the same place.
         clear_marker(run)
         raise
     except (Fail, OSError) as err:

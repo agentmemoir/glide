@@ -23,6 +23,7 @@ finished" is an operator judgement, not something to assume.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import time
 from pathlib import Path
@@ -35,7 +36,7 @@ from glide.commit import (
     check_resume_fields,
     resume_outputs,
 )
-from glide.errors import Fail
+from glide.errors import Fail, UnusableFile
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
 from glide.nofollow import nofollow
@@ -211,7 +212,8 @@ def append_signal(log_path: Path, line: str) -> None:
         with open(log_path, "a", opener=nofollow) as handle:
             handle.write(f"{start}{line}\n")
     except OSError as err:
-        raise Fail(f"--mark-done: cannot append to {log_path} ({err})") from err
+        kind = UnusableFile if err.errno == errno.ELOOP else Fail
+        raise kind(f"--mark-done: cannot append to {log_path} ({err})") from err
 
 
 def _load_resume(run: Any, step_id: str) -> dict[str, Any]:

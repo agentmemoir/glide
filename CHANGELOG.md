@@ -8,6 +8,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [0.1.0] - 2026-12-27
 
+- An automatic repair that meets a run log or rotation lock that is a symbolic link, or a task file that links out of the run directory, stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. ([#260](https://github.com/agentmemoir/glide/issues/260))
 - With `--run-root DIR`, a pipeline file inside the repository is keyed by the same relative path under `DIR`, so the copies in linked worktrees share one rotation counter instead of each starting at the first harness. ([#261](https://github.com/agentmemoir/glide/issues/261))
 - With `--run-root DIR`, a `--repo` that names no folder no longer skips the refusal of a run directory that is a git checkout or holds the repository path. A stage file, worker file, hook override or `require_file` artifact in an unreadable folder, and `selftest` of an unreadable run directory, end the command with a message instead of a traceback, and Python 3.14 no longer skips such a hook override. A resume reports an end state as ended only when `ledger.json` records a route to it. ([#261](https://github.com/agentmemoir/glide/issues/261))
 - A resume that finds `resume.json` older than the ledger no longer keeps the `--from-step` round-cap exemption for a visit the ledger records, so a step that runs again counts against its cap. A visit that ended on a `*_BLOCKED` signal stays exempt. ([#251](https://github.com/agentmemoir/glide/issues/251))
