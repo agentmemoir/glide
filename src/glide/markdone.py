@@ -36,6 +36,7 @@ from glide.commit import (
     check_resume_fields,
     resume_outputs,
 )
+from glide.dominate import require_predecessors
 from glide.errors import Fail, UnusableFile
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
@@ -74,7 +75,8 @@ def mark_done(
     Raises:
         Fail: The step is unknown, the signal is empty or matches no edge, there is
             no run log or resume state, the task file cannot be read, the appended
-            signal does not parse, or the step is at its round cap.
+            signal does not parse, a step before it has no completion record, or
+            the step is at its round cap.
     """
     if step_id not in run.steps:
         raise Fail(f"--mark-done {step_id!r} resolves to no step")
@@ -92,14 +94,13 @@ def mark_done(
     run.outputs = resume_outputs(run.run_dir, resumed)
     run.visits = dict(resumed.get("visits", {}))
     visit = run.visits.get(step_id)
-    if visit is not None and resumed.get("rerun_visit") == {
-        "step": step_id,
-        "visit": visit,
-    }:
+    exempt = {"step": step_id, "visit": visit}
+    if visit is not None and resumed.get("rerun_visit") == exempt:
         run.rerun_step = step_id  # A blocked signal must not end its cap exemption.
     run.merge_rotation(resumed, recovered_step=step_id)
     run.prev_step = resumed.get("prev_step")
     verify_ledger(run, run.outputs, step_id)
+    require_predecessors(run, step_id, "--mark-done")
 
     when = list(step["when"]) if "when" in step else None
     task_path = _task_path(run, step_id, log_path)

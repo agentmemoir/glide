@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which steps every path to a given step must pass through.
 
-``--from-step`` lets an operator jump to a step. The safety property that makes
-that safe is a *dominator*: a step every walk from the pipeline's start to the
+A run directory or ``--from-step`` can name the step to go on at. The safety property
+that makes that safe is a *dominator*: a step every walk from the pipeline's start to the
 target must pass through. Its inputs can only exist if that step completed, so a
 resume at the target is only legitimate once the dominator has a completion record.
 
@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from glide.authority import load_ledger
+from glide.errors import Fail
 from glide.jsonio import maybe_record
 
 
@@ -73,6 +75,34 @@ def dominators(pipe: Any) -> dict[str, set[str]]:
     return dom
 
 
+def require_predecessors(
+    run: Any, target: str, source: str, finishing: str | None = None
+) -> None:
+    """Refuse a step while a step that every path to it passes has no record.
+
+    Args:
+        run: The run being continued.
+        target: The step to start or record.
+        source: What names the step, for the message.
+        finishing: A step whose completion is about to be recorded, if any.
+
+    Raises:
+        Fail: A dominator of the target has no completion record. Its inputs were
+            never produced, so nothing shows that the work it depends on happened.
+    """
+    proven = dominators(run.pipe)
+    ledger = load_ledger(run.run_dir) or {"steps": {}}
+    required = proven[target] - {target, finishing}
+    missing = sorted(required - set(ledger["steps"]))
+    if missing:
+        # Dominators form a chain, so the earliest one has the fewest of its own.
+        first = min(missing, key=lambda sid: len(proven[sid]))
+        raise Fail(
+            f"{source} {target}: unproven predecessors {missing} (no completion "
+            f"record); go on with --from-step {first}, or start over with --fresh"
+        )
+
+
 def predecessor(
     steps: dict[str, dict[str, Any]],
     events: list[dict[str, Any]],
@@ -114,4 +144,4 @@ def predecessor(
     return None
 
 
-__all__ = ["dominators", "predecessor", "successors"]
+__all__ = ["dominators", "predecessor", "require_predecessors", "successors"]

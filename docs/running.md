@@ -55,7 +55,7 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 ## Resuming
 
-`--resume` continues from `<run_dir>/resume.json`. A run that finds a resume state without being told to resume continues automatically, because that state existing means a previous attempt was interrupted.
+`--resume` continues from `<run_dir>/resume.json`. A run that finds a resume state without being told to resume continues automatically, because that state existing means a previous attempt was interrupted. Every *dominator* of the step it continues at must have a completion record, as with `--from-step`. If one has none, the run stops with a config error that names the step to give to `--from-step`.
 
 `--from-step STEP` resumes at a named step, and only after proving that every *dominator* of that step—a step every path to it must pass through—has a completion record. Jumping to a step whose inputs were never produced would run it with no evidence that the work it depends on happened.
 
@@ -115,7 +115,7 @@ If the work really is done and the signal was simply never written, recover it e
 glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 ```
 
-This appends the signal to the step's run log, records the completion through the same journal the router uses, and advances the resume state. No harness is invoked and rotation is untouched, because no new invocation happened. It refuses a signal that matches no edge, and refuses a step at its round cap unless you add `--force`.
+This appends the signal to the step's run log, records the completion through the same journal the router uses, and advances the resume state. No harness is invoked and rotation is untouched, because no new invocation happened. It refuses a signal that matches no edge, a step with a dominator that has no completion record, and a step at its round cap unless you add `--force`.
 
 Verify the work before you use it. `--mark-done` is a statement that the work is finished, and the engine takes it at your word. Do not run it while the live run is still attached: two processes writing one run directory produce two completion records for one step, and the rotation counters are written from the recovery's own view of them, which can lower them ([#43](https://github.com/agentmemoir/glide/issues/43)).
 

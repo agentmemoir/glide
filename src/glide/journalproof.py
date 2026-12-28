@@ -17,6 +17,7 @@ from typing import Any
 from glide.authority import output_matches
 from glide.cliparse import note
 from glide.commit import KIND_TERMINAL, clear_pending, read_pending
+from glide.dominate import require_predecessors
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json
 from glide.outcomerecord import BLOCKED
@@ -26,12 +27,16 @@ from glide.runlog import MIRROR_NOTE, MIRROR_SUFFIX, log_text, mirror_signal
 from glide.signals import find_signal, is_blocked, signal_head
 
 
-def proven_pending(run: Any, current: str) -> dict[str, Any] | None:
+def proven_pending(
+    run: Any, current: str, *, rerun: bool = False
+) -> dict[str, Any] | None:
     """Return the pending commit to replay for the step the run is at.
 
     Args:
         run: The run being driven.
         current: The step or end state the run is at.
+        rerun: Whether ``--from-step`` named that step, so the run goes on there and
+            not where another step's commit routes.
 
     Returns:
         The pending commit, or ``None`` when there is none, when it is already
@@ -39,7 +44,8 @@ def proven_pending(run: Any, current: str) -> dict[str, Any] | None:
         last two clear it.
 
     Raises:
-        Fail: The journal is unreadable, malformed or names an unknown target, or the
+        Fail: The journal is unreadable, malformed or names an unknown target, a step
+            before its step or its target has no completion record, or the
             ``post_step`` hook refused. A refusal records nothing and keeps the
             journal, so the next resume runs the hook again without the harness.
     """
@@ -59,6 +65,11 @@ def proven_pending(run: Any, current: str) -> dict[str, Any] | None:
             note(f"pending commit for step {step_id!r} dropped, not recorded: {err}")
             return None
         routed = str(pending["routed_to"])
+    if step_id == current or not rerun:
+        require_predecessors(run, step_id, "pending commit of")
+        target = _claimed_route(pending)
+        if target in run.steps:
+            require_predecessors(run, target, "pending commit routes to", step_id)
     run.hook("post_step", step=step_id, signal=pending["signal"], routed_to=routed)
     return pending
 
