@@ -2,9 +2,11 @@
 
 Notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The project is in beta and has run in production since September 2026, from a source checkout. Its current version is `0.1.0`, which no release has published yet, so `0.1.0`'s notes stay under `[Unreleased]` until the first tag.
+The project is in beta and has run in production since September 2026, from a source checkout. Its current version is `0.1.0`, and the notes for that version sit under their own heading below.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-27
 
 - An automatic repair that meets a run log or rotation lock that is a symbolic link, or a task file that links out of the run directory, stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. ([#260](https://github.com/agentmemoir/glide/issues/260))
 - With `--run-root DIR`, a pipeline file inside the repository is keyed by the same relative path under `DIR`, so the copies in linked worktrees share one rotation counter instead of each starting at the first harness. ([#261](https://github.com/agentmemoir/glide/issues/261))
@@ -103,4 +105,3 @@ The project is in beta and has run in production since September 2026, from a so
 - `--mark-done` no longer rewinds the cross-run rotation counters. A recovery max-merges the durable counters with the resume snapshot, so a later run cannot re-pick a model an earlier run already used. ([#51](https://github.com/agentmemoir/glide/pull/51))
 - The suite runs on a host whose temporary storage is mounted `noexec`. Pytest's base temp directory is now probed for execution, falling back to a checkout-local `.pytest-tmp` when the system temp directory and `/dev/shm` both refuse, so a hook or stub CLI written under `tmp_path` can still run; `mkdtemp`, `TemporaryDirectory`, and a hardcoded `/tmp` are replaced with `tmp_path`; and a lifecycle hook the kernel refuses to execute is reported as `HookRefused` (exit `126`) instead of a missing command. `make noexecscan` and a CI job on noexec storage keep the assumption from returning. ([#53](https://github.com/agentmemoir/glide/issues/53))
 - The `post_step` hook reads the route of its step in `GLIDE_ROUTED_TO`. After a normal completion it was `None`. It now holds the route that the ledger records for an edge, a skip, an exhausted loop and an end. ([#228](https://github.com/agentmemoir/glide/issues/228), [#247](https://github.com/agentmemoir/glide/pull/247))
-
