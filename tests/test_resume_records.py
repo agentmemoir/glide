@@ -100,11 +100,15 @@ def commands(
     return Commands(build, tmp_path, monkeypatch, capsys)
 
 
-@pytest.mark.parametrize("args", [{}, {"resume": True}], ids=["plain", "resume"])
+@pytest.mark.parametrize(
+    "args",
+    [{}, {"resume": True}, {"from_step": "c"}],
+    ids=["plain", "resume", "from-step"],
+)
 def test_a_resume_needs_a_record_of_each_step_before_it(
     commands: Commands, build: Any, tmp_path: Path, args: dict[str, Any]
 ) -> None:
-    """The resume state names `c`, and `b` has no record. `--from-step b` goes on."""
+    """The run is to go on at `c`, and `b` has no record. `--from-step b` goes on."""
     run_dir = _blocked_at(build, tmp_path, CHAIN, "b")
     _change_resume(run_dir, current="c")
 
