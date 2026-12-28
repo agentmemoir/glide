@@ -2,7 +2,7 @@
 
 Notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The project is in beta and has run in production since September 2026, from a source checkout. Its current version is `0.1.0`, the first release, and its notes sit under their own heading below.
+The project is in beta and has run in production since September 2026, from a source checkout. Its current version is `0.1.0`, and the notes for that version sit under their own heading below.
 
 ## [Unreleased]
 
