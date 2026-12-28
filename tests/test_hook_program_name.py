@@ -114,6 +114,60 @@ def test_arguments_longer_than_a_file_name_are_left_out(tmp_path: Path) -> None:
     assert "xxx" not in str(record.error)
 
 
+@pytest.mark.parametrize("point", ["pre_run", "post_run"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "CHANNEL=argument-text absent-notify",
+        "CHANNEL=argument-text",
+        ["CHANNEL=argument-text", "absent-notify"],
+    ],
+)
+def test_a_leading_assignment_is_named_without_its_value(
+    build: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    point: str,
+    command: str | list[str],
+) -> None:
+    """Neither output stream and no run file holds the value, in either form."""
+    stub_engine(monkeypatch)
+    run = run_for(build({"s": one_step()}))
+    run.hooks = resolve_hooks({point: command}, Path("absent.toml"))
+    execute(run, run_args())
+    out, err = capfd.readouterr()
+    assert "'CHANNEL=...' could not be run" in out
+    kept = [path.read_text() for path in run.run_dir.rglob("*") if path.is_file()]
+    assert kept
+    assert not [text for text in (out, err, *kept) if "argument-text" in text]
+
+
+def test_a_program_with_an_equals_sign_that_exists_is_named_whole(
+    tmp_path: Path,
+) -> None:
+    """The text after the sign is part of the name."""
+    program = tmp_path / "mode=fast.sh"
+    program.write_text("")
+    program.chmod(0o600)
+    with pytest.raises(HookRefused) as caught:
+        run_hook(
+            resolve_hooks({"pre_run": [str(program)]}), "pre_run", {}, cwd=tmp_path
+        )
+    assert caught.value.command == str(program)
+
+
+def test_an_error_says_when_the_name_was_cut(tmp_path: Path) -> None:
+    """The named program may exist, so the error says what to change."""
+    (tmp_path / "notify.sh").write_text("")
+    hint = "cut at its first space, so write the hook as a list"
+    cut = resolve_hooks({"post_run": f"./notify.sh {ARGUMENT}"})
+    record = run_hook(cut, "post_run", {}, cwd=tmp_path)
+    assert hint in str(record.error)
+    assert ARGUMENT not in str(record.error)
+    whole = resolve_hooks({"post_run": ["./absent.sh", ARGUMENT]})
+    assert hint not in str(run_hook(whole, "post_run", {}, cwd=tmp_path).error)
+
+
 def test_a_string_of_spaces_is_not_a_crash(tmp_path: Path) -> None:
     """It holds no word to name, and it fails as a command that is not there."""
     with pytest.raises(HookMissing):

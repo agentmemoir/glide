@@ -171,17 +171,25 @@ def run_hook(
     return record
 
 
-def _reason(err: OSError, cwd: Path) -> str:
+def _reason(err: OSError, argv: Argv, program: str, cwd: Path) -> str:
     """Say why a command did not start, without the command the system repeats.
 
     Args:
         err: What the system answered.
+        argv: The command as an argument list.
+        program: The program, as the error names it.
         cwd: The working directory for the hook, which the answer may name.
 
     Returns:
-        The system's reason.
+        The system's reason, and what to change when the name was cut.
     """
-    return str(err) if err.filename == cwd else f"[Errno {err.errno}] {err.strerror}"
+    why = str(err) if err.filename == cwd else f"[Errno {err.errno}] {err.strerror}"
+    if program != argv[0] and len(argv[0].split()) > 1:
+        why += (
+            "; the name is cut at its first space, so write the hook as a list with "
+            "each argument in its own item"
+        )
+    return why
 
 
 def _spawn(
@@ -221,12 +229,12 @@ def _spawn(
     except PermissionError as err:
         # The kernel refused to start an existing command. On a filesystem mounted
         # `noexec` that is the whole story, and it is not a missing command.
-        raise HookRefused(point, program, _reason(err, cwd)) from err
+        raise HookRefused(point, program, _reason(err, argv, program, cwd)) from err
     except subprocess.TimeoutExpired as err:
         detail = f"{program!r} exceeded its deadline of {timeout:g} s"
         raise HookFailure(point, TIMEOUT_EXIT, detail) from err
     except OSError as err:
-        raise HookMissing(point, program, _reason(err, cwd)) from err
+        raise HookMissing(point, program, _reason(err, argv, program, cwd)) from err
     return result.returncode, result.stderr.decode(errors="replace")
 
 

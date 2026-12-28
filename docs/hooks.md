@@ -69,7 +69,7 @@ Every hook that ran is written into the run's own state—`run.json` and the res
 
 A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was stopped at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
 
-That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token. For a string that holds spaces and names no existing program, the record and the error give its first word only.
+That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token. For a string that holds spaces and names no existing program, the record and the error give its first word only, and the error says that the name was cut. A first word such as `NAME=value` is given as `NAME=...`, also in a list.
 
 ```json
 {"point": "pre_run",
