@@ -46,6 +46,7 @@ from glide.jsonio import (
     write_bytes_atomic,
     write_json_atomic,
 )
+from glide.makedir import make_dir
 
 # The keys a findings-style report must leave non-empty to count as actionable.
 # A report with neither is "nothing to do", which routes rather than fails.
@@ -311,7 +312,7 @@ def snapshot_before(run: Any, step_id: str) -> None:
     dst = require_inside(run_dir, snapshot["to"], "snapshot.to")
     if dst.exists() or not src.exists():
         return
-    dst.parent.mkdir(parents=True, exist_ok=True)
+    make_dir(dst.parent)
     with contextlib.suppress(OSError):
         write_bytes_atomic(dst, src.read_bytes())
 

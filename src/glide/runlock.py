@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from glide.errors import Fail
+from glide.makedir import make_dir
 from glide.nofollow import nofollow
 from glide.refusal import RefusedStart
 
@@ -45,7 +46,7 @@ def run_lock(run_dir: Path) -> Generator[None]:
     """
     path = run_dir / LOCK_FILENAME
     try:
-        run_dir.mkdir(parents=True, exist_ok=True)
+        make_dir(run_dir)
         fd = nofollow(str(path), os.O_RDWR | os.O_CREAT)
     except OSError as err:
         raise RefusedStart(f"cannot open the run lock {path} ({err})") from err

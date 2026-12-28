@@ -35,6 +35,7 @@ from glide.hooks import (
     Argv,
     HookSet,
     command_hash,
+    program_name,
 )
 from glide.procgroup import run_bounded
 
@@ -151,27 +152,42 @@ def run_hook(
     argv = hooks.get(point)
     source = hooks.sources.get(point, "pipeline")
     if not argv:
-        return _skipped(point, argv, source)
+        return _skipped(point, argv, source, cwd)
+    program = program_name(argv, cwd)
     started = time.monotonic()
     try:
         returncode, stderr = _spawn(
-            point, argv, {**context, "hook_point": point}, cwd, base_env
+            point, argv, program, {**context, "hook_point": point}, cwd, base_env
         )
     except (HookMissing, HookRefused, HookFailure) as err:
         if LIFECYCLE_POINTS[point] == GATING:
             raise
         # A command that never ran has no status. A deadline kill has one.
         status = None if isinstance(err, (HookMissing, HookRefused)) else err.exit_code
-        return _timed(point, argv, source, started, status, error=str(err))
-    record = _timed(point, argv, source, started, returncode)
+        return _timed(point, argv, program, source, started, status, error=str(err))
+    record = _timed(point, argv, program, source, started, returncode)
     if returncode != 0 and LIFECYCLE_POINTS[point] == GATING:
         raise HookFailure(point, returncode, _first_line(stderr))
     return record
 
 
+def _reason(err: OSError, cwd: Path) -> str:
+    """Say why a command did not start, without the command the system repeats.
+
+    Args:
+        err: What the system answered.
+        cwd: The working directory for the hook, which the answer may name.
+
+    Returns:
+        The system's reason.
+    """
+    return str(err) if err.filename == cwd else f"[Errno {err.errno}] {err.strerror}"
+
+
 def _spawn(
     point: str,
     argv: Argv,
+    program: str,
     context: dict[str, str],
     cwd: Path,
     base_env: dict[str, str] | None,
@@ -181,6 +197,7 @@ def _spawn(
     Args:
         point: The lifecycle point, which sets the deadline.
         argv: The command as an argument list.
+        program: The program, as an error names it.
         context: The context values, already including the hook point.
         cwd: The working directory for the hook.
         base_env: The environment to build on, defaulting to the current one.
@@ -192,7 +209,7 @@ def _spawn(
         HookRefused: The kernel refused to start the command.
         HookMissing: The command was not found.
         HookFailure: The command passed its deadline and was stopped, with
-            everything it started.
+            its process group and its descendants.
     """
     # An error names the program only. An argument can hold a token, and the text
     # goes to the run's record and to stdout.
@@ -204,18 +221,19 @@ def _spawn(
     except PermissionError as err:
         # The kernel refused to start an existing command. On a filesystem mounted
         # `noexec` that is the whole story, and it is not a missing command.
-        raise HookRefused(point, argv[0], str(err)) from err
+        raise HookRefused(point, program, _reason(err, cwd)) from err
     except subprocess.TimeoutExpired as err:
-        detail = f"{argv[0]!r} exceeded its deadline of {timeout:g} s"
+        detail = f"{program!r} exceeded its deadline of {timeout:g} s"
         raise HookFailure(point, TIMEOUT_EXIT, detail) from err
     except OSError as err:
-        raise HookMissing(point, argv[0], str(err)) from err
+        raise HookMissing(point, program, _reason(err, cwd)) from err
     return result.returncode, result.stderr.decode(errors="replace")
 
 
 def _timed(
     point: str,
     argv: Argv,
+    program: str,
     source: str,
     started: float,
     exit_code: int | None,
@@ -227,6 +245,7 @@ def _timed(
     Args:
         point: The lifecycle point.
         argv: The command as an argument list.
+        program: The program, as the record names it.
         source: Where the declaration came from.
         started: The monotonic time the attempt began.
         exit_code: The command's status, or ``None`` when it never ran.
@@ -237,7 +256,7 @@ def _timed(
     """
     return HookRecord(
         point=point,
-        command=list(argv[:1]),
+        command=[program],
         command_sha256=command_hash(argv),
         source=source,
         exit_code=exit_code,
@@ -268,23 +287,25 @@ def run_interrupt_hook(
             "on_interrupt",
             hooks.get("on_interrupt"),
             hooks.sources.get("on_interrupt", "pipeline"),
+            cwd,
         )
 
 
-def _skipped(point: str, argv: Argv, source: str) -> HookRecord:
+def _skipped(point: str, argv: Argv, source: str, cwd: Path) -> HookRecord:
     """Build the record for a point that was reached with no runnable hook.
 
     Args:
         point: The lifecycle point.
         argv: The declared command, empty when disabled.
         source: Where the declaration came from.
+        cwd: The working directory for the hook.
 
     Returns:
         A skipped record.
     """
     return HookRecord(
         point=point,
-        command=list(argv[:1]),
+        command=[program_name(argv, cwd)] if argv else [],
         command_sha256=command_hash(argv),
         source=source,
         skipped=True,

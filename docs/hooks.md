@@ -35,7 +35,7 @@ hooks:
   pre_step: []          # explicitly disabled for this pipeline
 ```
 
-Each hook is an argument list. A bare string is accepted as a one-element command. An empty list is a real declaration—“no hook here”—and is recorded as a difference from the versioned declaration.
+Each hook is an argument list. A bare string is accepted as a one-element command: it names a program, and glide does not split it into words. Write a command that has arguments as a list. An empty list is a real declaration—“no hook here”—and is recorded as a difference from the versioned declaration.
 
 ## A Host-Local Override
 
@@ -59,7 +59,7 @@ The reason it is not the *only* declaration is drift: a host-local registry as t
 - **Context travels in the environment**, under a `GLIDE_` prefix: `GLIDE_RUN_DIR`, `GLIDE_RUN_ID`, `GLIDE_PIPELINE`, `GLIDE_STEP`, `GLIDE_ATTEMPT`, `GLIDE_HARNESS`, `GLIDE_SIGNAL`, `GLIDE_ROUTED_TO`, `GLIDE_STATE`, `GLIDE_HOOK_POINT`.
 - **Inputs are not forwarded wholesale.** A hook is a program the engine runs, and an input may hold a path, an identifier, or a secret the host did not mean to hand to every command it invokes. Only the named context crosses.
 - **Hooks may write evidence into the run directory.** That is the run's own directory, and it is where a receipt belongs.
-- **A hook has a deadline**: 300 seconds, and 10 seconds for `on_interrupt`. A hook that passes it is stopped together with every process it started. A hook that ends by itself may leave a process running on purpose.
+- **A hook has a deadline**: 300 seconds, and 10 seconds for `on_interrupt`. A hook that passes it is stopped together with its process group and its descendants at that moment. A hook that ends by itself may leave a process running on purpose.
 - **A hook has no terminal.** It runs in its own session, so it cannot ask the operator a question.
 - **`on_interrupt` is bounded** by a much shorter deadline than every other point, and its failure is swallowed. The operator has already cancelled; recovery is owned by the crash journal and by `--mark-done`, and a hook that could interfere with them would be a way to lose a run.
 
@@ -69,7 +69,7 @@ Every hook that ran is written into the run's own state—`run.json` and the res
 
 A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was stopped at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
 
-That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token.
+That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token. For a string that holds spaces and names no existing program, the record and the error give its first word only.
 
 ```json
 {"point": "pre_run",

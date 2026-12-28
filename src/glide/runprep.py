@@ -28,6 +28,7 @@ from glide.headpin import GIT_TIMEOUT_S
 from glide.hookrun import run_interrupt_hook
 from glide.hooks import HookSet
 from glide.jsonio import maybe_record, read_json, require_inside, require_mapping
+from glide.makedir import make_dir
 from glide.nesting import parse_json
 from glide.recovery import check_resume_shape
 from glide.refusal import RefusedStart
@@ -242,7 +243,7 @@ def archive_fresh(run: Run, fresh: bool) -> None:
     from glide.runlock import LOCK_FILENAME
 
     backup = Path(f"{run.run_dir}.prev-{int(time.time())}")
-    backup.mkdir()
+    make_dir(backup, exist_ok=False)
     # The markers go last: a stopped archive must stay a directory --fresh accepts.
     for child in sorted(run.run_dir.iterdir(), key=lambda c: c.name in RUN_MARKERS):
         if child.name != LOCK_FILENAME:

@@ -36,6 +36,7 @@ from typing import Any
 
 from glide.errors import Fail, UnusableFile
 from glide.jsonio import read_json, require_mapping, write_json_atomic
+from glide.makedir import make_dir
 from glide.nofollow import nofollow
 from glide.rundir import refuse_git_dir
 
@@ -194,7 +195,7 @@ def save_rotation(state: Path, key: str, counts: dict[str, int]) -> None:
     """
     path = rotation_file(state, key)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        make_dir(path.parent)
         write_json_atomic(path, counts)
     except (Fail, OSError) as err:
         raise Fail(f"rotation: cannot write {path.name} ({err})") from err
@@ -220,7 +221,7 @@ def _locked(state: Path, key: str) -> Generator[None]:
     """
     lock_path = rotation_file(state, key).with_suffix(".lock")
     try:
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        make_dir(lock_path.parent)
         lock_fd = nofollow(str(lock_path), os.O_WRONLY | os.O_CREAT)
     except OSError as err:
         kind = UnusableFile if err.errno == errno.ELOOP else Fail
