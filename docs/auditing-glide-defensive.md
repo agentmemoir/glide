@@ -122,7 +122,7 @@ said() { local n; for n in "$@"; do echo "$(grep '^verify ' "$REPORT_DIR/R1.log"
 
 ### 4.4 Named Searches
 
-Rows in section 5 name these searches. `s <name>` prints what a search finds at `COMMIT`. `grown <name>` prints only what `BASE` did not have. Both read Git objects and change nothing. The default scope is the package and `scripts/`, without the modules that only test the package: `autoexit.py`, `faketui.py`, `fuzz.py`, `fuzzgen.py` and `nudgecheck.py`. Comment lines are left out.
+Rows in section 5 name these searches. `s <name>` prints what a search finds at `COMMIT`. `grown <name>` prints only what `BASE` did not have. Both read Git objects and change nothing. The default scope is the package and `scripts/`, without the modules that only test the package: `autoexit.py`, `faketui.py`, `fuzz.py`, `fuzzgen.py` and `nudgecheck.py`. EXE-21 reads those modules. Comment lines are left out.
 
 ```bash
 find_at() {  # find_at <commit> <name>
@@ -198,8 +198,9 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SCN-03 | Guard | CodeQL analysed the Python code and the workflows of `COMMIT`. | `analysed`: one line for each of the two, without an error |
 | SCN-04 | Setting | Every dismissed code scanning alert has a written reason that still holds. | `gh api --paginate 'repos/:owner/:repo/code-scanning/alerts?state=dismissed'`: `dismissed_reason` and `dismissed_comment` of each alert |
 | SCN-05 | Review | Does every line of search `suppress` switch off one named rule, and does its reason still hold? | Search `suppress` |
-| SCN-06 | Setting | GitHub knows the libraries of the lock file, so that it reports a known vulnerability in one. | `gh api repos/:owner/:repo/dependency-graph/sbom --jq '[.sbom.packages[].externalRefs[]?.referenceLocator] \| map(select(startswith("pkg:pypi"))) \| length'` is not zero |
+| SCN-06 | Setting | GitHub knows the libraries of the lock file and has its dependency alerts on, so that it reports a known vulnerability in one. | `gh api repos/:owner/:repo/dependency-graph/sbom --jq '[.sbom.packages[].externalRefs[]?.referenceLocator] \| map(select(startswith("pkg:pypi"))) \| length'` is not zero; `gh api repos/:owner/:repo/vulnerability-alerts` exits 0 |
 | SCN-07 | Test | The engine holds no rule of a single host, imports no Git helper and needs no folder with a fixed name. | `test_no_host_policy.py::TestNoHostPolicyInCode::test_engine_sources_carry_no_host_policy`, `test_no_host_policy.py::TestNoHostPolicyInCode::test_the_engine_does_not_import_a_git_helper`, `test_no_host_policy.py::TestNoHostPolicyInCode::test_no_directory_name_is_required_by_the_engine` |
+| SCN-08 | Review | Do the lines added since `BASE` name no person and no private project, apart from copyright, licence and contact lines? | `git diff "$BASE" "$COMMIT"` |
 
 ### 5.4 SUP: Supply Chain and Workflows
 
@@ -216,6 +217,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SUP-09 | Guard | The package builds, and it holds the files of `src/glide/` and nothing else. | R1 job `verify`: step `Build wheel and sdist` succeeded; `git show "${COMMIT}:pyproject.toml" \| grep '^packages = '` names only `src/glide` |
 | SUP-10 | Guard | The tool that builds the package has a fixed version. | `git show "${COMMIT}:pyproject.toml" \| grep '^requires = '` names one version with `==` |
 | SUP-11 | Guard | Dependabot proposes updates for the libraries and for the actions. | `git show "${COMMIT}:.github/dependabot.yml" \| grep 'package-ecosystem:'` prints a line for `uv` and one for `github-actions` |
+| SUP-12 | Review | Is code of a pull request run only with a read-only token and no secret, and never by a `pull_request_target` or `workflow_run` workflow? | Search `workflows`; `.github/workflows/` |
 
 ### 5.5 SIG: How a Step Is Judged Done
 
@@ -266,6 +268,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | EXE-18 | Review | Is a program looked up only in `PATH` and in the fixed folders of `harness/registry.py`, and an override of a hook only in the configuration folder of the user or at the path that the operator gives? | `harness/registry.py`, `hooks.py`, `cli.py` |
 | EXE-19 | Review | Does every line of search `load` read plain data, so that a file never becomes code? | Search `load` |
 | EXE-20 | Diff | Every new command, option or hook rule since `BASE` is explained by its pull request. | `grown spawn`; `grown approve`; `git diff "$BASE" "$COMMIT" -- src/glide/harness src/glide/hooks.py src/glide/hookrun.py` |
+| EXE-21 | Review | Do the commands that test the package (`fuzz`, `autoexit`, `nudgecheck`) start only stand-in programs that the package writes, with a list of arguments and no shell, and write only in a temporary directory of their own? | `autoexit.py`, `faketui.py`, `fuzz.py`, `fuzzgen.py`, `nudgecheck.py` |
 
 ### 5.7 TYP: What Is Typed into a Session
 
@@ -383,7 +386,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | DOC-02 | Review | Is each of the five "Rules for Changes" in `SECURITY.md` backed by a check of this file that passed? | `SECURITY.md` with the EXE, TYP, SEC and SIG rows |
 | DOC-03 | Review | Do "Agent Permissions" in `SECURITY.md` and the page about agents name every agent that runs without permission prompts? | `SECURITY.md`, `docs/harnesses.md`; search `approve` |
 | DOC-04 | Review | Does the code do what the pages about hooks and about the ledger promise? | `docs/hooks.md`, `docs/ledger.md` with the EXE and REC rows |
-| DOC-05 | Review | Do the other documents promise no protection that the code does not have? | `README.md`, `docs/running.md`, `docs/cli.md`, `docs/pipeline-format.md`, `docs/stage-format.md`, `docs/result-json.md`, `docs/worker-contract.md`, `docs/adding-a-harness.md`, `docs/troubleshooting.md` |
+| DOC-05 | Review | Do the other documents promise no protection that the code does not have? | `README.md`, `docs/running.md`, `docs/cli.md`, `docs/pipeline-format.md`, `docs/stage-format.md`, `docs/result-json.md`, `docs/worker-contract.md`, `docs/adding-a-harness.md`, `docs/harnesses.md`, `docs/troubleshooting.md`, `docs/install.md`, `docs/philosophy-eval.md` |
 | DOC-06 | Test | The example pipeline loads, and the documents name every key, hook point, agent and exit code of the code. | `test_shipped_example.py` |
 | DOC-07 | Test | The `README.md` says that the install from the package index needs the first release, and it names the Python versions that CI runs. | `test_readme_install.py` |
 | DOC-08 | Review | Do `CONTRIBUTING.md` and the `Makefile` describe the checks that CI runs? | `CONTRIBUTING.md`, `Makefile`, `.github/workflows/ci.yml` |
@@ -396,14 +399,14 @@ In each area the checks look at four things. `not checked` stands where no check
 
 | Area | Authorization | Input validation | Dependencies and configuration | Scanner and policy results |
 |---|---|---|---|---|
-| Repository gate (INV, SCN, TST) | INV-01, INV-03 | `not checked`: the gate reads only files of the repository | INV-02, INV-05, INV-06, INV-07, TST-03, TST-05, TST-06, TST-07, TST-08, TST-09 | INV-04, SCN-01, SCN-02, SCN-03, SCN-05, SCN-07, TST-01, TST-02, TST-04, TST-10 |
+| Repository gate (INV, SCN, TST) | INV-01, INV-03 | `not checked`: the gate reads only files of the repository | INV-02, INV-05, INV-06, INV-07, TST-03, TST-05, TST-06, TST-07, TST-08, TST-09 | INV-04, SCN-01, SCN-02, SCN-03, SCN-05, SCN-07, SCN-08, TST-01, TST-02, TST-04, TST-10 |
 | Signals: text of a model that decides the outcome of a step (SIG) | SIG-01, SIG-04, SIG-07, SIG-11, SIG-12, SIG-13, SIG-14, SIG-16, SIG-17, SIG-19 | SIG-02, SIG-03, SIG-05, SIG-06, SIG-08, SIG-15, SIG-18 | SIG-09, SIG-20 | SIG-10, SCN-03 |
-| Commands, arguments and typed text (EXE, TYP) | EXE-05, EXE-07, EXE-08, EXE-10, TYP-01, TYP-02, TYP-03 | EXE-03, EXE-04, EXE-16, EXE-17, EXE-19, TYP-04, TYP-08 | EXE-06, EXE-09, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15, EXE-18, EXE-20, TYP-05, TYP-06, TYP-09 | EXE-01, EXE-02, TYP-07, SCN-03 |
+| Commands, arguments and typed text (EXE, TYP) | EXE-05, EXE-07, EXE-08, EXE-10, TYP-01, TYP-02, TYP-03 | EXE-03, EXE-04, EXE-16, EXE-17, EXE-19, TYP-04, TYP-08 | EXE-06, EXE-09, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15, EXE-18, EXE-20, EXE-21, TYP-05, TYP-06, TYP-09 | EXE-01, EXE-02, TYP-07, SCN-03 |
 | Paths, links and the run directory (PTH, DEL) | PTH-03, PTH-05, DEL-01, DEL-02, DEL-03 | PTH-01, PTH-02, PTH-04, PTH-08, PTH-09, PTH-11 | PTH-06, PTH-07, PTH-10, PTH-12, PTH-13, DEL-04, DEL-06, DEL-07 | PTH-14, DEL-05, SCN-03 |
 | Secrets in prompts, logs and child processes (SEC) | SEC-01, SEC-04 | SEC-02, SEC-03, SEC-07 | SEC-06, SEC-08 | SEC-05, SCN-02 |
 | State, several processes and crashes (REC) | REC-01, REC-03, REC-05, REC-07 | REC-02 | REC-04, REC-06, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, REC-14, REC-15 | `not checked`: no tool here judges a record |
 | Limits (RES) | `not checked`: a limit holds for everyone | RES-01, RES-03, RES-06 | RES-02, RES-04, RES-05, RES-07, RES-08, RES-09, RES-10 | SCN-01 |
-| Supply chain, CI and repository settings (SUP, GOV, SCN) | SUP-07, SUP-08, GOV-01, GOV-02, GOV-03, GOV-04, GOV-10, GOV-11 | SUP-06 | SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-09, SUP-10, SUP-11, GOV-05, GOV-06, GOV-08 | GOV-07, GOV-09, SCN-04, SCN-06. A release is `not checked`: glide has none (LIM-13) |
+| Supply chain, CI and repository settings (SUP, GOV, SCN) | SUP-07, SUP-08, SUP-12, GOV-01, GOV-02, GOV-03, GOV-04, GOV-10, GOV-11 | SUP-06 | SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-09, SUP-10, SUP-11, GOV-05, GOV-06, GOV-08 | GOV-07, GOV-09, SCN-04, SCN-06. A release is `not checked`: glide has none (LIM-13) |
 | Documents match the code (DOC) | DOC-03 | DOC-01, DOC-06, DOC-07 | DOC-02, DOC-04, DOC-05, DOC-08 | `not checked`: a tool reads the prose, not its facts |
 
 The INV and TST rows serve every other area too: they show that the evidence is for this commit and that it is whole.
@@ -553,3 +556,4 @@ checks | grep -oE '[Ss]earch `[^`]+`' | sed 's/^[^`]*//' | tr -d '`' | sort -u |
 | Revision | Date | Change |
 |---|---|---|
 | 1 | 2026-12-27 | First version |
+| 2 | 2026-12-29 | Added SCN-08, SUP-12 and EXE-21. SCN-06 also reads that dependency alerts are on. DOC-05 also reads the pages about agents and installing and the philosophy scenarios. |
