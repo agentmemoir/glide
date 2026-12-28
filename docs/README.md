@@ -30,6 +30,7 @@ Start with the [project README](../README.md) for what glide is, then [install.m
 | [cli.md](cli.md) | Commands, flags, and the output contract. |
 | [result-json.md](result-json.md) | Every key of the payload on stdout. |
 | [adding-a-harness.md](adding-a-harness.md) | Adding a harness adapter. |
+| [auditing-glide-defensive.md](auditing-glide-defensive.md) | The checklist for a read-only security audit, and what it cannot show. |
 
 ## Worked Example
 
