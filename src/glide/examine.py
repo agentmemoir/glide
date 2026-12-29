@@ -14,8 +14,6 @@ from pathlib import Path
 
 from glide.errors import Fail
 
-FileKey = tuple[int, int] | str
-
 
 def _mode(path: Path, label: str) -> int | None:
     """Return the mode of what a path names, or ``None`` when nothing is there."""
@@ -60,11 +58,12 @@ def is_file(path: Path, label: str) -> bool:
     return mode is not None and stat.S_ISREG(mode)
 
 
-def file_key(run_dir: Path, rel: str) -> FileKey:
+def file_key(run_dir: Path, rel: str) -> tuple[int, int] | str:
     """Return a key that is equal for every spelling of one file.
 
     Two path texts may name one file: through ``./``, ``..``, a link, or letter
-    case on a filesystem that ignores it. Compare artifacts by this key.
+    case on a filesystem that ignores it. A harness can make two paths one file, so
+    only a caller that does less on a match may compare by this key.
 
     Args:
         run_dir: The run directory that ``rel`` starts from.
@@ -100,4 +99,4 @@ def refuse_nul_path(text: str, label: str) -> None:
         raise Fail(f"{label} holds a NUL character, which the OS rejects")
 
 
-__all__ = ["FileKey", "exists", "file_key", "is_file", "refuse_nul_path"]
+__all__ = ["exists", "file_key", "is_file", "refuse_nul_path"]

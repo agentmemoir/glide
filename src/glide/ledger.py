@@ -24,19 +24,20 @@ exempt from the output pin, because its saved output is the interrupted attempt
 and it is about to re-run. A ``require_file`` that several steps declare is pinned
 only by the latest completion among them. When the step a caller names in
 ``may_unpin`` has a visit the ledger does not record, its ``require_file`` is not
-pinned at all.
+pinned at all. Paths match as declared text, since a harness can link one to another.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+from os.path import normpath
 from pathlib import Path
 from typing import Any
 
 from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
-from glide.examine import FileKey, exists, file_key, is_file
+from glide.examine import exists, is_file
 from glide.headpin import git_head
 from glide.jsonio import (
     as_record,
@@ -232,18 +233,17 @@ def verify_ledger(
     ledger = load_ledger(run_dir)
     if ledger is None:
         return
-    mutable: set[FileKey] = set()
+    mutable: set[str] = set()
     for sid in run.steps:
         # Fail closed here too: a corrupt in-memory snapshot must raise rather
         # than silently drop its `from` exemption.
         source = (
             as_record(run.steps[sid].get("snapshot"), "step snapshot") or _NO_FIELDS
         )
-        origin = source.get("from")
-        if origin is not None:
-            mutable.add(file_key(run_dir, str(origin)))
+        if (origin := source.get("from")) is not None:
+            mutable.add(normpath(str(origin)))
     latest = {
-        file_key(run_dir, run.steps[sid]["require_file"]): sid
+        normpath(run.steps[sid]["require_file"]): sid
         for sid in ledger["order"]
         if isinstance(sid, str) and "require_file" in run.steps.get(sid, {})
     }
@@ -253,7 +253,7 @@ def verify_ledger(
     if may_unpin in run.steps and "require_file" in run.steps[may_unpin]:
         done = maybe_record(ledger["steps"].get(may_unpin, {"visits": 0})) or {}
         if type(n := done.get("visits")) is int and run.visits.get(may_unpin, 0) > n:
-            rewritten = file_key(run_dir, run.steps[may_unpin]["require_file"])
+            rewritten = normpath(run.steps[may_unpin]["require_file"])
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
@@ -272,7 +272,7 @@ def verify_ledger(
             raise Fail(f"ledger: step {sid} output changed since completion")
         exempt = mutable
         if required := run.steps[sid].get("require_file"):
-            key = file_key(run_dir, required)
+            key = normpath(required)
             if latest[key] != sid or key == rewritten:
                 exempt = mutable | {key}
         _verify_artifacts(run_dir, sid, entry, exempt)
@@ -282,7 +282,7 @@ def verify_ledger(
 
 
 def _verify_artifacts(
-    run_dir: Path, sid: str, entry: dict[str, Any], exempt: set[FileKey]
+    run_dir: Path, sid: str, entry: dict[str, Any], exempt: set[str]
 ) -> None:
     """Re-prove one entry's pinned artifacts.
 
@@ -309,7 +309,7 @@ def _verify_artifacts(
             or not pinned["sha256"]
         ):
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
-        if file_key(run_dir, rel) in exempt:
+        if normpath(rel) in exempt:
             continue
         path = run_dir / rel
         if not is_file(path, f"ledger: step {sid} artifact"):
