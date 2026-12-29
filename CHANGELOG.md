@@ -8,6 +8,8 @@ The project is in beta and has run in production since September 2026, from a so
 
 - A resume after a later visit of a step rewrote or removed its `require_file` and did not finish (interrupted, or a `*_BLOCKED` signal) runs the step again, instead of stopping with a config error that says the artifact changed since completion. `--from-step` and `--mark-done` that name that step go on too. ([#264](https://github.com/agentmemoir/glide/issues/264), [#278](https://github.com/agentmemoir/glide/pull/278))
 - A resume no longer drops the crash journal of a completion that `ledger.json` already records when the step's task file differs from the recorded one. A task file edited during the visit or before `--mark-done` keeps the recorded completion, and a resume refused for a later edit goes on once the file is restored. ([#265](https://github.com/agentmemoir/glide/issues/265), [#280](https://github.com/agentmemoir/glide/pull/280))
+- A NUL character in a pipeline's `run_dir`, `state_dir`, `stage`, `require_file` or `snapshot` value, or in a hook command, ends the command with a config error that names the key, instead of a traceback. ([#239](https://github.com/agentmemoir/glide/issues/239), [#281](https://github.com/agentmemoir/glide/pull/281))
+
 ## [0.1.0] - 2026-12-27
 
 - An automatic repair that meets a run log or rotation lock that is a symbolic link, or a task file that links out of the run directory, stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. ([#260](https://github.com/agentmemoir/glide/issues/260))

@@ -18,6 +18,7 @@ import re
 from typing import Any
 
 from glide.errors import Fail
+from glide.examine import refuse_nul_path
 from glide.jsonio import maybe_record
 from glide.stage import HARNESS_TOKEN, Stage
 
@@ -78,17 +79,24 @@ def check_paths(sid: str, step: dict[str, Any]) -> None:
 
     Raises:
         Fail: ``record_as`` or a declared ``require_file`` is not a non-empty
-            string, or ``snapshot`` is not a from/to pair of strings.
+            string, a path holds a NUL character, or ``snapshot`` is not a
+            from/to pair of strings.
     """
     for key in ("record_as", "require_file"):
         if key in step and (not isinstance(step[key], str) or not step[key]):
             raise Fail(f"step {sid}: {key} must be a non-empty string")
+    if "stage" in step:
+        refuse_nul_path(str(step["stage"]), f"step {sid}: stage")
+    if "require_file" in step:
+        refuse_nul_path(step["require_file"], f"step {sid}: require_file")
     if "snapshot" in step:
         snapshot = maybe_record(step["snapshot"] or {})
         if snapshot is None or set(snapshot) != {"from", "to"}:
             raise Fail(f"step {sid}: snapshot needs exactly from/to")
         if not all(isinstance(snapshot[key], str) for key in ("from", "to")):
             raise Fail(f"step {sid}: snapshot needs exactly from/to")
+        for key in ("from", "to"):
+            refuse_nul_path(snapshot[key], f"step {sid}: snapshot {key}")
 
 
 def check_bindings(sid: str, step: dict[str, Any], stage: Stage) -> None:

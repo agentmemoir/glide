@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
-from glide.examine import is_file
+from glide.examine import is_file, refuse_nul_path
 from glide.jsonio import require_mapping
 
 # Whether a failing hook stops the run or is only recorded.
@@ -95,7 +95,8 @@ def as_argv(value: Any, label: str) -> Argv:
         which is a real declaration worth recording, not an absence.
 
     Raises:
-        Fail: The value is not a string or list of strings, or a part is empty.
+        Fail: The value is not a string or list of strings, a part is empty, or
+            a part holds a NUL character.
     """
     if isinstance(value, str):
         parts = [value]
@@ -105,6 +106,8 @@ def as_argv(value: Any, label: str) -> Argv:
         raise Fail(f"hook {label}: must be a string or a list of strings")
     if any(not part for part in parts):
         raise Fail(f"hook {label}: contains an empty argument")
+    for part in parts:
+        refuse_nul_path(part, f"hook {label}")
     return tuple(parts)
 
 
