@@ -33,7 +33,7 @@ Every other capability has a no-op default, so an adapter overrides exactly what
 
 `Launch` carries three fields:
 
-- `cmd` — the argument list. The task pointer goes **last**, because some adapters treat a trailing value as the prompt.
+- `cmd` — the argument list. Put the prompt **last** when the CLI takes it as a positional value or as the value of its prompt flag, because a flag placed after it can be read as prompt text. `hermes` takes a file instead and passes `task_path` as `--query-file`.
 - `env` — the child's whole environment, or `None` to inherit.
 - `autosubmit` — press Enter repeatedly until the stage starts, for a TUI that pre-fills its input box but does not send it.
 
@@ -56,4 +56,4 @@ uv run pytest tests/test_launch.py tests/test_harness.py
 glide selftest --pipeline examples/pipeline.yaml --input run_number=1 --input task=README.md   # static, no inference spend
 ```
 
-`selftest` checks the launch shape of every adapter and, where the CLI can list its models, each declared model, without spending. Add `--live` for one-word probes, which do spend.
+`selftest` checks the launch shape of each shipped adapter and, where the CLI can list its models, each declared model, without spending. The launch checks are written per adapter in `src/glide/staticcheck.py`, so add one there for a new CLI. It exits `2` when a check fails, which includes a harness CLI that is not on `PATH`. Add `--live` for one-word probes, which do spend.
