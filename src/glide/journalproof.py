@@ -156,9 +156,23 @@ def _in_ledger(run: Any, pending: dict[str, Any]) -> bool:
 
 
 def _claimed_route(pending: dict[str, Any]) -> Any:
-    """Return the step or end state this commit sends the run to."""
+    """Return the step or end state this commit sends the run to.
+
+    A blocked end resumes at the step that blocked, so a journal that names another
+    step for it is not a claim glide makes.
+
+    Raises:
+        Fail: The journal is a blocked end that resumes at another step.
+    """
     if pending.get("kind") == KIND_TERMINAL:
-        return pending.get("terminal_state")
+        end = pending.get("terminal_state")
+        resume = pending["resume_after"].get("current")
+        if end == BLOCKED and resume != pending["step"]:
+            raise Fail(
+                f"a blocked end resumes at {resume!r}, not at its own step "
+                f"{pending['step']!r}"
+            )
+        return end
     return pending["resume_after"].get("current")
 
 

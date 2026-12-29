@@ -202,6 +202,32 @@ def test_a_signal_seen_on_the_console_only_is_proven_from_the_capture(
     assert (outcome["state"], ran) == ("completed", ["b"])
 
 
+def test_a_done_signal_that_names_a_blocked_end_is_dropped(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A done signal routes to `b`, so a journal that names a blocked end is not its claim."""
+    run_dir = _crashed(build, tmp_path, monkeypatch, STEPS)
+    path = run_dir / ".pending-commit.json"
+    record = json.loads(path.read_text())
+    claim = {
+        **record,
+        "kind": "terminal",
+        "terminal_state": "blocked",
+        "routed_to": "blocked",
+        "resume_after": {**record["resume_after"], "current": "a"},
+    }
+    path.write_text(json.dumps(claim))
+
+    outcome, _ran = _resume(build, tmp_path, STEPS)
+    assert "routes to 'b', not 'blocked'" in capsys.readouterr().err
+    assert read_pending(run_dir) is None
+    assert outcome["state"] != "failed"
+    assert ledger_of(run_dir)["steps"].get("a", {}).get("routed_to") != "blocked"
+
+
 def test_one_function_decides_every_replay() -> None:
     """Recovery applies a journal only after `proven_pending` returned it."""
     source = (Path(__file__).parents[1] / "src/glide/recovery.py").read_text()
