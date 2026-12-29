@@ -4,7 +4,7 @@ glide is a Python package. It needs Python 3.11 or newer and has one runtime dep
 
 ## From a checkout
 
-This is the path every version so far has run from, and the one the test suite exercises:
+This is the path for work on glide, and the one the test suite exercises:
 
 ```sh
 git clone https://github.com/agentmemoir/glide.git
@@ -23,13 +23,13 @@ uv run glide doctor --pipeline examples/pipeline.yaml
 
 There is no virtualenv to activate. `uv.lock` is the lockfile, and it is never edited by hand.
 
-## From a distribution
+## From a release
 
-The distribution is named `glide-code`; the import package and the console script are both `glide`. A published release therefore installs as:
+Releases are published on GitHub. The distribution is named `glide-code`; the import package and the console script are both `glide`. Install a release by its tag:
 
 ```sh
-uv tool install glide-code       # the CLI on your PATH
-uv add glide-code                # or as a dependency of a project
+uv tool install git+https://github.com/agentmemoir/glide@v0.1.0       # the CLI on your PATH
+uv add git+https://github.com/agentmemoir/glide@v0.1.0                # or as a dependency of a project
 ```
 
 ## The Python versions
