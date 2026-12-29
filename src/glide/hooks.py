@@ -17,10 +17,14 @@ gates.** Fail-closed, per point: some gates must halt the run, others are
 recorded and cannot change the outcome. Which is which is fixed in
 :data:`LIFECYCLE_POINTS`, not chosen by the host.
 
-**Hooks are recorded.** Every hook that actually ran is written into the run's
-own state with its command, a hash of that command, and its exit status. So a
-host-local override that changed a run's behaviour is visible in that run's
-record rather than silent.
+**Hooks are recorded.** A record holds the program, a hash of the whole command,
+and the exit status, without the arguments. A start that reaches an end state or
+``blocked`` writes its records into ``run.json`` and its stdout payload. A repair
+tick, a ``--mark-done`` that moves the run on, and an interrupted run list them in
+the stdout payload only. A start that ends with a config error, a failed gating
+hook included, or with a traceback, writes no hook record, and ``result.json``
+never holds one. Where a record is written, a host-local override that changed
+the command is visible in it.
 
 This module owns the *declaration* side. :mod:`glide.hookrun` owns execution.
 """
