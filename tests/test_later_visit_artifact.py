@@ -56,7 +56,7 @@ def _tick(
         step = str(kwargs["sid"])
         ran.append(step)
         required = steps[step].get("require_file")
-        if required and not (keep and (run.run_dir / required).is_file()):
+        if required and not (keep and (run.run_dir / required).resolve().is_file()):
             report = run.run_dir / required
             text = (writes or {}).get(step, f"{step} done")
             report.unlink() if text is None else report.write_text(text)

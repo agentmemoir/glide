@@ -24,14 +24,13 @@ exempt from the output pin, because its saved output is the interrupted attempt
 and it is about to re-run. A ``require_file`` that several steps declare is pinned
 only by the latest completion among them. When the step a caller names in
 ``may_unpin`` has a visit the ledger does not record, its ``require_file`` is not
-pinned at all. Paths match as declared text, since a harness can link one to another.
+pinned at all.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-from os.path import normpath
 from pathlib import Path
 from typing import Any
 
@@ -240,10 +239,11 @@ def verify_ledger(
         source = (
             as_record(run.steps[sid].get("snapshot"), "step snapshot") or _NO_FIELDS
         )
-        if (origin := source.get("from")) is not None:
-            mutable.add(normpath(str(origin)))
+        origin = source.get("from")
+        if origin is not None:
+            mutable.add(str(origin))
     latest = {
-        normpath(run.steps[sid]["require_file"]): sid
+        Path(run.steps[sid]["require_file"]): sid
         for sid in ledger["order"]
         if isinstance(sid, str) and "require_file" in run.steps.get(sid, {})
     }
@@ -253,7 +253,7 @@ def verify_ledger(
     if may_unpin in run.steps and "require_file" in run.steps[may_unpin]:
         done = maybe_record(ledger["steps"].get(may_unpin, {"visits": 0})) or {}
         if type(n := done.get("visits")) is int and run.visits.get(may_unpin, 0) > n:
-            rewritten = normpath(run.steps[may_unpin]["require_file"])
+            rewritten = Path(run.steps[may_unpin]["require_file"])
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
@@ -271,10 +271,9 @@ def verify_ledger(
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
         exempt = mutable
-        if required := run.steps[sid].get("require_file"):
-            key = normpath(required)
-            if latest[key] != sid or key == rewritten:
-                exempt = mutable | {key}
+        required = run.steps[sid].get("require_file")
+        if required and (latest[Path(required)] != sid or Path(required) == rewritten):
+            exempt = mutable | {required}
         _verify_artifacts(run_dir, sid, entry, exempt)
     unordered = sorted(set(ledger["steps"]) - set(ledger["order"]))
     if unordered:
@@ -301,7 +300,8 @@ def _verify_artifacts(
         f"ledger: step {sid} has invalid artifacts",
     )
     for rel, record in artifacts.items():
-        # Keys come from decoded JSON, so they are strings; check the record only.
+        # Keys arrive from decoded JSON, so they are always strings; the shape
+        # check below is about the record, not the key.
         pinned = maybe_record(record)
         if (
             pinned is None
@@ -309,7 +309,7 @@ def _verify_artifacts(
             or not pinned["sha256"]
         ):
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
-        if normpath(rel) in exempt:
+        if rel in exempt:
             continue
         path = run_dir / rel
         if not is_file(path, f"ledger: step {sid} artifact"):
