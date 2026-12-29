@@ -147,11 +147,26 @@ find_at() {  # find_at <commit> <name>
     suppress)   re='# noqa|type: ignore|pyright: ?ignore|per-file-ignores|codeql\[|nosec|pragma: no cover'; in=(src scripts pyproject.toml pyright.json Makefile) ;;
     skip)       re='pytest\.(skip|xfail|importorskip)|mark\.(skip|xfail)|skipif|unittest\.skip|SkipTest|--deselect|--ignore|continue-on-error'; in=(tests scripts Makefile pyproject.toml .github/workflows) ;;
     workflows)  re='pull_request_target|issue_comment|workflow_run|workflow_call|permissions:|[a-z-]+: write|secrets[.:]|environment:|actions/cache|enable-cache|upload-artifact|github\.token|persist-credentials'; in=(.github/workflows) ;;
-    event-text) re='\$\{\{[^}]*(github\.event\.|github\.head_ref|github\.base_ref|inputs\.)'; in=(.github/workflows) ;;
+    event-text) script_text "$1"; return ;;
     unpinned)   re='uses: +[^ .][^ @]*@[0-9a-f]{0,39}([^0-9a-f]|$)'; in=(.github/workflows) ;;
     *) echo "no search named $2" >&2; return 2 ;;
   esac
   git grep -nE -e "$re" "$1" -- "${in[@]}" | sed "s/^$1://" | awk '!/^[^:]*:[0-9]+: *#/'
+}
+script_text() {  # script_text <commit>: the lines of a run script or a script input that hold outside text
+  # A value runs from its key to the first line that is neither blank nor deeper than the key.
+  git ls-tree -r --name-only "$1" -- .github/workflows | while IFS= read -r f; do
+    git show "$1:$f" | awk -v f="$f" '
+      # github.event, github.head_ref, github.base_ref and inputs count as whole names: toJSON(github.event) too.
+      function indent(s) { match(s, /^ */); return RLENGTH }
+      {
+        if (val && ($0 ~ /^ *$/ || indent($0) > key)) { inside = 1 } else {
+          inside = val = 0
+          if ($0 ~ /^[ -]*(run|script):/) { match($0, /^[ -]*/); key = RLENGTH; inside = val = 1 }
+        }
+        if (inside && $0 ~ /[$][{][{][^}]*(github[.](event|head_ref|base_ref)([^A-Za-z0-9_]|$)|[^A-Za-z0-9_.]inputs([^A-Za-z0-9_]|$))/) print f ":" FNR ":" $0
+      }'
+  done
 }
 s() { find_at "$COMMIT" "$1"; }
 grown() { comm -13 <(find_at "$BASE" "$1" | sed -E 's/:[0-9]+:/:/' | sort -u) <(s "$1" | sed -E 's/:[0-9]+:/:/' | sort -u); }
@@ -211,7 +226,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SUP-03 | Guard | The package needs one library when it runs, PyYAML. | `git show "${COMMIT}:pyproject.toml" \| grep '^dependencies'` names only `pyyaml` |
 | SUP-04 | Diff | Every library that was added or changed since `BASE` is explained by its pull request. | `git diff "$BASE" "$COMMIT" -- uv.lock pyproject.toml` |
 | SUP-05 | Guard | Every action is pinned by commit. | Search `unpinned` prints nothing |
-| SUP-06 | Guard | No workflow puts outside text into a script. | Search `event-text` prints nothing |
+| SUP-06 | Guard | No `run` script and no `script` input of a workflow holds outside text: a `github.event`, `github.head_ref`, `github.base_ref` or `inputs` expression. Other keys, such as a concurrency group, are not scripts. | Search `event-text` prints nothing |
 | SUP-07 | Review | Is the job `submit uv.lock` the only one with a write token, and does it run no code of a pull request? | Search `workflows`; `.github/workflows/dependency-submission.yml` |
 | SUP-08 | Review | Does every checkout drop its token before a later step runs? | `git grep -n -A6 'actions/checkout@' "$COMMIT" -- .github/workflows` |
 | SUP-09 | Guard | The package builds, and it holds the files of `src/glide/` and nothing else. | R1 job `verify`: step `Build wheel and sdist` succeeded; `git show "${COMMIT}:pyproject.toml" \| grep '^packages = '` names only `src/glide` |
@@ -557,3 +572,4 @@ checks | grep -oE '[Ss]earch `[^`]+`' | sed 's/^[^`]*//' | tr -d '`' | sort -u |
 |---|---|---|
 | 1 | 2026-12-27 | First version |
 | 2 | 2026-12-29 | Added SCN-08, SUP-12 and EXE-21. SCN-06 also reads that dependency alerts are on. DOC-05 also reads the pages about agents and installing and the philosophy scenarios. |
+| 3 | 2026-12-29 | SUP-06 and the search `event-text` read only `run` scripts and `script` inputs of a workflow, not other keys such as a concurrency group. A whole `github.event` name, as in `toJSON(github.event)`, counts too. |
