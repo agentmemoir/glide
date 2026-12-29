@@ -105,22 +105,24 @@ def write_outcome(run: Any, outcome: dict[str, Any]) -> None:
     write_json_atomic(Path(run.run_dir) / RESULT_FILENAME, outcome_record(run, outcome))
 
 
-def write_failed_outcome(run: Any, err: Fail) -> None:
+def write_failed_outcome(run: Any, err: Fail, *, started: bool = False) -> None:
     """Best-effort stable ``failed`` record when the engine itself fails.
 
     A finished run keeps its record: a command that fails later is not its outcome.
-    A blocked run is resumable, so it keeps its blocked record when a command fails.
+    A resumable run, blocked or repair_pending, keeps its record when the command is
+    refused before the engine starts, so a refused command leaves it as it was.
 
     Args:
         run: The run that failed.
         err: The failure.
+        started: Whether the engine had started the run, so the failure is its own.
     """
     from glide.runprep import guard_finished  # runprep reaches this module
 
     path = Path(run.run_dir) / RESULT_FILENAME
     try:
         guard_finished(run, False)  # raises on a finished run
-        if _is_blocked(path):
+        if not started and _is_resumable(path):
             return
         write_json_atomic(path, failed_record(str(err)))
     except Exception:  # noqa: BLE001 - a failure record must not mask the error
@@ -146,16 +148,16 @@ def failed_record(reason: str) -> dict[str, Any]:
     }
 
 
-def _is_blocked(path: Path) -> bool:
-    """Return whether the record at ``path`` is a blocked outcome.
+def _is_resumable(path: Path) -> bool:
+    """Return whether the record at ``path`` names a state the run resumes from.
 
-    A missing or unreadable record is not blocked, so a failure may replace it.
+    A missing or unreadable record is not resumable, so a failure may replace it.
     """
     try:
         record = maybe_record(parse_json(path.read_text()))
     except (OSError, ValueError):
         return False
-    return record is not None and record.get("state") == BLOCKED
+    return record is not None and record.get("state") in (BLOCKED, REPAIR_PENDING)
 
 
 def _state_name(raw: str) -> str:

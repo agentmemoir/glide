@@ -3,8 +3,8 @@
 """A command refused on a resumable run leaves its result.json as it was.
 
 Source: glide/outcomerecord.py (write_failed_outcome), reached from glide/runner_app.py
-(execute) when --mark-done or --repin-head is refused. Regression tests for glide
-issue #259.
+(execute) when --mark-done or --repin-head is refused, and from its live path when the
+engine fails after a resumed run has started. Regression tests for glide issue #259.
 """
 
 from __future__ import annotations
@@ -17,11 +17,12 @@ from typing import Any
 import pytest
 
 from builders import resume_of
-from glide.cliparse import EXIT_CONFIG
+from glide.cliparse import EXIT_CONFIG, EXIT_OK
+from glide.errors import Fail
 from glide.outcomerecord import RESULT_FILENAME
 from glide.runner_app import execute
 from steps import edge_step, one_step
-from test_markdone_record import _blocked_run
+from test_markdone_record import _blocked_run, _mark_done
 
 MARK_DONE_UNKNOWN = SimpleNamespace(mark_done=("nope", "S_DONE"), force=False)
 #: Refused: the blocked run has no ledger.json yet.
@@ -33,6 +34,11 @@ STEPS = {"s": edge_step(S_DONE="t"), "t": one_step()}
 def _record(run: Any) -> str:
     """Return the text of result.json."""
     return (run.run_dir / RESULT_FILENAME).read_text()
+
+
+def _rerun() -> SimpleNamespace:
+    """The arguments of a plain rerun of a blocked run."""
+    return SimpleNamespace(fresh=False, customize_harness=False, resume=False)
 
 
 @pytest.mark.parametrize(
@@ -82,3 +88,43 @@ def test_a_mark_done_refused_for_a_predecessor_keeps_the_blocked_record(
 
     assert "unproven predecessors ['s']" in capsys.readouterr().out
     assert _record(run) == before
+
+
+def test_a_refused_mark_done_keeps_a_repair_pending_record(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recovery that advances the run records repair_pending; a refusal keeps it."""
+    run = _blocked_run(build, tmp_path, monkeypatch, STEPS)
+    assert _mark_done(run) == EXIT_OK
+    before = _record(run)
+    assert json.loads(before)["state"] == "repair_pending"
+    capsys.readouterr()  # drop the advancing run's own payload
+
+    assert execute(run, MARK_DONE_UNKNOWN) == EXIT_CONFIG
+
+    assert _record(run) == before
+
+
+def test_an_engine_failure_on_a_resumed_blocked_run_records_failed(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Once the engine starts the resumed step and fails, result.json says failed."""
+    run = _blocked_run(build, tmp_path, monkeypatch, {"s": one_step()})
+    capsys.readouterr()  # drop the blocked run's own payload
+
+    def engine_fails(*_: Any, **__: Any) -> Any:
+        raise Fail("engine: harness missing for step s")
+
+    monkeypatch.setattr("glide.runner_app.drive", engine_fails)
+
+    assert execute(run, _rerun()) == EXIT_CONFIG
+
+    record = json.loads(_record(run))
+    assert record["state"] == "failed"
+    assert "harness missing for step s" in record["reason"]
