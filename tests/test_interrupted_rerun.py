@@ -268,6 +268,27 @@ def test_the_visit_after_the_rerun_is_capped(
     assert resumes(build, tmp_path, LOOP, 1) == (["rejected"], ran)
 
 
+def test_a_replayed_journal_of_the_named_step_ends_the_exemption(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--from-step` replays the journal of `loop`, and the next visit is capped."""
+    run = capped_run(build, tmp_path, LOOP, 1)
+    drive(run, run.pipe, stub_invoke({"loop": "LOOP_BLOCKED"}))
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "loop")
+    with monkeypatch.context() as patch:
+        patch.setattr("glide.routelog.apply_pending", crash)
+        with pytest.raises(Crash):
+            drive(run, run.pipe, stub_invoke(), resumed)
+
+    run = capped_run(build, tmp_path, LOOP, 1)
+    resumed = resume_of(run.run_dir)
+    rebase_on_step(run, resumed, "loop")
+
+    assert drive(run, run.pipe, stub_invoke(), resumed)["state"] == "rejected"
+    assert ledger_of(run.run_dir)["steps"]["loop"]["visits"] == 3
+
+
 @pytest.mark.parametrize("way", ["mark-done", "from-step"])
 def test_the_cap_error_names_two_commands_that_continue_the_run(
     build: Any, tmp_path: Path, way: str

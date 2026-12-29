@@ -154,7 +154,7 @@ Every message names the step and the key, so the fix is obvious from the error a
 
 `resume.json` is written before every invocation and after every routing decision. It is deleted on a clean finish and kept after Ctrl-C, a step failure, or a blocked ending, because those are the cases where the operator needs to come back.
 
-`resume.json` holds a `rerun_visit` key that names the step and visit number a `--from-step` rerun exempts from the round cap. A resume restores that exemption for that visit only. Every later visit counts against the cap again.
+`resume.json` holds a `rerun_visit` key that names the step and visit number a `--from-step` rerun exempts from the round cap. A resume restores that exemption for that visit only, and only while the ledger does not hold the visit, or holds it with a `*_BLOCKED` signal. Every later visit counts against the cap again.
 
 A JSON state file that nests more than 200 levels deep is refused with a config error when it is read or written. The crash journal, `.pending-commit.json`, allows 201 levels, because it holds a whole resume snapshot one level down.
 

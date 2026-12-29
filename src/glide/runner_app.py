@@ -109,7 +109,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_CONFIG
     except Fail as err:
         if not dry_run:
-            write_failed_outcome(run, err)
+            write_failed_outcome(run, err, started=getattr(args, "started", False))
         emit(config_error_payload(err))
         return EXIT_CONFIG
 
@@ -222,6 +222,7 @@ def live(run: Run, args: Any) -> int:
 
     from glide.invoke import invoke
 
+    args.started = True  # from here on, a failure is the engine's, not a refusal
     outcome = drive(run, run.pipe, invoke, resumed, lookup=_lookup())
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
@@ -261,8 +262,7 @@ def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -
     """
     if resumed is None or replan:
         return
-    path = plan_path(run.run_dir)
-    if path is not None and not is_file(path, "harness plan"):
+    if (path := plan_path(run.run_dir)) and not is_file(path, "harness plan"):
         raise Fail(
             f"plan: fix {path}: harness map is missing; add --replan to re-decide"
         )

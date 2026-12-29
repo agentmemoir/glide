@@ -118,10 +118,8 @@ def restore(
     expected_sha = resumed.get("task_sha256")
     if isinstance(expected_sha, str) and expected_sha:
         task_file = resumed.get("task_file")
-        mismatch = False
-        if not isinstance(task_file, str) or not task_file:
-            mismatch = True
-        else:
+        mismatch = True
+        if isinstance(task_file, str) and task_file:
             label = f"resume task_file for {current!r}"
             try:
                 candidate = require_inside(run.run_dir, task_file, label)
@@ -145,7 +143,10 @@ def restore(
     if pending is not None:
         replayed = replay(run, pending, transcript, events)
         run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
-        if resumed.get("rerun") != current or pending["step"] == current:
+        if not rerun:
+            return replayed
+        if pending["step"] == current:
+            del resumed["rerun"]  # So drive gives the recorded visit no exemption.
             return replayed
         # --from-step named another step: the commit is recorded, then that one runs.
         run.reframe = False
