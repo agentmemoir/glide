@@ -37,7 +37,7 @@ from glide.commit import (
 )
 from glide.dominate import require_predecessors
 from glide.errors import Fail
-from glide.journalproof import proven_pending
+from glide.journalproof import holds_journal, proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
 from glide.outcomerecord import BLOCKED
@@ -131,7 +131,8 @@ def restore(
                     mismatch = sha_file(candidate) != expected_sha
             except Fail:
                 mismatch = True
-        if mismatch:
+        # A journal the ledger holds is replayed below, not cleared as abandoned.
+        if mismatch and not holds_journal(run, current):
             ledger = load_ledger(run.run_dir) or {}
             _clean_step_scratch(run, ledger, current)
             verify_ledger(run, run.outputs, current)
