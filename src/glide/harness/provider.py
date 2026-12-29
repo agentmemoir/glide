@@ -147,6 +147,8 @@ class HarnessProvider(ABC):
         here", which the caller reports as skipped, never as a failure.
         """
         if not self.lists_models:
+            if self.probe_command(ref) is None:
+                return None, "not statically verifiable; no non-interactive probe"
             return None, "not statically verifiable; needs a live probe"
         return listing_check(self.binary, ref.qualified)
 

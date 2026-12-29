@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026. Its first
 
 ## [Unreleased]
 
+- `selftest` no longer says that the model check of a `claude` or `cline` harness needs a live probe. Neither CLI declares a probe, so the skipped detail now says that no non-interactive probe exists. ([#295](https://github.com/agentmemoir/glide/issues/295))
+
 ## [0.1.0] - 2026-12-29
 
 - `selftest` reports the model check of a `claude` or `cline` harness as skipped. Neither CLI has a `models` subcommand, so the check, which ran `<binary> models`, could send a model request. ([#290](https://github.com/agentmemoir/glide/issues/290))
