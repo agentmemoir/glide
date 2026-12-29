@@ -3,10 +3,13 @@
 """The stable run-outcome record: ``result.json``.
 
 ``run.json`` is the engine's terminal marker for its own resume rules. A caller
-that watches a run needs a smaller, stable contract that covers *every* outcome,
-including the non-terminal repair pause. This module writes that contract beside
-the marker, atomically, so a watcher never has to parse a transcript or infer a
-state from file absence.
+that watches a run needs a smaller, stable contract, which also covers the
+non-terminal repair pause. This module writes that contract beside the marker,
+atomically, so a watcher never has to parse a transcript.
+
+Not every start writes a record: an interrupted run, a declined harness plan and
+a dry run write none, for example. ``docs/result-json.md``, section "Which starts
+write it", lists the cases.
 
 The record always carries:
 
