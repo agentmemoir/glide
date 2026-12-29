@@ -16,13 +16,15 @@ recorded commit is advisory evidence only: a commit that moved never stops a
 resume. A ledger that is only read is a ledger that cannot detect a doctored run
 directory.
 
-**Deliberate exemptions.** Three cases are exempt, and each for a stated reason. A
+**Deliberate exemptions.** Four cases are exempt, and each for a stated reason. A
 file a later step *intentionally* rewrites — a snapshot's ``from``, which the
 reviser edits in place — is exempt from the artifact pin, because its history is
 versioned by the snapshot's ``to`` backup instead. The step being resumed is
 exempt from the output pin, because its saved output is the interrupted attempt
-and it is about to re-run. The step a caller names in ``may_unpin`` is also exempt
-from the ``require_file`` pin when it has a visit the ledger does not record.
+and it is about to re-run. A ``require_file`` that several steps declare is pinned
+only by the latest completion among them. When the step a caller names in
+``may_unpin`` has a visit the ledger does not record, its ``require_file`` is not
+pinned at all.
 """
 
 from __future__ import annotations
@@ -146,8 +148,10 @@ def note_completion(
                 "sha256": sha_file(candidate),
             }
     ledger = _open_ledger(run_dir)
-    if step_id not in ledger["order"]:
-        ledger["order"].append(step_id)
+    # The latest completion goes last: verify_ledger reads it for a shared file.
+    if step_id in ledger["order"]:
+        ledger["order"].remove(step_id)
+    ledger["order"].append(step_id)
     current = run_relative_path(run_dir, task_path) if task_path is not None else None
     task_sha = None
     if task_path is not None:
@@ -238,6 +242,18 @@ def verify_ledger(
         origin = source.get("from")
         if origin is not None:
             mutable.add(str(origin))
+    latest = {
+        Path(run.steps[sid]["require_file"]): sid
+        for sid in ledger["order"]
+        if isinstance(sid, str) and "require_file" in run.steps.get(sid, {})
+    }
+    # A count above the recorded one is a visit that has not completed. It may
+    # have rewritten its step's file, which another step's entry can pin too.
+    rewritten = None
+    if may_unpin in run.steps and "require_file" in run.steps[may_unpin]:
+        done = maybe_record(ledger["steps"].get(may_unpin, {"visits": 0})) or {}
+        if type(n := done.get("visits")) is int and run.visits.get(may_unpin, 0) > n:
+            rewritten = Path(run.steps[may_unpin]["require_file"])
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
@@ -254,11 +270,9 @@ def verify_ledger(
             raise Fail(f"ledger: step {sid} has no valid output hash")
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
-        # A count above the recorded one is a later visit that has not completed.
-        recorded = entry.get("visits")
-        required = run.steps[sid].get("require_file") if sid == may_unpin else None
         exempt = mutable
-        if required and type(recorded) is int and run.visits.get(sid, 0) > recorded:
+        required = run.steps[sid].get("require_file")
+        if required and (latest[Path(required)] != sid or Path(required) == rewritten):
             exempt = mutable | {required}
         _verify_artifacts(run_dir, sid, entry, exempt)
     unordered = sorted(set(ledger["steps"]) - set(ledger["order"]))
