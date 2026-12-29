@@ -165,7 +165,7 @@ With no sibling and no flag, the stage files supply the lists as before. A missi
 glide doctor --pipeline examples/pipeline.yaml
 ```
 
-Reports every harness id the pipeline needs, the executable it needs, and whether it is installed. `glide selftest` goes further: it checks the launch shape of every adapter and each model's catalog entry—all without spending inference. Add `--live` for one-word probes, which do spend.
+Reports every harness id the pipeline needs, the executable it needs, and whether it is installed. `glide selftest` goes further: it checks the launch shape of every adapter and each declared model, without spending inference. The model check reads the CLI's own catalog: `agy models`, `opencode models`, or `cmd --list-models`. For every other CLI it reports `skipped`. `claude` and `cline` have no `models` subcommand. Add `--live` for one-word probes, which do spend.
 
 ## Adding a Harness
 

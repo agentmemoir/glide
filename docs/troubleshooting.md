@@ -96,7 +96,7 @@ glide run --pipeline pipeline.yaml --repin-head --repin-reason "…"
 
 ## A check reports `skipped`
 
-This is not a failure. A check that cannot be answered in the current environment — a missing model catalog, for example — is reported as **skipped**, because reporting an environment gap as a failure trains you to ignore red output, and that is how a real failure gets missed.
+This is not a failure. A check that cannot be answered in the current environment — a missing model catalog, for example — is reported as **skipped**, because reporting an environment gap as a failure trains you to ignore red output, and that is how a real failure gets missed. The model check also reports `skipped` for a CLI that has no catalog to read, such as `claude` or `cline`.
 
 ## `<file> does not parse (nested deeper than <n> levels)`
 
