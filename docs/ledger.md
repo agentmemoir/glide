@@ -33,13 +33,13 @@ Every read is **fail-closed**: a missing, malformed, tampered, or out-of-tree en
 
 ## Re-Proving on Resume
 
-On resume every entry is re-proven against the current state. Outputs, task snapshots, and artifact hashes must still match. The recorded commit is advisory evidence: a commit that moved never stops a resume. A ledger that is only read cannot detect a doctored run directory.
+On resume every entry is re-proven against the current state. Outputs, task snapshots, and artifact hashes must still match. A `require_file` that several steps declare is checked against the latest completion among them. The recorded commit is advisory evidence: a commit that moved never stops a resume. A ledger that is only read cannot detect a doctored run directory.
 
 Three exemptions are deliberate, each for a stated reason:
 
 - A file a later step *intentionally* rewrites—a snapshot's `from`, which the reviser edits in place—is exempt from the artifact pin, because its history is versioned by the snapshot's `to` backup instead.
 - The step being resumed is exempt from the output pin, because its saved output is the interrupted attempt and it is about to re-run.
-- The step `resume.json` names is exempt from the pin on its `require_file` when it is also the step to run again or mark done, and it started a visit the ledger does not record, such as one that was interrupted or signalled `*_BLOCKED`, because that visit may have rewritten or removed it. The visit counts in `resume.json` show this. The step to run is the one `--from-step` names, else the one `resume.json` names. The snapshot's `to` backup and every other step's artifacts stay pinned. While that file differs from its record, `--from-step` for another step, also with `--fresh`, is refused before the `pre_run` hook and leaves the run directory as it was, and `--mark-done` for another step is refused too.
+- The step `resume.json` names is exempt from the pin on its `require_file` when it is also the step to run again or mark done, and it started a visit the ledger does not record, such as one that was interrupted or signalled `*_BLOCKED`, because that visit may have rewritten or removed it. The visit counts in `resume.json` show this. The step to run is the one `--from-step` names, else the one `resume.json` names. The snapshot's `to` backup and every other artifact stay pinned. While that file differs from its record, `--from-step` for another step, also with `--fresh`, is refused before the `pre_run` hook and leaves the run directory as it was, and `--mark-done` for another step is refused too.
 
 ## Automatic Repair
 
