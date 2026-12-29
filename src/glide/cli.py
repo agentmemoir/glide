@@ -32,7 +32,7 @@ from glide.cliparse import (
     version,
 )
 from glide.errors import Fail
-from glide.examine import refuse_nul_path
+from glide.examine import is_file, refuse_nul_path
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.hooks import resolve_hooks
 from glide.inputs import require_paths, resolve_inputs
@@ -219,7 +219,10 @@ def build_run(args: argparse.Namespace) -> Run | None:
             # Every linked worktree holds its own copy, and they share this counter.
             keyed = run_root / keyed.relative_to(repo)
         override = getattr(args, "hooks_override", None)
-        hooks = resolve_hooks(pipe.hooks, Path(override) if override else None)
+        # A mistyped path must not drop the hooks the named file holds.
+        if override is not None and not is_file(Path(override), "hook override"):
+            raise Fail(f"hook override: --hooks-override names no file: {override}")
+        hooks = resolve_hooks(pipe.hooks, None if override is None else Path(override))
         explicit = getattr(args, "harness_overlay", None)
         overlay_path = resolve_overlay(pipe.path, explicit)
         overlay = overlay_for(pipe, overlay_path)

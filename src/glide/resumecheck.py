@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from glide.authority import load_ledger, output_matches
-from glide.commit import resume_outputs
+from glide.commit import read_pending, resume_outputs
 from glide.jsonio import maybe_record
 from glide.ledger import verify_ledger
 from glide.outcomerecord import BLOCKED
@@ -36,9 +36,10 @@ def verify_resume(run: Any, resumed: dict[str, Any]) -> None:
     hold_saved_plan(run)
     # The ledger check reads the visit counts, to know a step's later visit.
     run.visits = dict(resumed.get("visits", {}))
+    run.outputs = resume_outputs(run.run_dir, resumed)
     verify_ledger(
         run,
-        resume_outputs(run.run_dir, resumed),
+        run.outputs,
         resumed.get("current"),
         may_unpin=resumed.get("may_unpin"),
     )
@@ -115,4 +116,30 @@ def _routed_at_visit(run: Any, sid: str, entry: dict[str, Any], end: str) -> boo
     return entry.get("routed_to") == end and entry.get("visits") == run.visits.get(sid)
 
 
-__all__ = ["end_verdict", "ledger_routes_to_end", "verify_resume"]
+def settled_verdict(run: Any, resumed: dict[str, Any]) -> str | None:
+    """Word the resume assessment when the step's own files do not decide it.
+
+    :func:`verify_resume` has set the run's outputs and visit counts by now.
+
+    Args:
+        run: The run being continued.
+        resumed: The resume snapshot, after ``--from-step`` applied.
+
+    Returns:
+        ``pending`` while a crash journal waits, ``complete`` when recovery routes
+        past the step, else ``None``.
+    """
+    # Local import: glide.recovery imports this module for ledger_routes_to_end.
+    from glide.recovery import already_completed
+
+    if read_pending(run.run_dir) is not None:
+        return "pending (a crash journal waits; recovery decides what runs)"
+    current = str(resumed["current"])
+    if resumed.get("rerun") != current and already_completed(
+        run, current, run.visits.get(current), resumed.get("task_sha256")
+    ):
+        return "complete (the ledger proves this step; the resume does not run it)"
+    return None
+
+
+__all__ = ["end_verdict", "ledger_routes_to_end", "settled_verdict", "verify_resume"]

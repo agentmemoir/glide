@@ -31,6 +31,7 @@ from glide.commit import (
     clear_pending,
     write_pending,
 )
+from glide.examine import is_file
 from glide.jsonio import maybe_record, run_relative_path, sha_file, write_json_atomic
 from glide.ledger import note_completion
 from glide.outcomerecord import BLOCKED
@@ -158,7 +159,7 @@ def write_resume(
         candidate = Path(task_file)
         if not candidate.is_absolute():
             candidate = run.run_dir / candidate
-        if candidate.is_file():
+        if is_file(candidate, "resume task_file"):
             payload["task_sha256"] = sha_file(candidate)
     payload.update(_exempt_visit(run, current))
     write_json_atomic(run.run_dir / "resume.json", payload)

@@ -34,7 +34,7 @@ from typing import Any
 
 from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
-from glide.examine import is_file
+from glide.examine import exists, is_file
 from glide.headpin import git_head
 from glide.jsonio import (
     as_record,
@@ -140,7 +140,7 @@ def note_completion(
         if not rel:
             continue
         candidate = run_dir / rel
-        if candidate.is_file():
+        if is_file(candidate, f"ledger: step {step_id} artifact"):
             artifacts[rel] = {
                 "bytes": candidate.stat().st_size,
                 "sha256": sha_file(candidate),
@@ -154,7 +154,7 @@ def note_completion(
         candidate = Path(task_path)
         if not candidate.is_absolute():
             candidate = run_dir / candidate
-        if not candidate.is_file():
+        if not is_file(candidate, "completion task file"):
             raise Fail(f"completion task file is missing: {task_path}")
         task_sha = sha_file(candidate)
     superseded = [
@@ -223,7 +223,7 @@ def verify_ledger(
     """
     run_dir = Path(run.run_dir)
     path = run_dir / LEDGER_FILENAME
-    if not path.is_file():
+    if not is_file(path, "ledger"):
         return
     ledger = load_ledger(run_dir)
     if ledger is None:
@@ -321,29 +321,15 @@ def snapshot_before(run: Any, step_id: str) -> None:
     run_dir = Path(run.run_dir)
     src = require_inside(run_dir, snapshot["from"], "snapshot.from")
     dst = require_inside(run_dir, snapshot["to"], "snapshot.to")
-    if dst.exists() or not src.exists():
+    if exists(dst, "snapshot.to") or not exists(src, "snapshot.from"):
         return
     make_dir(dst.parent)
     with contextlib.suppress(OSError):
         write_bytes_atomic(dst, src.read_bytes())
 
 
-def contained(run_dir: Path, rel: str) -> Path:
-    """Resolve a run-relative path, refusing one that escapes.
-
-    Args:
-        run_dir: The run directory.
-        rel: The relative path.
-
-    Returns:
-        The resolved path inside the run directory.
-    """
-    return require_inside(run_dir, rel, "path")
-
-
 __all__ = [
     "artifact_is_empty",
-    "contained",
     "note_completion",
     "snapshot_before",
     "verify_ledger",

@@ -287,6 +287,17 @@ def test_a_hook_override_the_parser_cannot_decode(
     assert override.name in refusal(pipe, capsys, "--hooks-override", str(override))
 
 
+@pytest.mark.parametrize(
+    "name", ["absent.toml", "stages", ""], ids=["missing", "folder", "empty"]
+)
+def test_a_hook_override_flag_that_names_no_file(
+    pipe: Path, tmp_path: Path, capsys: Any, name: str
+) -> None:
+    """An empty value, as from an unset variable, is refused as a mistyped path is."""
+    value = str(tmp_path / name) if name else ""
+    assert "names no file" in refusal(pipe, capsys, "--hooks-override", value)
+
+
 def test_a_worker_file_that_is_not_utf8_is_reported(pipe: Path, capsys: Any) -> None:
     """The worker check lists the file as a problem and ends its report."""
     stages = pipe.parent / "stages"

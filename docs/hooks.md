@@ -50,6 +50,8 @@ on_blocked = []
 
 The override may replace or disable any point. A point it does not name keeps whatever the pipeline declared.
 
+The default file is read when it exists. A file named with `--hooks-override` must exist: a path that names no file is a config error, so a mistyped path cannot drop the hooks it holds.
+
 The reason it is not the *only* declaration is drift: a host-local registry as the sole source of truth would make the same pinned commit behave differently on two machines with no diff and no record. So the effective set is recorded.
 
 ## The Contract
