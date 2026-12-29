@@ -101,7 +101,7 @@ def restore(
         # replay, but the snapshot alone cannot vouch for one: a ledger entry
         # that routes here must prove the run got there.
         proven_pending(run, current)
-        verify_ledger(run, run.outputs, None)
+        verify_ledger(run, run.outputs, None, may_unpin=None)
         if _ledger_routes_to_end(run, current) is None:
             raise Fail(f"resume names end state {current!r}, no routed ledger entry")
         return result(run, current, transcript, events)
@@ -135,7 +135,7 @@ def restore(
         if mismatch and not holds_journal(run, current):
             ledger = load_ledger(run.run_dir) or {}
             _clean_step_scratch(run, ledger, current)
-            verify_ledger(run, run.outputs, current)
+            verify_ledger(run, run.outputs, current, may_unpin=resumed.get("may_unpin"))
             return current
 
     pending = proven_pending(run, current, rerun=rerun)
@@ -168,7 +168,7 @@ def restore(
     if completed is not None:
         run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
         clear_marker(run)
-        verify_ledger(run, run.outputs, current)
+        verify_ledger(run, run.outputs, current, may_unpin=None)
         # The step finished, so whatever it routes to is a fresh attempt.
         run.reframe = False
         routed = completed.get("routed_to")
@@ -184,7 +184,7 @@ def restore(
             write_resume(run, current, transcript, events)
             return current
         raise Fail(f"ledger proves {current!r} completed but records no valid route")
-    verify_ledger(run, run.outputs, current)
+    verify_ledger(run, run.outputs, current, may_unpin=resumed.get("may_unpin"))
     if rerun:
         return current
     record = repair_from_evidence(run, current) if expected_sha else None
@@ -272,7 +272,7 @@ def replay(
     current = str(after.get("current", run.pipe.start))
     if current in run.pipe.ends:
         # An edge into an end state finishes the run, as the resume snapshot does.
-        verify_ledger(run, run.outputs, None)
+        verify_ledger(run, run.outputs, None, may_unpin=None)
         return result(run, current, transcript, events)
     return current
 

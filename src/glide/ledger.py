@@ -16,12 +16,13 @@ recorded commit is advisory evidence only: a commit that moved never stops a
 resume. A ledger that is only read is a ledger that cannot detect a doctored run
 directory.
 
-**Deliberate exemptions.** Two cases are exempt, and each for a stated reason. A
+**Deliberate exemptions.** Three cases are exempt, and each for a stated reason. A
 file a later step *intentionally* rewrites — a snapshot's ``from``, which the
 reviser edits in place — is exempt from the artifact pin, because its history is
 versioned by the snapshot's ``to`` backup instead. The step being resumed is
 exempt from the output pin, because its saved output is the interrupted attempt
-and it is about to re-run.
+and it is about to re-run. The step a caller names in ``may_unpin`` is also exempt
+from the ``require_file`` pin when it has a visit the ledger does not record.
 """
 
 from __future__ import annotations
@@ -207,7 +208,11 @@ def _open_ledger(run_dir: Path) -> dict[str, Any]:
 
 
 def verify_ledger(
-    run: Any, outputs: dict[str, str], current: str | None = None
+    run: Any,
+    outputs: dict[str, str],
+    current: str | None = None,
+    *,
+    may_unpin: str | None,
 ) -> None:
     """Re-prove every ledger entry against the current state.
 
@@ -249,14 +254,20 @@ def verify_ledger(
             raise Fail(f"ledger: step {sid} has no valid output hash")
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
-        _verify_artifacts(run_dir, sid, entry, mutable)
+        # A count above the recorded one is a later visit that has not completed.
+        recorded = entry.get("visits")
+        required = run.steps[sid].get("require_file") if sid == may_unpin else None
+        exempt = mutable
+        if required and type(recorded) is int and run.visits.get(sid, 0) > recorded:
+            exempt = mutable | {required}
+        _verify_artifacts(run_dir, sid, entry, exempt)
     unordered = sorted(set(ledger["steps"]) - set(ledger["order"]))
     if unordered:
         raise Fail(f"ledger: steps {unordered} have no order entry")
 
 
 def _verify_artifacts(
-    run_dir: Path, sid: str, entry: dict[str, Any], mutable: set[str]
+    run_dir: Path, sid: str, entry: dict[str, Any], exempt: set[str]
 ) -> None:
     """Re-prove one entry's pinned artifacts.
 
@@ -264,7 +275,7 @@ def _verify_artifacts(
         run_dir: The run directory.
         sid: The step the entry belongs to.
         entry: The ledger entry.
-        mutable: Paths a later step intentionally rewrites, exempt from the pin.
+        exempt: Paths a later step or a later visit rewrites, exempt from the pin.
 
     Raises:
         Fail: An artifact record is malformed, missing, or has changed.
@@ -284,7 +295,7 @@ def _verify_artifacts(
             or not pinned["sha256"]
         ):
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
-        if rel in mutable:
+        if rel in exempt:
             continue
         path = run_dir / rel
         if not is_file(path, f"ledger: step {sid} artifact"):
