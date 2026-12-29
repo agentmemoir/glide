@@ -152,24 +152,103 @@ def test_a_crash_before_the_later_record_keeps_the_finished_work(
     assert entry["artifacts"][REPORT]["sha256"] == sha_file(run_dir / REPORT)
 
 
-def test_another_step_can_be_named_after_an_unfinished_later_visit(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+# ``a`` leads to ``b``, which writes the file, and ``c`` ends blocked.
+CHAIN = {
+    "a": edge_step(A_DONE="b"),
+    "b": {**edge_step(B_DONE="c"), "require_file": REPORT, "max_rounds": 3},
+    "c": one_step(end="blocked"),
+}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [{"from_step": "a"}, {"from_step": "c"}, {"mark_done": ["c", "C_DONE"]}],
+    ids=["from-earlier", "from-later", "mark-done-later"],
+)
+def test_another_step_is_refused_while_a_later_visit_has_rewritten_the_file(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: dict[str, Any]
 ) -> None:
-    """``--from-step`` goes back to `p` while the later visit of `s` is open."""
-    steps = {"p": edge_step(P_DONE="s"), **STEPS}
-    _tick(build, tmp_path, monkeypatch, steps)
+    """Only ``b``, the step run again or marked done, may differ from its record."""
+    _tick(build, tmp_path, monkeypatch, CHAIN)
+    later = _tick(
+        build,
+        tmp_path,
+        monkeypatch,
+        CHAIN,
+        writes={"b": "partial"},
+        answers={"b": None},
+        from_step="b",
+    )
+    assert later[:2] == (EXIT_INTERRUPTED, ["b"])
+
+    code, ran, _ = _tick(build, tmp_path, monkeypatch, CHAIN, **args)
+
+    assert (code, ran) == (EXIT_CONFIG, [])
+
+
+@pytest.mark.parametrize(
+    "args, started",
+    [
+        ({}, ["b", "c"]),
+        ({"from_step": "b"}, ["b", "c"]),
+        ({"mark_done": ["b", "B_DONE"]}, []),
+    ],
+    ids=["plain", "from-step", "mark-done"],
+)
+def test_the_step_that_rewrote_the_file_goes_on(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: dict[str, Any],
+    started: list[str],
+) -> None:
+    """A step between two others is run again or marked done, and records anew."""
+    _tick(build, tmp_path, monkeypatch, CHAIN)
     _tick(
         build,
         tmp_path,
         monkeypatch,
-        steps,
-        writes={"s": "partial"},
-        answers={"s": "S_BLOCKED"},
+        CHAIN,
+        writes={"b": "partial"},
+        answers={"b": None},
+        from_step="b",
     )
 
-    code, ran, _ = _tick(build, tmp_path, monkeypatch, steps, from_step="p")
+    code, ran, run_dir = _tick(build, tmp_path, monkeypatch, CHAIN, **args)
 
-    assert (code, ran) == (EXIT_TERMINAL, ["p", "s"])
+    assert code != EXIT_CONFIG
+    assert ran == started
+    entry = ledger_of(run_dir)["steps"]["b"]
+    assert entry["artifacts"][REPORT]["sha256"] == sha_file(run_dir / REPORT)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [{}, {"from_step": "c"}, {"mark_done": ["c", "C_DONE"]}],
+    ids=["plain", "from-step", "mark-done"],
+)
+def test_a_visit_the_run_left_behind_does_not_unpin_the_file(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: dict[str, Any],
+) -> None:
+    """The later visit of ``b`` changed nothing, so the run could move on to ``c``."""
+    _tick(build, tmp_path, monkeypatch, CHAIN)
+    _tick(build, tmp_path, monkeypatch, CHAIN, answers={"b": None}, from_step="b")
+    moved = _tick(
+        build, tmp_path, monkeypatch, CHAIN, answers={"c": None}, from_step="c"
+    )
+    code, ran, run_dir = moved
+    assert (code, ran) == (EXIT_INTERRUPTED, ["c"])
+    (run_dir / REPORT).write_text("edited")
+    capsys.readouterr()
+
+    code, ran, _ = _tick(build, tmp_path, monkeypatch, CHAIN, **args)
+
+    assert (code, ran) == (EXIT_CONFIG, [])
+    assert f"step b artifact {REPORT} changed" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("text", ["edited", None], ids=["changed", "removed"])

@@ -39,7 +39,7 @@ Three exemptions are deliberate, each for a stated reason:
 
 - A file a later step *intentionally* rewrites—a snapshot's `from`, which the reviser edits in place—is exempt from the artifact pin, because its history is versioned by the snapshot's `to` backup instead.
 - The step being resumed is exempt from the output pin, because its saved output is the interrupted attempt and it is about to re-run.
-- A step that started a visit the ledger does not record, such as one that was interrupted or signalled `*_BLOCKED`, is exempt from the pin on its `require_file`, because that visit may have rewritten or removed it. The visit counts in `resume.json` show this, and the exemption ends when the step records a completion again. The snapshot's `to` backup and every other step's artifacts stay pinned.
+- The step being run again or marked done is exempt from the pin on its `require_file` when it started a visit the ledger does not record, such as one that was interrupted or signalled `*_BLOCKED`, because that visit may have rewritten or removed it. The visit counts in `resume.json` show this. The snapshot's `to` backup and every other step's artifacts stay pinned, so `--from-step` or `--mark-done` for another step is refused while that file differs from its record.
 
 ## Automatic Repair
 

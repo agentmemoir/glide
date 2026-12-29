@@ -21,8 +21,8 @@ file a later step *intentionally* rewrites — a snapshot's ``from``, which the
 reviser edits in place — is exempt from the artifact pin, because its history is
 versioned by the snapshot's ``to`` backup instead. The step being resumed is
 exempt from the output pin, because its saved output is the interrupted attempt
-and it is about to re-run. A step with a visit the ledger does not record is exempt
-from the pin on its ``require_file``, because that visit may have rewritten it.
+and it is about to re-run. That step alone is also exempt from the pin on its
+``require_file`` when it has a visit the ledger does not record and may have rewritten.
 """
 
 from __future__ import annotations
@@ -252,7 +252,7 @@ def verify_ledger(
             raise Fail(f"ledger: step {sid} output changed since completion")
         # A count above the recorded one is a later visit that has not completed.
         recorded = entry.get("visits")
-        required = run.steps[sid].get("require_file")
+        required = run.steps[sid].get("require_file") if sid == current else None
         exempt = mutable
         if required and type(recorded) is int and run.visits.get(sid, 0) > recorded:
             exempt = mutable | {required}
