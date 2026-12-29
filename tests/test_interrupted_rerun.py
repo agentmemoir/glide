@@ -209,9 +209,8 @@ def test_a_crash_after_the_ledger_write_keeps_only_a_blocked_exemption(
 
     The crash leaves ``resume.json`` from before the visit, which still names it as
     the rerun's. The commit is the routing loop's, an automatic repair's, or a
-    blocked ``--mark-done``. The journal is replayed, or lost: a resume with an
-    edited task file drops it and is refused, and once the file is restored, a run
-    log with no signal left makes `b` run again.
+    blocked ``--mark-done``. The journal is replayed, or lost: then a run log with no
+    signal left makes `b` run again.
     """
     run = capped_run(build, tmp_path, CHAIN, 1)
     drive(run, run.pipe, stub_invoke({"c": "C_BLOCKED"}))
@@ -236,12 +235,7 @@ def test_a_crash_after_the_ledger_write_keeps_only_a_blocked_exemption(
     assert ledger_of(run.run_dir)["steps"]["b"]["visits"] == 2
     assert resume_of(run.run_dir)["rerun_visit"] == {"step": "b", "visit": 2}
     if lost:
-        task = run.run_dir / "b-task-r2.md"
-        recorded = task.read_bytes()
-        task.write_text("changed\n")
-        with pytest.raises(Fail, match="changed since completion"):
-            resumes(build, tmp_path, CHAIN, 1)
-        task.write_bytes(recorded)
+        clear_pending(run.run_dir)
         (run.run_dir / "b-task-r2.log").write_text("no signal\n")
     elif commit == "blocked":
         replayed = capped_run(build, tmp_path, CHAIN, 1)

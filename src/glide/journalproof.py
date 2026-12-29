@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from glide.authority import output_matches
+from glide.authority import load_ledger, output_matches
 from glide.cliparse import note
 from glide.commit import KIND_TERMINAL, clear_pending, read_pending
 from glide.dominate import require_predecessors
@@ -64,6 +64,7 @@ def proven_pending(
             clear_pending(run.run_dir)
             note(f"pending commit for step {step_id!r} dropped, not recorded: {err}")
             return None
+        run.prove_authority(step_id)  # A changed task file refuses; the journal stays.
         routed = str(pending["routed_to"])
     if step_id == current or not rerun:
         require_predecessors(run, step_id, "pending commit of")
@@ -72,6 +73,27 @@ def proven_pending(
             require_predecessors(run, target, "pending commit routes to", step_id)
     run.hook("post_step", step=step_id, signal=pending["signal"], routed_to=routed)
     return pending
+
+
+def holds_journal(run: Any, current: str) -> bool:
+    """Return whether the ledger already holds the journal of the step the run is at.
+
+    The ledger is then newer than the task hash in the resume state, which is from
+    before the visit, so only its entry says which task file the step completed on.
+
+    Args:
+        run: The run being driven.
+        current: The step the run is at.
+
+    Raises:
+        Fail: The journal is unreadable or malformed, or the ledger entry no longer
+            proves, for example because its task file changed. The journal stays.
+    """
+    pending = read_pending(run.run_dir)
+    if pending is None or pending["step"] != current or not _in_ledger(run, pending):
+        return False
+    run.prove_authority(current)
+    return True
 
 
 def _check_targets(run: Any, pending: dict[str, Any]) -> None:
@@ -109,16 +131,18 @@ def _applied(run: Any, pending: dict[str, Any]) -> bool:
 def _in_ledger(run: Any, pending: dict[str, Any]) -> bool:
     """Return whether the ledger holds this commit and the resume state does not.
 
-    That is what a crash between those two writes leaves. The entry's task hash is
-    checked against the task file on disk, and its output hash against the journal's
-    output. Every other field the replay writes again must match the entry too.
+    That is what a crash between those two writes leaves. The entry's output hash is
+    checked against the journal's output, and every other field the replay writes
+    again must match the entry too. The task file is for the caller to prove: an
+    entry whose task file changed still holds the commit.
     """
     step_id = pending["step"]
     try:
-        entry = run.prove_authority(step_id)
+        ledger = load_ledger(run.run_dir)
         saved = maybe_record(read_json(run.run_dir / "resume.json"))
     except (Fail, OSError):
         return False
+    entry = maybe_record(ledger["steps"].get(step_id)) if ledger else None
     if entry is None or (saved is not None and saved.get("current") != step_id):
         return False
     fields = ("signal", "harness", "task_file", "via", "routed_to", "repaired_at")
@@ -173,4 +197,4 @@ def _proven_route(run: Any, pending: dict[str, Any], current: str) -> str:
     return routed
 
 
-__all__ = ["proven_pending"]
+__all__ = ["holds_journal", "proven_pending"]
