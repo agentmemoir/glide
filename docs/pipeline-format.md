@@ -148,7 +148,7 @@ A message about a step names the step. A message about the whole pipeline names 
 | `resume.json` | Where to continue. Deleted on a clean finish. |
 | `ledger.json` | The authoritative completion record. |
 | `run.json` | The terminal marker, including the hooks that ran. |
-| `result.json` | The stable outcome record a caller watches. Ctrl-C or a signal does not write it. |
+| `result.json` | The stable outcome record a caller watches. Ctrl-C or a signal, a declined harness plan, a dry run, a wrong input, and a refused start, such as a failed `pre_run` hook or a busy run directory, write none. |
 | `repair.json` | The two-tick repair marker, while a repair is pending or failed. |
 | `.pending-commit.json` | The crash journal. Present only mid-commit. |
 
