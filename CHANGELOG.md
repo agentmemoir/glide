@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A resume after a later visit of a step rewrote or removed its `require_file` and did not finish (interrupted, or a `*_BLOCKED` signal) runs the step again, instead of stopping with a config error that says the artifact changed since completion. `--from-step` and `--mark-done` go on too. ([#264](https://github.com/agentmemoir/glide/issues/264))
+
 ## [0.1.0] - 2026-12-27
 
 - An automatic repair that meets a run log or rotation lock that is a symbolic link, or a task file that links out of the run directory, stops the resume at once with a config error that names the file, instead of answering `repair_pending` first. ([#260](https://github.com/agentmemoir/glide/issues/260))
