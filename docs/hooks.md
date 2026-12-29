@@ -52,7 +52,7 @@ The override may replace or disable any point. A point it does not name keeps wh
 
 The default file is read when it exists. A file named with `--hooks-override` must exist: a path that names no file is a config error, so a mistyped path cannot drop the hooks it holds.
 
-The reason it is not the *only* declaration is drift: a host-local registry as the sole source of truth would make the same pinned commit behave differently on two machines with no diff and no record. So the effective set is recorded.
+The reason it is not the *only* declaration is drift: a host-local registry as the sole source of truth would make the same pinned commit behave differently on two machines with no diff and no record. So a hook record names where its command came from. `Recording` below says which starts write the records.
 
 ## The Contract
 
@@ -67,9 +67,18 @@ The reason it is not the *only* declaration is drift: a host-local registry as t
 
 ## Recording
 
-Every hook that ran is written into the run's own state—`run.json` and the result payload—with its point, its program, a hash of the whole command, whether the declaration came from the pipeline or from an override, and its exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached.
+A hook record holds the point, the program, a hash of the whole command, whether the declaration came from the pipeline or from an override, and the exit status. A point that was reached with no runnable hook is recorded as skipped, so the record shows the point was reached. Where the records of a start go, under `hooks`, depends on how it ends:
 
-A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was stopped at its deadline. The run's outcome is unchanged. An interrupted run's payload lists the hooks that ran under `hooks`.
+| how the start ends | where its hook records are written |
+|---|---|
+| an end state or `blocked`, also by `--mark-done` | `run.json` and the stdout payload |
+| a repair tick (`repair_pending`), or a `--mark-done` that moves the run on (`advanced`) | the stdout payload only |
+| Ctrl-C or a signal | the stdout payload only, with the hooks that had finished and `on_interrupt` |
+| a config error, a failed gating hook included, or a traceback | nowhere |
+
+`result.json` holds no hook record. A dry run, a declined harness plan, and a start refused because the run already finished or another process holds it run no hook. `run.json` holds the records of the start that wrote it, not those of earlier starts, and stays until another start writes a new one or `--fresh` moves it away.
+
+A recorded point whose hook could not run, was refused, or passed its deadline keeps its record with a non-empty `error`. Its `exit_code` is `null` when the command never ran, and `124` when it was stopped at its deadline. The run's outcome is unchanged.
 
 That hash is what makes an override *visible* after the fact: the record shows the command that ran differs from the one the pipeline declared, without the record having to store the full command. The arguments are left out of the record and of every error, because an argument can hold a token. For a string that holds spaces and names no existing program, the record and the error give its first word only, and the error says that the name was cut. A first word such as `NAME=value` is given as `NAME=...`, also in a list.
 
