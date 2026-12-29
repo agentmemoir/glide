@@ -23,9 +23,10 @@ uv tool install --force .
 # Run this first: a run needs at least one of them on PATH.
 glide doctor --pipeline examples/pipeline.yaml
 
-# Validate the pipeline and print every prompt. Invokes nothing and saves
-# nothing, but it still resolves the harness plan, so it needs a listed CLI on
-# PATH — which is why `doctor` comes first.
+# Validate the pipeline and print each prompt's size and task file path; add
+# --show-prompts for the full text. Invokes nothing and saves nothing, but it
+# still resolves the harness plan, so it needs a listed CLI on PATH — which is
+# why `doctor` comes first.
 glide run --pipeline examples/pipeline.yaml \
   --input run_number=1 --input task=README.md --dry-run
 
