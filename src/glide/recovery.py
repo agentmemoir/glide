@@ -142,7 +142,10 @@ def restore(
     if pending is not None:
         replayed = replay(run, pending, transcript, events)
         run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
-        if resumed.get("rerun") != current or pending["step"] == current:
+        if not rerun:
+            return replayed
+        if pending["step"] == current:
+            del resumed["rerun"]  # So drive gives the recorded visit no exemption.
             return replayed
         # --from-step named another step: the commit is recorded, then that one runs.
         run.reframe = False
