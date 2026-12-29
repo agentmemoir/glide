@@ -58,7 +58,7 @@ Review answers come from the code, not from its comments. In the areas SIG, EXE,
 | Input | Required | Meaning |
 |---|---|---|
 | `COMMIT` | Yes | Full SHA of the commit under audit, on `origin/main`. Take the head commit of the newest successful run of `ci.yml`: `gh run list --workflow ci.yml --branch main --status success --limit 1 --json headSha,databaseId`. |
-| `BASE` | Yes | `COMMIT` of the last audit made with this file. On the first run, the commit that `git rev-list -1 --first-parent --before='30 days ago' origin/main` prints, because glide has no release. |
+| `BASE` | Yes | `COMMIT` of the last audit made with this file. On the first run, the commit that `git rev-list -1 --first-parent --before='30 days ago' origin/main` prints, because no audit has been made with this file yet. |
 | `RUN_DATE` | Yes | `yyyy-mm-dd`. |
 | `REPORT_DIR` | Yes | A directory outside the repository. |
 | `AREAS` | No | Area codes from section 5. Default: all. An area left out is reported as `not checked`. |
@@ -403,7 +403,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | DOC-04 | Review | Does the code do what the pages about hooks and about the ledger promise? | `docs/hooks.md`, `docs/ledger.md` with the EXE and REC rows |
 | DOC-05 | Review | Do the other documents promise no protection that the code does not have? | `README.md`, `docs/running.md`, `docs/cli.md`, `docs/pipeline-format.md`, `docs/stage-format.md`, `docs/result-json.md`, `docs/worker-contract.md`, `docs/adding-a-harness.md`, `docs/harnesses.md`, `docs/troubleshooting.md`, `docs/install.md`, `docs/philosophy-eval.md` |
 | DOC-06 | Test | The example pipeline loads, and the documents name every key, hook point, agent and exit code of the code. | `test_shipped_example.py` |
-| DOC-07 | Test | The `README.md` says that the install from the package index needs the first release, and it names the Python versions that CI runs. | `test_readme_install.py` |
+| DOC-07 | Test | The `README.md` names the install from the `v0.1.0` GitHub tag, and it names the Python versions that CI runs. | `test_readme_install.py` |
 | DOC-08 | Review | Do `CONTRIBUTING.md` and the `Makefile` describe the checks that CI runs? | `CONTRIBUTING.md`, `Makefile`, `.github/workflows/ci.yml` |
 
 ## 6. Coverage
@@ -421,7 +421,7 @@ In each area the checks look at four things. `not checked` stands where no check
 | Secrets in prompts, logs and child processes (SEC) | SEC-01, SEC-04 | SEC-02, SEC-03, SEC-07 | SEC-06, SEC-08 | SEC-05, SCN-02 |
 | State, several processes and crashes (REC) | REC-01, REC-03, REC-05, REC-07 | REC-02 | REC-04, REC-06, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, REC-14, REC-15 | `not checked`: no tool here judges a record |
 | Limits (RES) | `not checked`: a limit holds for everyone | RES-01, RES-03, RES-06 | RES-02, RES-04, RES-05, RES-07, RES-08, RES-09, RES-10 | SCN-01 |
-| Supply chain, CI and repository settings (SUP, GOV, SCN) | SUP-07, SUP-08, SUP-12, GOV-01, GOV-02, GOV-03, GOV-04, GOV-10, GOV-11 | SUP-06 | SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-09, SUP-10, SUP-11, GOV-05, GOV-06, GOV-08 | GOV-07, GOV-09, SCN-04, SCN-06. A release is `not checked`: glide has none (LIM-13) |
+| Supply chain, CI and repository settings (SUP, GOV, SCN) | SUP-07, SUP-08, SUP-12, GOV-01, GOV-02, GOV-03, GOV-04, GOV-10, GOV-11 | SUP-06 | SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-09, SUP-10, SUP-11, GOV-05, GOV-06, GOV-08 | GOV-07, GOV-09, SCN-04, SCN-06. A release is `not checked` (LIM-13) |
 | Documents match the code (DOC) | DOC-03 | DOC-01, DOC-06, DOC-07 | DOC-02, DOC-04, DOC-05, DOC-08 | `not checked`: a tool reads the prose, not its facts |
 
 The INV and TST rows serve every other area too: they show that the evidence is for this commit and that it is whole.
@@ -478,7 +478,7 @@ A pass shows that a named protection was in place at `COMMIT` and gave the state
 | LIM-10 | Two runs in every possible order. | The tests run the orders that someone thought of |
 | LIM-11 | That the libraries, the actions, the tools of CI and the agent programs are honest and free of defects. | A checksum shows that a file is the expected one, not its quality |
 | LIM-12 | That no library has a vulnerability. | A scanner knows only published ones, and only for the libraries it is told about (SCN-06) |
-| LIM-13 | Anything about a release. | glide has no release and no release workflow. The first one needs rows for its steps, its signer and its files |
+| LIM-13 | Anything about a release. | The `v0.1.0` release is a GitHub tag and release only: there is no package index upload, no signer and no uploaded files, and no workflow makes a release. The audit does not check the release, except that GOV-04 checks the ruleset of its tag. |
 | LIM-14 | Any setting before or after the moment it was read. | An administrator can change it at any time |
 | LIM-15 | That a reader saw everything. | A Review check depends on who reads. The second reader makes a mistake less likely, not impossible |
 
