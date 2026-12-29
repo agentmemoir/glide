@@ -13,7 +13,9 @@ strictly more trustworthy than the next.
    durable and the advancement is not, so the routing is re-derived from the
    ledger rather than by running the harness again.
 3. **The resume snapshot alone.** Its ledger is re-proven against the current state
-   first.
+   first. A snapshot that names an end state is trusted only when a ledger entry
+   routes to that end state at the snapshot's visit count, see
+   :func:`glide.resumecheck.ledger_routes_to_end`.
 
 On every path, a step starts only when each step that all paths to it pass has a
 completion record. See :func:`glide.dominate.require_predecessors`.
@@ -49,6 +51,7 @@ from glide.repair import (
     retry_step,
     set_aside_marker,
 )
+from glide.resumecheck import ledger_routes_to_end
 from glide.routelog import open_exempt_visit, result, write_resume
 from glide.scratch import _clean_step_scratch
 
@@ -87,7 +90,10 @@ def restore(
         snapshot.get("current") not in run.steps
         and snapshot.get("current") not in pipe.ends
     ):
-        raise Fail("resume.json is corrupt or its step resolves nowhere")
+        raise Fail(
+            "resume.json is corrupt or its step resolves nowhere; to go on, run "
+            "with --fresh to start over"
+        )
     resumed = snapshot
     run.outputs = dict(resumed.get("outputs", {}))
     run.visits = {str(k): int(v) for k, v in dict(resumed.get("visits", {})).items()}
@@ -102,8 +108,12 @@ def restore(
         # that routes here must prove the run got there.
         proven_pending(run, current)
         verify_ledger(run, run.outputs, None, may_unpin=None)
-        if _ledger_routes_to_end(run, current) is None:
-            raise Fail(f"resume names end state {current!r}, no routed ledger entry")
+        if ledger_routes_to_end(run, current) is None:
+            raise Fail(
+                f"resume names end state {current!r}, no routed ledger entry; to go "
+                "on, run with --from-step STEP for the step that routes to it, or "
+                "with --fresh to start over"
+            )
         return result(run, current, transcript, events)
 
     rerun = resumed.get("rerun") == current
@@ -183,7 +193,11 @@ def restore(
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
             return current
-        raise Fail(f"ledger proves {current!r} completed but records no valid route")
+        raise Fail(
+            f"ledger proves {current!r} completed but records no valid route; to go "
+            f"on, run with --from-step {current} to run it again, or with --fresh "
+            "to start over"
+        )
     verify_ledger(run, run.outputs, current, may_unpin=resumed.get("may_unpin"))
     if rerun:
         return current
@@ -193,35 +207,6 @@ def restore(
         outcome["repair"] = record
         return outcome
     return current
-
-
-def _ledger_routes_to_end(run: Any, end: str) -> str | None:
-    """Return a step whose ledger entry records a route into an end state.
-
-    Args:
-        run: The run being driven.
-        end: The end state a resume snapshot names.
-
-    Returns:
-        The step id of an entry that routes to *end* and still proves, or
-        ``None`` when no entry does, so the ledger cannot evidence the state.
-
-    Raises:
-        Fail: An entry that routes to *end* is malformed, tampered, or changed.
-    """
-    ledger = load_ledger(run.run_dir)
-    if ledger is None:
-        return None
-    for sid in ledger["order"]:
-        if not isinstance(sid, str) or sid not in ledger["steps"]:
-            continue
-        entry = maybe_record(ledger["steps"][sid])
-        if entry is None or entry.get("routed_to") != end:
-            continue
-        attempt = run.prove_authority(sid)
-        if attempt is not None and output_matches(attempt, run.outputs.get(sid, "")):
-            return sid
-    return None
 
 
 def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
@@ -237,7 +222,10 @@ def check_resume_shape(run: Any, resumed: dict[str, Any], path: Path) -> None:
     """
     current = resumed.get("current")
     if not isinstance(current, str) or current not in (*run.steps, *run.pipe.ends):
-        raise Fail(f"resume.json names no known step: {path}")
+        raise Fail(
+            f"resume.json names no known step: {path}; to go on, run with --fresh "
+            "to start over"
+        )
     check_resume_fields(resumed, "resume.json", path)
 
 

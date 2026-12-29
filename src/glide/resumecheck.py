@@ -14,10 +14,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from glide.authority import load_ledger
+from glide.authority import load_ledger, output_matches
 from glide.commit import resume_outputs
 from glide.jsonio import maybe_record
 from glide.ledger import verify_ledger
+from glide.outcomerecord import BLOCKED
 from glide.planstore import hold_saved_plan
 
 
@@ -54,13 +55,64 @@ def end_verdict(run: Any, end: str) -> str:
         end: The end state the resume snapshot names.
 
     Returns:
-        ``ended`` only when a ledger entry routes to *end*, else ``unproven``.
+        ``ended`` when a ledger entry routes to *end* at the snapshot's visit, else
+        ``unproven``. A ``blocked`` end names the step that ``--from-step`` runs.
     """
     ledger = load_ledger(run.run_dir) or {"steps": {}}
-    for entry in ledger["steps"].values():
-        if (maybe_record(entry) or {}).get("routed_to") == end:
+    for sid, entry in ledger["steps"].items():
+        if _routed_at_visit(run, sid, maybe_record(entry) or {}, end):
+            if end == BLOCKED:
+                return f"blocked (run with --from-step {sid} to run it again)"
             return "ended (at an end state; no step left to run)"
     return "unproven (no ledger entry routes to this end state; the resume stops)"
 
 
-__all__ = ["end_verdict", "verify_resume"]
+def ledger_routes_to_end(run: Any, end: str) -> str | None:
+    """Return a step whose ledger entry records a route into an end state.
+
+    Args:
+        run: The run being driven.
+        end: The end state a resume snapshot names.
+
+    Returns:
+        The step id of an entry that routes to *end* at the snapshot's visit and
+        still proves, or ``None`` when no entry does, so the ledger cannot evidence
+        the state.
+
+    Raises:
+        Fail: An entry that routes to *end* is malformed, tampered, or changed.
+    """
+    ledger = load_ledger(run.run_dir)
+    if ledger is None:
+        return None
+    for sid in ledger["order"]:
+        if not isinstance(sid, str) or sid not in ledger["steps"]:
+            continue
+        entry = maybe_record(ledger["steps"][sid])
+        if entry is None or not _routed_at_visit(run, sid, entry, end):
+            continue
+        attempt = run.prove_authority(sid)
+        if attempt is not None and output_matches(attempt, run.outputs.get(sid, "")):
+            return sid
+    return None
+
+
+def _routed_at_visit(run: Any, sid: str, entry: dict[str, Any], end: str) -> bool:
+    """Whether an entry routes to *end* and was recorded at the snapshot's visit.
+
+    An entry left by an earlier visit of its step is not the route the snapshot
+    holds. :func:`glide.recovery.already_completed` applies the same rule to a step.
+
+    Args:
+        run: The run, with the snapshot's visit counts.
+        sid: The step the entry belongs to.
+        entry: The ledger entry.
+        end: The end state the snapshot names.
+
+    Returns:
+        Whether the entry proves the route to *end* for this visit.
+    """
+    return entry.get("routed_to") == end and entry.get("visits") == run.visits.get(sid)
+
+
+__all__ = ["end_verdict", "ledger_routes_to_end", "verify_resume"]

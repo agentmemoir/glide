@@ -16,7 +16,7 @@ The payload answers one question: **what happened.** Its `state` says which shap
 |---|---|---|
 | a terminal state name | the run reached an end | `run_id`, `transcript`, `events`, `hooks` |
 | `advanced` | `--mark-done` moved the run on | `run_id`, `advanced_to`, `transcript`, `events`, `hooks` |
-| `blocked` | a `*_BLOCKED` signal, or `--mark-done` at a blocked target | `run_id`, `transcript`, `events`, `hooks` |
+| `blocked` | a `*_BLOCKED` signal, an edge, skip, `end` or `on_exhausted` that names `blocked`, or `--mark-done` at a blocked target | `run_id`, `transcript`, `events`, `hooks` |
 | `repair_pending` | a resume repaired a missing completion record and launched nothing | `run_id`, `transcript`, `events`, `hooks` |
 | `dry_run` | `--dry-run` validated and rendered | `steps` |
 | `config_error` | the run could not start | `error`, and `hook_point`/`hook_exit` on a hook failure |

@@ -77,7 +77,7 @@ A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: 
 
 **Completed.** The signal matched and the run routed onward.
 
-**Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's output and visits are saved, nothing is consumed, and the operator can fix the blocker and continue. Blocked is the *resumable* non-success: the resume state is kept. The signal is read from the run log; a `*_BLOCKED` word on the console capture, or in echoed tool output, does not end the run.
+**Blocked.** Any `*_BLOCKED: <reason>` signal ends the run from any step. The step's output and visits are saved, nothing is consumed, and the operator can fix the blocker and continue. Blocked is the *resumable* non-success: the resume state is kept. The signal is read from the run log; a `*_BLOCKED` word on the console capture, or in echoed tool output, does not end the run. An edge, a skip, an `end` or an `on_exhausted` that names `blocked` ends the run blocked in the same way, and its step runs again on resume. A resume that finds a run left blocked by an earlier checkout names the step that `--from-step` runs.
 
 **Exhausted.** A loop reached its `max_rounds` and ended at its `on_exhausted` state. A cap with no `on_exhausted` is a config error rather than a silent continue. The error names the two ways on: `--mark-done STEP SIGNAL --force` accepts the work the step did, and `--from-step STEP` runs the step again.
 
