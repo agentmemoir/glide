@@ -38,6 +38,7 @@ from glide.commit import (
 )
 from glide.dominate import require_predecessors
 from glide.errors import Fail, UnusableFile
+from glide.examine import exists, is_file
 from glide.jsonio import maybe_record, read_json, require_mapping
 from glide.ledger import verify_ledger
 from glide.nofollow import nofollow
@@ -46,7 +47,6 @@ from glide.routelog import commit, transcript_row
 from glide.runlog import latest_run_log, log_text
 from glide.signals import clean_line, find_signal, is_blocked, signal_head
 
-# The resume state file.
 RESUME_FILENAME = "resume.json"
 
 
@@ -104,7 +104,7 @@ def mark_done(
 
     when = list(step["when"]) if "when" in step else None
     task_path = _task_path(run, step_id, log_path)
-    if task_path.exists():
+    if exists(task_path, "--mark-done: task file"):
         read_task_file(task_path, step_id)  # A later step may bind this text.
     append_signal(log_path, line)
     text = log_text(log_path.read_bytes())
@@ -231,7 +231,7 @@ def _load_resume(run: Any, step_id: str) -> dict[str, Any]:
         Fail: There is no resume state, it is unusable, or it is at another step.
     """
     path = Path(run.run_dir) / RESUME_FILENAME
-    if not path.is_file():
+    if not is_file(path, "--mark-done: resume state"):
         raise Fail(f"--mark-done: no resume state at {path}")
     resumed = require_mapping(
         read_json(path), "resume.json", f"resume.json is not a mapping: {path}"

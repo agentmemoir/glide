@@ -26,6 +26,7 @@ from typing import Any
 
 from glide.authority import LEDGER_FILENAME
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.jsonio import maybe_record, read_json, write_json_atomic
 
 # Best-effort evidence gathering. A run outside a repository simply has no commit
@@ -77,7 +78,7 @@ def repin_head(run: Any, reason: object) -> dict[str, Any]:
     """
     run_dir = Path(run.run_dir)
     ledger_path = run_dir / LEDGER_FILENAME
-    if not ledger_path.is_file():
+    if not is_file(ledger_path, "repin: ledger"):
         raise Fail("repin: no ledger.json in the run directory")
     if not isinstance(reason, str) or not reason.strip():
         raise Fail("repin: --repin-reason is required and must say why HEAD moved")

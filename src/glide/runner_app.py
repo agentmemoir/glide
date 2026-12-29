@@ -33,6 +33,7 @@ from glide.cliparse import (
     note,
 )
 from glide.errors import Aborted, Fail
+from glide.examine import is_file
 from glide.harness.registry import harness_lookup
 from glide.interruptsig import interrupt_on_signals
 from glide.migration import audit, migrate
@@ -261,8 +262,7 @@ def _check_resumed_map(run: Run, resumed: dict[str, Any] | None, replan: bool) -
     """
     if resumed is None or replan:
         return
-    path = plan_path(run.run_dir)
-    if path is not None and not path.is_file():
+    if (path := plan_path(run.run_dir)) and not is_file(path, "harness plan"):
         raise Fail(
             f"plan: fix {path}: harness map is missing; add --replan to re-decide"
         )
@@ -281,7 +281,7 @@ def _plan_file_exists(run: Run) -> bool:
         Whether the plan file exists.
     """
     path = plan_path(run.run_dir)
-    return path is not None and path.is_file()
+    return path is not None and is_file(path, "harness plan")
 
 
 def _decide_preserved(

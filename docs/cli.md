@@ -55,7 +55,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--migrate-ledger` | Backfill deterministic ledger task pointers. |
 | `--repin-head` | Re-point every ledger entry's commit at the current commit. |
 | `--repin-reason TEXT` | Why the commit moved. Required with `--repin-head`. |
-| `--hooks-override PATH` | Host-local hook override file to read instead of the default. |
+| `--hooks-override PATH` | Host-local hook override file to read instead of the default. A path that names no file is a `config_error`. |
 
 The ledger flags—`--audit-ledger`, `--migrate-ledger`, `--repin-head`—are covered in `ledger.md`. Hooks are covered in `hooks.md`.
 

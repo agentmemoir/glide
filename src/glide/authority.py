@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail, UnusableFile
+from glide.examine import is_file
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -286,7 +287,7 @@ def _verify_task_file(run_dir: Path, step_id: str, entry: dict[str, Any]) -> Non
     match = TASK_NAME_RE.fullmatch(path.name)
     if match is None or match.group("step") != step_id:
         raise Fail(f"ledger task_file for {step_id!r} has the wrong name")
-    if not path.is_file():
+    if not is_file(path, f"ledger task_file for {step_id!r}"):
         raise Fail(f"ledger task_file for {step_id!r} is missing: {path.name}")
     expected = entry.get("task_sha256")
     if not isinstance(expected, str) or not expected:

@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.nudge import touch_activity
 from glide.procgroup import KILL_SIGNAL, descendants, remaining, send, wait_gone
 from glide.quiet import QUIET_S, nudge_log, wanted_signal
@@ -245,7 +246,7 @@ def run_plain(
     except OSError as err:
         raise Fail(f"harness {cmd[0]} could not start ({err})") from err
     poll_loop(proc, log_path, when, nonce, lambda: 0)
-    if not log_path.is_file():
+    if not is_file(log_path, "run log"):
         # No log and no terminal is the common shape here: several harness CLIs
         # refuse to start without a TTY and exit before writing anything. The
         # bare "agent never wrote it" would send the operator looking for a stuck

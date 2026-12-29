@@ -6,8 +6,10 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- A `--hooks-override` path that names no file, also an empty one, ends the command with a config error, instead of running without the override. ([#269](https://github.com/agentmemoir/glide/issues/269))
+- A file of the run directory that cannot be examined ends the command with a config error that names it, on every supported Python version. Before, Python 3.14 read it as missing, so a completion could be recorded without an artifact pin and a `snapshot` copy could be skipped. `selftest` refuses a `harnesses.json` that is not a regular file. ([#269](https://github.com/agentmemoir/glide/issues/269))
+- The resume assessment says `pending` while a crash journal waits and `complete` for a step the ledger proves, instead of `ended`, `fresh` or `resumable`. ([#269](https://github.com/agentmemoir/glide/issues/269))
 - A refused `--mark-done` or `--repin-head` on a blocked or `repair_pending` run leaves `result.json` as it was, instead of recording `failed`. ([#259](https://github.com/agentmemoir/glide/issues/259), [#283](https://github.com/agentmemoir/glide/pull/283))
-
 - A resume after a later visit of a step rewrote or removed its `require_file` and did not finish (interrupted, or a `*_BLOCKED` signal) runs the step again, instead of stopping with a config error that says the artifact changed since completion. `--from-step` and `--mark-done` that name that step go on too. ([#264](https://github.com/agentmemoir/glide/issues/264), [#278](https://github.com/agentmemoir/glide/pull/278))
 - A crash journal of a blocked end resumes only at its own step. A ledger-held journal that names another step is refused and kept, and any other such journal is dropped with one note. ([#250](https://github.com/agentmemoir/glide/issues/250), [#282](https://github.com/agentmemoir/glide/pull/282))
 - A resume no longer drops the crash journal of a completion that `ledger.json` already records when the step's task file differs from the recorded one. A task file edited during the visit or before `--mark-done` keeps the recorded completion, and a resume refused for a later edit goes on once the file is restored. ([#265](https://github.com/agentmemoir/glide/issues/265), [#280](https://github.com/agentmemoir/glide/pull/280))
