@@ -13,7 +13,8 @@ The record always carries:
 * ``state``: ``done``, ``failed``, ``blocked``, or ``repair_pending``.
 * ``step``: the step the outcome concerns, when one is known.
 * ``next``: where the run goes: the end state for a terminal outcome, the
-  repaired step for a repair pause, and ``null`` for a blocked run.
+  step to resume for a blocked run or a repair pause, and ``null`` for an
+  engine failure with no router result.
 * ``reason``: the completing signal, the blocked line, or the repair error;
   ``null`` when nothing recorded one.
 * ``via`` and ``repaired_at``: the completion provenance, when an entry has it.
