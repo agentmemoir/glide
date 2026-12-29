@@ -14,6 +14,32 @@ from pathlib import Path
 from glide.errors import Fail
 
 
+def _mode(path: Path, label: str) -> int | None:
+    """Return the mode of what a path names, or ``None`` when nothing is there."""
+    try:
+        return path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return None
+    except OSError as err:
+        raise Fail(f"{label}: cannot examine {path} ({err})") from err
+
+
+def exists(path: Path, label: str) -> bool:
+    """Report whether a path names anything, without guessing.
+
+    Args:
+        path: The path to examine.
+        label: What the path is, used in the error message.
+
+    Returns:
+        ``True`` when something is there.
+
+    Raises:
+        Fail: The path cannot be examined.
+    """
+    return _mode(path, label) is not None
+
+
 def is_file(path: Path, label: str) -> bool:
     """Report whether a path names a regular file, without guessing.
 
@@ -27,12 +53,8 @@ def is_file(path: Path, label: str) -> bool:
     Raises:
         Fail: The path cannot be examined.
     """
-    try:
-        return stat.S_ISREG(path.stat().st_mode)
-    except (FileNotFoundError, NotADirectoryError, ValueError):
-        return False
-    except OSError as err:
-        raise Fail(f"{label}: cannot examine {path} ({err})") from err
+    mode = _mode(path, label)
+    return mode is not None and stat.S_ISREG(mode)
 
 
 def refuse_nul_path(text: str, label: str) -> None:
@@ -52,4 +74,4 @@ def refuse_nul_path(text: str, label: str) -> None:
         raise Fail(f"{label} holds a NUL character, which the OS rejects")
 
 
-__all__ = ["is_file", "refuse_nul_path"]
+__all__ = ["exists", "is_file", "refuse_nul_path"]

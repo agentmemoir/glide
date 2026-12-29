@@ -30,6 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from glide.examine import is_file
 from glide.harness.overlay import Overlay
 from glide.harness.registry import binary_for, harness_lookup, is_harness_available
 from glide.planstore import plan_path
@@ -152,7 +153,7 @@ class HarnessLookup:
     def mark_plan_stat(self) -> None:
         """Record the plan file's identity, so a later round re-reads on change."""
         path = plan_path(self.run_dir)
-        if path is None or not path.is_file():
+        if path is None or not is_file(path, "harness plan"):
             self.plan_stat = None
             return
         stat = path.stat()
@@ -182,7 +183,7 @@ class HarnessLookup:
         from glide.planstore import load_plan, plan_path
 
         path = plan_path(self.run_dir)
-        if path is None or not path.is_file():
+        if path is None or not is_file(path, "harness plan"):
             return
         stat = path.stat()
         identity = (stat.st_mtime_ns, stat.st_size)

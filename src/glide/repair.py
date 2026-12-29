@@ -38,6 +38,7 @@ from typing import Any
 from glide.authority import NONCE_MARKER, load_ledger, task_files
 from glide.cliparse import note
 from glide.errors import Fail, HookFailure, LoopCapUnrouted, UnusableFile
+from glide.examine import is_file
 from glide.jsonio import (
     maybe_record,
     read_json,
@@ -257,7 +258,7 @@ def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
             candidate = require_inside(run.run_dir, required, "required artifact")
         except Fail:
             return None
-        if not candidate.is_file():
+        if not is_file(candidate, "required artifact"):
             return None
     return {
         "signal": signal,

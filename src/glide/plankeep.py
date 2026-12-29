@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.jsonio import read_json, write_bytes_atomic
 from glide.planstore import PLAN_FILENAME, driver_path, plan_path
 
@@ -155,7 +156,9 @@ def repair_staged_plan(run_dir: Path | None) -> bytes | None:
         return None
     path = plan_path(run_dir)
     stage = staged_path(run_dir)
-    if path is None or (path.is_file() and (_plan_ok(path) or not _plan_ok(stage))):
+    if path is None or (
+        is_file(path, "harness plan") and (_plan_ok(path) or not _plan_ok(stage))
+    ):
         return None
     try:
         data = stage.read_bytes()

@@ -37,6 +37,7 @@ from glide.commit import (
 )
 from glide.dominate import require_predecessors
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.journalproof import holds_journal, proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
 from glide.ledger import verify_ledger
@@ -121,16 +122,18 @@ def restore(
         if not isinstance(task_file, str) or not task_file:
             mismatch = True
         else:
+            label = f"resume task_file for {current!r}"
             try:
-                candidate = require_inside(
-                    run.run_dir, task_file, f"resume task_file for {current!r}"
-                )
-                if not candidate.is_file():
-                    mismatch = True
-                else:
-                    mismatch = sha_file(candidate) != expected_sha
+                candidate = require_inside(run.run_dir, task_file, label)
             except Fail:
-                mismatch = True
+                candidate = None
+            # Outside the handlers: a file that cannot be examined stops the resume.
+            mismatch = candidate is None or not is_file(candidate, label)
+            if candidate is not None and not mismatch:
+                try:
+                    mismatch = sha_file(candidate) != expected_sha
+                except Fail:
+                    mismatch = True
         # A journal the ledger holds is replayed below, not cleared as abandoned.
         if mismatch and not holds_journal(run, current):
             ledger = load_ledger(run.run_dir) or {}

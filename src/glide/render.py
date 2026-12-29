@@ -31,6 +31,7 @@ from glide.authority import (
     strip_nonce_footer,
 )
 from glide.errors import Fail
+from glide.examine import is_file
 from glide.jsonio import sha_str
 from glide.stage import HARNESS_TOKEN, TOKEN_RE
 
@@ -231,7 +232,7 @@ def resume_frame(run: Any, step_id: str) -> str:
     required = run.steps[step_id].get("require_file")
     if required:
         path = run.run_dir / required
-        if path.is_file() and path.stat().st_size > 0:
+        if is_file(path, "require_file") and path.stat().st_size > 0:
             lines.append(
                 f"- Expected artifact {required}: PRESENT "
                 f"({path.stat().st_size} bytes) — build on it."

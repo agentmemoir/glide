@@ -32,7 +32,7 @@ from glide.makedir import make_dir
 from glide.nesting import parse_json
 from glide.recovery import check_resume_shape
 from glide.refusal import RefusedStart
-from glide.resumecheck import end_verdict, verify_resume
+from glide.resumecheck import end_verdict, settled_verdict, verify_resume
 from glide.rotation import load_rotation
 from glide.run import Run
 from glide.rundir import RUN_MARKERS
@@ -66,7 +66,7 @@ def guard_finished(run: Run, fresh: bool) -> None:
         RefusedStart: The run's terminal marker cannot be read.
     """
     marker = run.run_dir / RESULT_FILENAME
-    if not marker.is_file() or fresh:
+    if fresh or not is_file(marker, "result marker"):
         return
     try:
         decoded = parse_json(marker.read_text())
@@ -106,9 +106,9 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     wanted = getattr(args, "resume", False) or want_from
     if getattr(args, "fresh", False) and not wanted:
         return None
-    if not (wanted or path.is_file()):
+    if not (wanted or is_file(path, "resume state")):
         return None
-    if not path.is_file():
+    if not is_file(path, "resume state"):
         raise Fail(f"no resume state at {path} (nothing to continue)")
     decoded = read_json(path, absent_ok=False)
     resumed = require_mapping(
@@ -124,11 +124,9 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         rebase_on_step(run, resumed, want_from)
     elif resumed["current"] in run.steps:
         require_predecessors(run, resumed["current"], "resume at")
-    note(
-        json.dumps(
-            {"resuming": resumed["current"], **assess(run, resumed.get("current"))}
-        )
-    )
+    report = assess(run, resumed["current"])
+    report["verdict"] = settled_verdict(run, resumed) or report["verdict"]
+    note(json.dumps({"resuming": resumed["current"], **report}))
     return resumed
 
 
