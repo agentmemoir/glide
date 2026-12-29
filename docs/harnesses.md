@@ -24,7 +24,7 @@ cmd:deepseek/deepseek-v4-flash@max
 | `cmd` | `cmd` | Command Code; native catalog only. |
 | `claude` | `claude` | Interactive by default; `-p/--print` is headless and never used. |
 | `cline` | `cline` | Interactive TUI via `-i`; headless act-mode is never used. |
-| `codex` | `codex` | Interactive TUI; model and effort injected as config; `exec` is never used. |
+| `codex` | `codex` | Interactive TUI; model and effort injected as config; `exec` never runs a step. |
 
 A present but unknown `@effort` is a config error. Known efforts are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. An unrecognised effort would otherwise reach the CLI as a typo and fail much later, mid-step.
 
@@ -36,7 +36,7 @@ A nonzero harness exit therefore does **not** fail a step when the run log carri
 
 ## The Harness Receives a Pointer, Not the Prompt
 
-Every adapter passes a short pointer to the task file, which the harness reads first. That keeps the invocation argument list small, keeps the prompt in one reviewable file, and means a resumed or re-rendered task does not change how the CLI was called.
+Every adapter except `hermes` passes a short pointer to the task file, which the harness reads first. `hermes` gets the task file itself as its `--query-file`. That keeps the invocation argument list small, keeps the prompt in one reviewable file, and means a resumed or re-rendered task does not change how the CLI was called.
 
 The pointer restates the run-log contract, because an agent that summarised in chat may believe it is finished. Chat text alone never counts.
 
@@ -66,13 +66,13 @@ The root TUI has no `--model` or `--agent` flag, so the model and the stage's ef
 
 The engine records what each step cost for `opencode` and `cmd`, the two CLIs that keep their own usage records. `agy`, `cursor`, `hermes`, `claude`, `cline`, and `codex` are recorded as unsupported rather than as zero, so a missing number is never mistaken for a free call. A hermes step keeps the CLI-produced usage-file path in its event; an unsupported usage record never clears it.
 
-Usage is read after a step finishes, including a failed or interrupted attempt, and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one JSON object per attempt holding the per-call list and its total. A failed step still writes its usage file even though it has no event. Nothing about a step's verdict depends on it: an unreadable record, a CLI with no reader, and a moved storage layout all leave the step's own result untouched.
+Usage is read after a step finishes, including a failed attempt, and appended to `<step-id>-usage-r<attempt>.jsonl` in the run directory, one JSON object per attempt holding the per-call list and its total. An attempt stopped by Ctrl-C or a signal is not read. A failed step still writes its usage file even though it has no event. Nothing about a step's verdict depends on it: an unreadable record, a CLI with no reader, and a moved storage layout all leave the step's own result untouched.
 
-`opencode` has no name flag for a new session, so its record is found by working directory plus the moment the step began. The listing scopes by repository rather than by directory, so the directory filter is the engine's own: only entries whose `directory` names this step's directory are considered. `cmd` sessions are launched with a unique `-n glide-<step>-r<attempt>` display name and looked up by that name first; the transcript header's `cwd` and `timestamp` plus the step's start moment are the fallback. In both paths only the newest matching candidate is read, the whole read shares a wall-clock deadline, and an empty newest match stays empty rather than becoming a neighbour's numbers.
+`opencode` has no name flag for a new session, so its record is found by working directory plus the moment the step began. The listing scopes by repository rather than by directory, so the directory filter is the engine's own: only entries whose `directory` names this step's directory are considered. `cmd` sessions are launched with a unique `-n glide-<step>-r<attempt>-<suffix>` display name, where the suffix comes from the attempt's nonce, and looked up by that name first; the transcript header's `cwd` and `timestamp` plus the step's start moment are the fallback. In both paths only the newest matching candidate is read, the whole read shares a wall-clock deadline, and an empty newest match stays empty rather than becoming a neighbour's numbers.
 
 ### `cmd` (Command Code)
 
-Never `-p`: a headless run would exit before writing its signal. `--trust` skips the project trust prompt, `--yolo` auto-approves permissions, and the pointer is the positional initial message so it comes last.
+A step never uses `-p`: a headless run would exit before writing its signal. `--trust` skips the project trust prompt, `--yolo` auto-approves permissions, and the pointer is the positional initial message so it comes last.
 
 `cmd` entries name **native catalog models only**, spelled as `cmd --list-models` lists them and matched case-insensitively. opencode's provider and model aliases never apply here, and a custom provider id must not appear in a stage file.
 
@@ -92,7 +92,7 @@ The default is a one-shot act-mode run that exits when the turn goes idle, so `-
 
 ### `codex`
 
-Running `codex` with no subcommand launches the interactive TUI; its headless form is `codex exec` and is deliberately never used, because it would exit as soon as the turn goes idle and drop the stage's signal. `--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`) auto-approves every permission and disables the sandbox.
+Running `codex` with no subcommand launches the interactive TUI; its headless form is `codex exec` and is deliberately never used to run a step, because it would exit as soon as the turn goes idle and drop the stage's signal. `selftest --live` uses it for its one-word probe. `--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`) auto-approves every permission and disables the sandbox.
 
 The TUI has no reasoning-effort flag and no separate provider flag, so the provider and the effort ride as `-c` config overrides: `provider/model` becomes `-c model_provider=<provider> -m <model>`, and an effort adds `-c model_reasoning_effort=<effort>`. A `-c` value that does not parse as TOML is taken as a bare string, so neither override needs quoting. The pointer is the positional prompt, so it comes last.
 
@@ -128,7 +128,7 @@ A stage declaring several ids rotates across them, but **within one invocation t
 
 So the map is decided before each invocation starts and written to `<run_dir>/harnesses.json`. Two producers, one outcome: the engine decides from the rotation order, or you pick each stage's slot with `--customize-harness`. Downstream nothing can tell the difference.
 
-You can also edit `harnesses.json` by hand at any time — before a run, while it runs, and between rounds. The saved `harness` string is the authority: an edit of that one field is enough, and it takes effect at the next step boundary — the next invocation, the next round, or the next resume. The engine never writes over your edit: it saves the map only for a new run, an explicit `--customize-harness`, or a `--fresh` decision, and every save also writes `harnesses.driver.json`, a snapshot of the engine's own last write beside the map.
+You can also edit `harnesses.json` by hand at any time — before a run, while it runs, and between rounds. The saved `harness` string is the authority: an edit of that one field is enough, and it takes effect at the next step boundary — the next invocation, the next round, or the next resume. The engine never writes over your edit: it saves the map only for a new run, an explicit `--customize-harness` or `--replan`, or a `--fresh` decision, and every save also writes `harnesses.driver.json`, a snapshot of the engine's own last write beside the map.
 
 The saved plan is fail-closed. Bad JSON, a wrong shape, or a map missing on a resume stops the run with one line naming the exact fix: `fix <run_dir>/harnesses.json: <error>`. `--replan` is the documented way to re-decide the map. A missing CLI for the saved choice stops with `install <binary>`. An unknown harness id, or an unknown effort, warns once and holds the last good harness — the entry the engine last read, else its own last write — and never re-decides from the rotation order. With no last good harness to hold — no earlier entry in this process and no sidecar snapshot — the run stops with one line naming the file, the step, and the id: `fix <run_dir>/harnesses.json: unknown harness id <id> for step <step>`. An entry left without a usable harness string warns once and is re-decided from the rotation order. A known harness id that neither the stage file nor the harness overlay lists for the step stops the run before the step starts, because the map picks from the declared harnesses and never adds one. To use such a harness, add its id to the `harness` list in the step's stage file, or to `stages.<step>` in the [harness overlay](#per-machine-harness-overlay), and resume.
 

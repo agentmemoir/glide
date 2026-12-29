@@ -42,7 +42,7 @@ Shared by `run`, `selftest`, and `doctor`.
 | `--input KEY=VALUE` | Set a declared input; repeatable. |
 | `--repo DIR` | Working directory the run executes against. Defaults to the current directory. |
 | `--run-root DIR` | Folder that holds `run_dir` and `state_dir`, for a run whose repository is another folder, such as a linked worktree. `run` and `selftest` only. See below. |
-| `--dry-run` | Validate and print every prompt. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
+| `--dry-run` | Validate and print each prompt's size and task file path. Invokes nothing and saves nothing, but it still resolves the harness plan, so at least one listed CLI must be on PATH. |
 | `--show-prompts` | With `--dry-run`, print the full rendered prompts on stderr. The payload is unchanged. |
 | `--resume` | Continue a saved run from `resume.json`. |
 | `--from-step STEP` | Resume at `STEP`, and only after proving every dominator of it completed. If a crash journal for `STEP` is replayed, its commit is recorded and the run continues at the step it routes to, so `STEP` does not run again. |
