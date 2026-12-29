@@ -108,7 +108,7 @@ def execute(run: Run, args: Any, *, dry_run: bool = False) -> int:
         return EXIT_CONFIG
     except Fail as err:
         if not dry_run:
-            write_failed_outcome(run, err)
+            write_failed_outcome(run, err, started=getattr(args, "started", False))
         emit(config_error_payload(err))
         return EXIT_CONFIG
 
@@ -221,6 +221,7 @@ def live(run: Run, args: Any) -> int:
 
     from glide.invoke import invoke
 
+    args.started = True  # from here on, a failure is the engine's, not a refusal
     outcome = drive(run, run.pipe, invoke, resumed, lookup=_lookup())
     state = str(outcome["state"])
     if state == REPAIR_PENDING:
