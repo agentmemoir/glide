@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -255,6 +256,34 @@ def command_hash(argv: Argv) -> str:
     return hashlib.sha256("\x00".join(argv).encode()).hexdigest()[:16]
 
 
+def program_name(argv: Argv, cwd: Path) -> str:
+    """Return the program a command names, without its arguments.
+
+    A hook written as one string is one item, so its arguments are in that item. A
+    program that exists, as a path or on ``PATH``, is named whole, also when its own
+    name holds a space or an equals sign.
+
+    Args:
+        argv: The command, not empty.
+        cwd: The working directory for the hook.
+
+    Returns:
+        The first item when it names a program, else its first word, with ``...``
+        for the text after an equals sign.
+    """
+    first = argv[0]
+    words = first.split()
+    # An item of spaces only has no word, and nothing to leave out.
+    word = words[0] if len(words) > 1 else first
+    for name in (first, word):
+        # `Path.is_file` raises when the arguments make the name too long.
+        if shutil.which(name) or os.path.isfile(cwd / name):  # noqa: PTH113
+            return name
+    # `NAME=value program` is how a shell sets a variable for one command.
+    name, equals, _ = word.partition("=")
+    return f"{name}=..." if equals else word
+
+
 __all__ = [
     "GATING",
     "LIFECYCLE_POINTS",
@@ -267,5 +296,6 @@ __all__ = [
     "as_argv",
     "command_hash",
     "default_override_path",
+    "program_name",
     "resolve_hooks",
 ]

@@ -53,6 +53,14 @@ glide run --pipeline pipeline.yaml --input ... --mark-done draft DRAFT_DONE
 
 `--harness-overlay PATH` selects a local harness overlay instead of the pipeline's sibling `.pipeline.json` or `.pipeline.jsonc`. The flag also works with `doctor` and `selftest`. It replaces lists before `--customize-harness` offers its choices; a saved `harnesses.json` wins on resume while each harness it names is still declared. See [Per-Machine Harness Overlay](harnesses.md#per-machine-harness-overlay) for the format and checks.
 
+## File Modes
+
+glide creates each directory of a run with mode `0700` and each file with mode `0600`, so only the account that runs glide can read them. This covers the run directory, the state directory, their missing parent folders and subfolders, and the `--fresh` archive. A directory that is already there keeps its mode, and so does a file that glide appends to. A file that glide replaces, such as `resume.json`, is a new file with mode `0600`.
+
+glide does not change the umask, so the agents and hooks it starts create files with the modes they would use without glide.
+
+To share a run, change its mode after the run ends, for example `chmod -R g+rX <run_dir>`. The parent folders that glide created need `g+x` too.
+
 ## Resuming
 
 `--resume` continues from `<run_dir>/resume.json`. A run that finds a resume state without being told to resume continues automatically, because that state existing means a previous attempt was interrupted.

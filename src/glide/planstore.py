@@ -27,6 +27,7 @@ from typing import Any
 from glide.cliparse import note
 from glide.errors import Fail
 from glide.jsonio import maybe_record, read_json, write_json_atomic
+from glide.makedir import make_dir
 
 # The plan file, inside the run directory.
 PLAN_FILENAME = "harnesses.json"
@@ -215,7 +216,7 @@ def save_plan(run_dir: Path | None, plan: dict[str, Any]) -> None:
     if path is None:
         raise Fail("plan: the run has no run directory to save the harness map into")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        make_dir(path.parent)
         write_json_atomic(path, plan)
     except (Fail, OSError) as err:
         raise Fail(f"plan: cannot write {PLAN_FILENAME} ({err})") from err
@@ -261,7 +262,7 @@ def create_plan(run_dir: Path | None, plan: dict[str, Any]) -> bool:
         raise Fail("plan: the run has no run directory to save the harness map into")
     staged = path.with_name(f".{path.name}.{secrets.token_hex(6)}.new")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        make_dir(path.parent)
         write_json_atomic(staged, plan)
         if not _claim(staged, path):
             return False

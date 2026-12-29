@@ -23,6 +23,7 @@ from typing import Any, cast
 
 from glide.errors import Fail, UnusableFile
 from glide.nesting import MAX_NESTING, check_nesting, parse_json
+from glide.nofollow import nofollow
 
 
 def sha_str(text: str) -> str:
@@ -103,7 +104,7 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
-        with tmp.open("wb") as f:
+        with open(tmp, "wb", opener=nofollow) as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
@@ -138,7 +139,7 @@ def write_json_atomic(
     try:
         check_nesting(value, max_nesting)
         content = json.dumps(value, indent=2)
-        with tmp.open("w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8", opener=nofollow) as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())

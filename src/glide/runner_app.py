@@ -196,7 +196,6 @@ def live(run: Run, args: Any) -> int:
         run.plan = plan
 
         archive_fresh(run, fresh)
-        run.run_dir.mkdir(parents=True, exist_ok=True)
         if preserved is not None and not _plan_file_exists(run):
             # The fresh-keep path restores the staged bytes here; the crash-repair
             # path has already restored them, so the map exists and this is a

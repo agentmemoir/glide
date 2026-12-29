@@ -9,6 +9,7 @@ file replaces the link itself.
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 from typing import Any
@@ -28,19 +29,16 @@ from steps import one_step
 
 KEPT = "kept as it was\n"
 
-# An open that can write: a mode with `w`, `a`, `x` or `+`, or a `write_text`. An
-# `fdopen` is left out, because its file is open already.
+# An open that can write: a mode with `w`, `a`, `x` or `+`, a `write_text`, or a call
+# that makes a file. An `fdopen` is left out, because its file is open already, and
+# so is `mkstemp`, which gives a new file and mode 0600 by itself.
 WRITES = re.compile(
-    r"write_text\(|write_bytes\(|(?<!fd)open\([^)]*\"[rb]*[wax+][^\"]*\"|os\.O_(?:WRONLY|RDWR)"
+    r"write_text\(|write_bytes\(|\.touch\(|shutil\.copy"
+    r"|(?<!fd)open\([^)]*'[rb]*[wax+][^']*'|os\.O_(?:WRONLY|RDWR|CREAT)"
 )
 
-# Writes that need no guard, by file and by what the line holds: the temporary file
-# of an atomic replace and a file in the reader's own temporary directory.
-UNGUARDED = {
-    ("jsonio.py", 'tmp.open("wb")'),
-    ("jsonio.py", 'tmp.open("w", encoding="utf-8")'),
-    ("usage_read.py", 'target.open("wb")'),
-}
+# A call that makes a directory.
+MAKES_DIR = re.compile(r"\.mkdir\(|makedirs\(|mkdtemp\(|copytree\(")
 
 # Checks that build their own scratch tree and never write in a run directory.
 SELF_CHECKS = {"autoexit.py", "faketui.py", "fuzz.py", "fuzzgen.py", "nudgecheck.py"}
@@ -175,16 +173,27 @@ def test_a_linked_rotation_lock_stops_the_update(tmp_path: Path) -> None:
     assert not target.exists()
 
 
+def _engine_lines() -> list[tuple[str, str]]:
+    """Return the engine's code with one statement on each line, by file name.
+
+    ``ast.unparse`` joins a call that the formatter split over several lines.
+    """
+    return [
+        (path.name, line.strip())
+        for path in Path(nofollow.__file__).parent.rglob("*.py")
+        if path.name not in SELF_CHECKS
+        for line in ast.unparse(ast.parse(path.read_text())).splitlines()
+    ]
+
+
 def test_every_write_in_place_is_guarded() -> None:
-    """A new in-place write either refuses a link or is listed here with a reason."""
-    unguarded: set[tuple[str, str]] = set()
-    for path in Path(nofollow.__file__).parent.rglob("*.py"):
-        if path.name in SELF_CHECKS:
-            continue
-        for line in path.read_text().splitlines():
-            if WRITES.search(line) is None or "nofollow" in line:
-                continue
-            known = [item for item in UNGUARDED if item[0] == path.name]
-            if not any(text in line for _, text in known):
-                unguarded.add((path.name, line.strip()))
-    assert not unguarded
+    """Every write goes through `nofollow`: no link is followed, and the mode is set."""
+    found = [item for item in _engine_lines() if WRITES.search(item[1])]
+    assert found
+    assert not [item for item in found if "nofollow" not in item[1]]
+
+
+def test_every_new_directory_goes_through_the_helper() -> None:
+    """`make_dir` sets the mode of each directory, the missing parents included."""
+    found = [item for item in _engine_lines() if MAKES_DIR.search(item[1])]
+    assert {name for name, _ in found} == {"makedir.py"}

@@ -301,7 +301,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | PTH-11 | Review | Is a path judged after its links are followed, and before it is used? | Search `link`; `rundir.py` |
 | PTH-12 | Review | Is every temporary file made with a name that nobody can guess? | Search `write`, the lines with `mkstemp` and `TemporaryDirectory` |
 | PTH-13 | Diff | Every new write since `BASE` is explained by its pull request. | `grown write` |
-| PTH-14 | Guard | glide widens the rights of no file: a new file gets the rights that the settings of the operator allow. | `git grep -nE 'chmod\|umask' "$COMMIT" -- src/glide` prints nothing |
+| PTH-14 | Guard | glide changes the rights of no file or folder that is already there. A new file gets mode 0600 and a new folder 0700. | `git grep -nE 'chmod\|umask' "$COMMIT" -- src/glide` prints nothing |
 
 ### 5.9 SEC: Secrets in Prompts, Logs and Child Processes
 
@@ -457,7 +457,7 @@ A pass shows that a named protection was in place at `COMMIT` and gave the state
 | LIM-04 | What an agent does in its shell, in the project and in the run directory. | An agent has the rights of the operator. "Agent Permissions" in `SECURITY.md` describes them |
 | LIM-05 | How a real agent program behaves in a real terminal. | The tests use stand-ins. A real start costs money |
 | LIM-06 | Whether an agent writes a secret into its run log or into a file. | glide does not read these texts for secrets |
-| LIM-07 | Who else on the host can read the files of a run. | That depends on the folder and on the settings of the operator. PTH-14 shows only that glide widens nothing |
+| LIM-07 | Who else on the host can read the files of a run. | glide gives a new folder mode 0700 and a new file 0600. A folder that was already there, and what an agent or a hook creates, depend on the settings of the operator |
 | LIM-08 | The behaviour on macOS or Windows. | CI runs on Linux only |
 | LIM-09 | A crash at every possible point, and a loss of power. | The tests stop a run at points that someone chose. No test takes the power away |
 | LIM-10 | Two runs in every possible order. | The tests run the orders that someone thought of |

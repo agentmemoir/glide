@@ -45,6 +45,7 @@ from glide.harness.usage_cmd import (
     cmd_project_slug,
     read_cmd,
 )
+from glide.nofollow import nofollow
 from glide.procgroup import run_bounded
 
 # Every subprocess call is bounded, and the whole read is bounded too. A hung or
@@ -109,7 +110,7 @@ def _run_to_file(
     with tempfile.TemporaryDirectory(prefix="glide-usage-") as scratch:
         target = Path(scratch) / "out.json"
         try:
-            with target.open("wb") as handle:
+            with open(target, "wb", opener=nofollow) as handle:
                 result = run_bounded(
                     argv, timeout, cwd=cwd, stdout=handle, stderr=subprocess.DEVNULL
                 )

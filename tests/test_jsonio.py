@@ -76,11 +76,12 @@ def test_write_json_atomic_tolerates_dir_open_oserror(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "data.json"
+    real_open = os.open
 
     def fail_open(path: str | bytes | int | Path, flags: int, *args: object) -> int:
         if str(path) == str(tmp_path):
             raise OSError("permission denied on dir")
-        return os.open(path, flags, *args)  # type: ignore[call-overload]
+        return real_open(path, flags, *args)  # type: ignore[call-overload]
 
     monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setattr(os, "open", fail_open)
