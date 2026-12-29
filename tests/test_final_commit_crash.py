@@ -168,8 +168,9 @@ def test_a_continued_blocked_run_ends_with_records_that_agree(
         one_step(end="blocked"),
         edge_step(S_DONE="blocked"),
         {**edge_step(S_DONE="completed"), "skip_when_empty": "blocked"},
+        {**edge_step(S_DONE="s"), "max_rounds": 1, "on_exhausted": "blocked"},
     ],
-    ids=["end", "edge", "skip"],
+    ids=["end", "edge", "skip", "exhausted"],
 )
 def test_a_step_that_ends_the_run_as_blocked_still_runs_on_resume(
     build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: dict[str, Any]
