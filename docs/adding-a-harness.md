@@ -18,7 +18,7 @@ Every other capability has a no-op default, so an adapter overrides exactly what
 |---|---|---|
 | `auto_approves_permissions` | `False` | the CLI cannot be waiting at an approval dialog, so the idle reminder is safe to type into it |
 | `reads_usage` / `read_usage` | `False` / empty | the CLI keeps a spend record the engine can read |
-| `lists_models` / `model_check` | `False` / unanswerable | the CLI lists its models, so a declared one validates for free |
+| `lists_models` / `model_check` | `False` / unanswerable | the CLI lists its models, so a declared one validates for free. Set `lists_models` only when the CLI's `--help` or docs show a `models` subcommand |
 | `model_problem` | `None` | the CLI itself rejects a bad `(model, effort)` pair |
 | `resolve_provider` / `resolve_model` | identity | the CLI has its own alias table |
 | `usage_file` | `None` | the CLI writes its own usage report to a path |
@@ -56,4 +56,4 @@ uv run pytest tests/test_launch.py tests/test_harness.py
 glide selftest --pipeline examples/pipeline.yaml   # static, no inference spend
 ```
 
-`selftest` checks the launch shape of every adapter and each model's catalog entry without spending. Add `--live` for one-word probes, which do spend.
+`selftest` checks the launch shape of every adapter and, where the CLI can list its models, each declared model, without spending. Add `--live` for one-word probes, which do spend.

@@ -127,7 +127,7 @@ class HarnessProvider(ABC):
 
     @property
     def lists_models(self) -> bool:
-        """Whether the CLI prints its catalog for a free ``model_check``."""
+        """Whether ``<binary> models`` lists the catalog for a free ``model_check``."""
         return False
 
     def read_usage(

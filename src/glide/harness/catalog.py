@@ -8,6 +8,9 @@ is a different command, or that can only be checked by a probe, overrides its
 provider's ``model_check`` instead — :mod:`glide.harness.providers.cmd` is the
 worked example.
 
+Only a CLI whose ``--help`` or docs show a ``models`` subcommand may use this
+form: a CLI that takes a prompt argument reads an unknown word as a prompt.
+
 The check fails open. A listing that is unavailable or unreadable is reported as
 *skipped*, never as a failure, because reporting an environment gap as red output
 is how a real failure gets missed.
