@@ -68,8 +68,8 @@ def check_models(
 ) -> list[dict[str, Any]]:
     """Check that every declared model is one the CLI can actually serve.
 
-    Every branch is spend-free: a catalog listing where the CLI has one, and a
-    local-only probe where it does not.
+    Every branch is spend-free: the CLI's own catalog where it has one (with a
+    local-only probe for ``cmd``), and skipped where it has none.
 
     Args:
         run: The run whose stages declare the harnesses.

@@ -5,7 +5,8 @@
 ``claude`` starts an interactive session by default; its headless mode,
 ``-p/--print``, is deliberately never used, because it would exit before the
 stage writes its signal. ``--model`` names the session's model and ``--effort``
-its reasoning effort, so both ride as flags rather than config.
+its reasoning effort, so both ride as flags rather than config. It has no
+``models`` subcommand, so the free model check reports skipped.
 ``--dangerously-skip-permissions`` auto-approves every permission, which the
 stages mandate. The pointer is the positional prompt, so it comes last.
 """
@@ -24,11 +25,6 @@ class ClaudeProvider(HarnessProvider):
     @property
     def auto_approves_permissions(self) -> bool:
         """claude launches with ``--dangerously-skip-permissions``."""
-        return True
-
-    @property
-    def lists_models(self) -> bool:
-        """claude prints its catalog for ``claude models``."""
         return True
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:

@@ -6,7 +6,8 @@ Cline's default is a one-shot act-mode run that exits when the turn goes idle, s
 ``-i/--tui`` is required to keep the session open until the stage signals.
 ``--auto-approve true`` auto-approves every tool, matching the stages' mandate.
 ``-P`` selects the provider and ``-m`` the model; ``--thinking`` carries the
-reasoning effort. The pointer is the positional prompt, so it comes last.
+reasoning effort. The pointer is the positional prompt, so it comes last. It has no
+``models`` subcommand, so the free model check reports skipped.
 """
 
 from __future__ import annotations
@@ -23,11 +24,6 @@ class ClineProvider(HarnessProvider):
     @property
     def auto_approves_permissions(self) -> bool:
         """cline launches with ``--auto-approve true``."""
-        return True
-
-    @property
-    def lists_models(self) -> bool:
-        """cline prints its catalog for ``cline models``."""
         return True
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:

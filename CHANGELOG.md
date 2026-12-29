@@ -6,6 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
+- `selftest` reports the model check of a `claude` or `cline` harness as skipped. Neither CLI has a `models` subcommand, so the check, which ran `<binary> models`, could send a model request. ([#290](https://github.com/agentmemoir/glide/issues/290))
 - A run in which two steps declare the same `require_file` resumes after both wrote it, instead of stopping with a config error that the file changed since completion. The file is checked against the latest completion among those steps, except while the step being run again or marked done has an unfinished visit that may have rewritten it. ([#279](https://github.com/agentmemoir/glide/issues/279))
 - A `--hooks-override` path that names no file, also an empty one, ends the command with a config error, instead of running without the override. ([#269](https://github.com/agentmemoir/glide/issues/269))
 - A file of the run directory that cannot be examined ends the command with a config error that names it, on every supported Python version. Before, Python 3.14 read it as missing, so a completion could be recorded without an artifact pin and a `snapshot` copy could be skipped. `selftest` refuses a `harnesses.json` that is not a regular file. ([#269](https://github.com/agentmemoir/glide/issues/269))
