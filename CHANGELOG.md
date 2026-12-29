@@ -6,7 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
-- A resume after a later visit of a step rewrote or removed its `require_file` and did not finish (interrupted, or a `*_BLOCKED` signal) runs the step again, instead of stopping with a config error that says the artifact changed since completion. `--from-step` and `--mark-done` go on too. ([#264](https://github.com/agentmemoir/glide/issues/264))
+- A resume after a later visit of a step rewrote or removed its `require_file` and did not finish (interrupted, or a `*_BLOCKED` signal) runs the step again, instead of stopping with a config error that says the artifact changed since completion. `--from-step` and `--mark-done` go on too. ([#264](https://github.com/agentmemoir/glide/issues/264), [#278](https://github.com/agentmemoir/glide/pull/278))
 
 ## [0.1.0] - 2026-12-27
 
