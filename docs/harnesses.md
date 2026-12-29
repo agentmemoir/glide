@@ -84,7 +84,7 @@ A catalog id containing a colon cannot be written as a harness id at all, so the
 
 ### `claude`
 
-Starts interactive by default; headless is `-p/--print` and is deliberately never used, because it would exit before the stage writes its signal. `--dangerously-skip-permissions` auto-approves every permission, `--model` names the session's model and `--effort` its reasoning effort, and `-n` labels the session. The pointer is the positional prompt, so it comes last.
+Starts interactive by default; headless is `-p/--print` and is deliberately never used, because it would exit before the stage writes its signal. `--dangerously-skip-permissions` auto-approves every permission, `--model` names the session's model and `--effort` its reasoning effort, and it passes no `-n` label, because the engine gives `claude` no session name. The pointer is the positional prompt, so it comes last.
 
 ### `cline`
 

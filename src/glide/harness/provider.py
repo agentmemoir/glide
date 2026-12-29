@@ -85,7 +85,7 @@ class Launch:
     Attributes:
         cmd: The argument list. The task pointer is always last, because some
             adapters treat a trailing value as a prompt.
-        env: Extra environment for this child, or ``None`` to inherit.
+        env: The child's whole environment, or ``None`` to inherit.
         autosubmit: Press Enter repeatedly until the stage starts, for TUIs that
             pre-fill their input box but do not send it.
     """

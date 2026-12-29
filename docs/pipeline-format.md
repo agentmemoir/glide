@@ -78,7 +78,7 @@ Every step names a `stage` file, a `record_as` label, its `bindings`, and exactl
 | key | meaning |
 |---|---|
 | `stage` | Path to the stage file, relative to this file's directory. |
-| `record_as` | Label for this step in operator-facing output. |
+| `record_as` | Required label for this step. It is the name the `--customize-harness` prompt shows for the step. |
 | `bindings` | Placeholder name to source. See below. |
 | `when` | Signal to routing target. Exactly one of `when` or `end`. |
 | `end` | A terminal state name from `ends`. |
@@ -133,7 +133,7 @@ Validation is strict, because the alternative is a mistake that reaches a coding
 - a harness id that is malformed or names an unknown CLI
 - a harness with no display name beside the harness list
 
-Every message names the step and the key, so the fix is obvious from the error alone.
+A message about a step names the step. A message about the whole pipeline names the key, value or file it concerns, so the fix is clear from the error alone.
 
 ## The Run Directory
 

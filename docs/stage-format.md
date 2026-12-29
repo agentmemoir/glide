@@ -37,7 +37,7 @@ Implement the task at `{{TASK}}`. Artifacts go in `{{REPORT_DIR}}`.
 | `harness_names` | yes | Display name for every harness id in `harness`. |
 | `placeholders` | yes | Placeholder name to a one-line description. |
 | `description` | no | One line, for a human reading the file. |
-| `role` | no | A role label for operator-facing output. |
+| `role` | no | A label the engine reads into the stage. No output shows it today. |
 | `workers` | no | Worker paths this stage may spawn, relative to this file. |
 
 An unknown key is refused rather than ignored. A typo means a setting the author believed was in force was not, which is the worst kind of mistake in a file that decides what a coding agent is told.
