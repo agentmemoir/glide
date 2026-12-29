@@ -32,6 +32,7 @@ from glide.cliparse import (
     version,
 )
 from glide.errors import Fail
+from glide.examine import refuse_nul_path
 from glide.harness.overlay import overlay_for, resolve_overlay
 from glide.hooks import resolve_hooks
 from glide.inputs import require_paths, resolve_inputs
@@ -205,6 +206,8 @@ def build_run(args: argparse.Namespace) -> Run | None:
     """
     try:
         pipe = load_pipeline(Path(args.pipeline))
+        if pipe.state_dir is not None:
+            refuse_nul_path(pipe.state_dir, "state_dir")
         repo = Path(args.repo).resolve() if args.repo else Path.cwd()
         inputs = resolve_inputs(pipe.inputs, parse_inputs(args.input))
         require_paths(pipe.inputs, inputs, repo)
