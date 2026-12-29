@@ -87,7 +87,7 @@ def test_another_spelling_does_not_hide_a_change_to_a_pinned_file(
     run_dir: Path,
     folder: str,
 ) -> None:
-    """`s` completed under that spelling. No `gone` folder, so `s` pins nothing."""
+    """`s` completed under that spelling. The pin of `p` still reports the change."""
     steps = _shared(REPORT, {"require_file": f"{folder}/{REPORT}"})
     done = _tick(build, tmp_path, monkeypatch, steps, keep=True)
     assert done[:2] == (EXIT_TERMINAL, ["p", "s"])

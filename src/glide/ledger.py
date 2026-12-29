@@ -141,7 +141,7 @@ def note_completion(
     for rel in (step.get("require_file"), snapshot.get("to")):
         if not rel:
             continue
-        candidate = run_dir / rel
+        candidate = require_inside(run_dir, rel, f"ledger: step {step_id} artifact")
         if is_file(candidate, f"ledger: step {step_id} artifact"):
             artifacts[rel] = {
                 "bytes": candidate.stat().st_size,
@@ -311,7 +311,7 @@ def _verify_artifacts(
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
         if rel in exempt:
             continue
-        path = run_dir / rel
+        path = require_inside(run_dir, rel, f"ledger: step {sid} artifact")
         if not is_file(path, f"ledger: step {sid} artifact"):
             raise Fail(f"ledger: step {sid} artifact {rel} is gone")
         if sha_file(path) != pinned["sha256"]:

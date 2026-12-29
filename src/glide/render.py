@@ -32,7 +32,7 @@ from glide.authority import (
 )
 from glide.errors import Fail
 from glide.examine import is_file
-from glide.jsonio import sha_str
+from glide.jsonio import require_inside, sha_str
 from glide.stage import HARNESS_TOKEN, TOKEN_RE
 
 # The default separator for a join. A blank line, because the parts are usually
@@ -130,8 +130,6 @@ def _snapshot_text(run: Any, source_sid: str, attempt: dict[str, Any]) -> str:
         Fail: The snapshot has moved, escaped the run directory, cannot be read,
             or no longer matches its recorded hash.
     """
-    from glide.jsonio import require_inside
-
     rel = attempt.get("task_file")
     if not isinstance(rel, str) or not rel:
         raise Fail(f"ledger entry for {source_sid!r} has no task file")
@@ -231,7 +229,7 @@ def resume_frame(run: Any, step_id: str) -> str:
     lines += _tree_evidence(run.repo)
     required = run.steps[step_id].get("require_file")
     if required:
-        path = run.run_dir / required
+        path = require_inside(run.run_dir, required, "require_file")
         if is_file(path, "require_file") and path.stat().st_size > 0:
             lines.append(
                 f"- Expected artifact {required}: PRESENT "
