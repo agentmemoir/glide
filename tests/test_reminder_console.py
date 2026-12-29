@@ -176,11 +176,14 @@ def test_console_repaints_do_not_hold_the_reminder(
     thread = threading.Thread(target=drive, daemon=True)
     thread.start()
     try:
+        # The harness creates the file before it writes the text, so a file that
+        # exists can still be empty. Wait for the text itself, with a bound.
         deadline = time.time() + DELIVER_WITHIN_S
-        while time.time() < deadline and not seen.exists():
+        text = ""
+        while time.time() < deadline and "REMINDER" not in text:
+            text = seen.read_text() if seen.is_file() else ""
             time.sleep(0.1)
-        assert seen.exists(), "the reminder never reached the harness"
-        assert "REMINDER" in seen.read_text()
+        assert "REMINDER" in text, "the reminder never reached the harness"
     finally:
         end_session(proc, thread, master, devnull, operator)
 
