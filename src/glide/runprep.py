@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.authority import load_ledger
-from glide.dominate import dominators, predecessor
+from glide.dominate import predecessor, require_predecessors
 from glide.errors import Fail
 from glide.examine import is_file
 from glide.headpin import GIT_TIMEOUT_S
@@ -119,6 +119,8 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     verify_resume(run, resumed)
     if want_from:
         rebase_on_step(run, resumed, want_from)
+    elif resumed["current"] in run.steps:
+        require_predecessors(run, resumed["current"], "resume at")
     note(
         json.dumps(
             {"resuming": resumed["current"], **assess(run, resumed.get("current"))}
@@ -137,17 +139,9 @@ def rebase_on_step(run: Run, resumed: dict[str, Any], want_from: str) -> None:
 
     Raises:
         Fail: A dominator predecessor of the target has no completion record.
-            Jumping to a step whose inputs were never produced would run it with
-            no evidence that the work it depends on happened.
     """
-    required = dominators(run.pipe)[want_from] - {want_from}
+    require_predecessors(run, want_from, "--from-step")
     ledger = load_ledger(run.run_dir) or {"steps": {}}
-    missing = sorted(required - set(ledger.get("steps", {})))
-    if missing:
-        raise Fail(
-            f"--from-step {want_from}: unproven predecessors {missing} "
-            "(no completion record)"
-        )
     if want_from != resumed.get("current"):
         # The task file and hash describe the step being left, not the one named.
         resumed.pop("task_file", None)

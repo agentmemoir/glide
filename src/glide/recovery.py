@@ -12,8 +12,11 @@ strictly more trustworthy than the next.
 2. **A completed ledger entry whose output hash matches.** The completion is
    durable and the advancement is not, so the routing is re-derived from the
    ledger rather than by running the harness again.
-3. **The resume snapshot alone.** Trusted as-is, but only after its ledger has
-   been re-proven against the current state.
+3. **The resume snapshot alone.** Its ledger is re-proven against the current state
+   first.
+
+On every path, a step starts only when each step that all paths to it pass has a
+completion record. See :func:`glide.dominate.require_predecessors`.
 
 A stale pending commit with no resume state is also replayed, for the same
 reason: a previous fresh start crashed mid-commit, and starting over would run
@@ -32,6 +35,7 @@ from glide.commit import (
     check_resume_fields,
     clear_pending,
 )
+from glide.dominate import require_predecessors
 from glide.errors import Fail
 from glide.journalproof import proven_pending
 from glide.jsonio import maybe_record, require_inside, sha_file
@@ -71,7 +75,8 @@ def restore(
         ``repair_pending`` means the tick wrote a repair and launched nothing.
 
     Raises:
-        Fail: The resume snapshot is corrupt, or the ledger no longer proves.
+        Fail: The resume snapshot is corrupt, the ledger no longer proves, or a step
+            before the one to go on at has no completion record.
     """
     if resumed is None:
         run.seed_rotation()
@@ -132,7 +137,7 @@ def restore(
             verify_ledger(run, run.outputs, current)
             return current
 
-    pending = proven_pending(run, current)
+    pending = proven_pending(run, current, rerun=rerun)
     if pending is not None:
         replayed = replay(run, pending, transcript, events)
         run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
@@ -149,6 +154,7 @@ def restore(
     # named by --from-step wins over it.
     retry = None if rerun else retry_step(run, current)
     if retry is not None and retry in run.steps:
+        require_predecessors(run, retry, "repair marker for")
         current = retry
 
     if rerun:
@@ -172,6 +178,7 @@ def restore(
                 write_resume(run, current, transcript, events)
             return result(run, str(routed), transcript, events)
         if isinstance(routed, str) and routed in run.steps:
+            require_predecessors(run, routed, "ledger routes to")
             run.prev_step, current = current, routed
             write_resume(run, current, transcript, events)
             return current
