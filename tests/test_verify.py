@@ -31,7 +31,7 @@ class TestVerification:
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
         with pytest.raises(Fail, match="output is gone"):
-            verify_ledger(run, {})
+            verify_ledger(run, {}, may_unpin=None)
 
     def test_a_changed_output_fails_verification(
         self, build: Any, tmp_path: Path
@@ -40,7 +40,7 @@ class TestVerification:
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
         with pytest.raises(Fail, match="output changed"):
-            verify_ledger(run, {"s": "different"})
+            verify_ledger(run, {"s": "different"}, may_unpin=None)
 
     def test_a_changed_artifact_fails_verification(
         self, build: Any, tmp_path: Path
@@ -57,7 +57,7 @@ class TestVerification:
         drive(run, run.pipe, invoke)
         (run.run_dir / "out.json").write_text(json.dumps({"a": 2}))
         with pytest.raises(Fail, match="artifact out.json changed"):
-            verify_ledger(run, run.outputs)
+            verify_ledger(run, run.outputs, may_unpin=None)
 
     def test_a_snapshot_source_is_exempt_from_the_pin(
         self, build: Any, tmp_path: Path
@@ -87,7 +87,7 @@ class TestVerification:
 
         drive(run, run.pipe, invoke)
         (run.run_dir / "out.json").write_text('{"a": 2}')
-        verify_ledger(run, run.outputs)  # must not raise
+        verify_ledger(run, run.outputs, may_unpin=None)  # must not raise
 
     def test_the_resumed_step_is_exempt_from_the_output_pin(
         self, build: Any, tmp_path: Path
@@ -98,7 +98,7 @@ class TestVerification:
         """
         run = build_run(build, {"s": one_step()}, tmp_path)
         drive(run, run.pipe, stub_invoke())
-        verify_ledger(run, run.outputs, current="s")  # must not raise
+        verify_ledger(run, run.outputs, current="s", may_unpin=None)  # must not raise
 
     def test_a_moved_commit_is_advisory(
         self, build: Any, tmp_path: Path, monkeypatch: Any
@@ -117,4 +117,4 @@ class TestVerification:
             return "b" * 40
 
         monkeypatch.setattr("glide.ledger.git_head", fake_head)
-        verify_ledger(run, run.outputs)  # must not raise
+        verify_ledger(run, run.outputs, may_unpin=None)  # must not raise

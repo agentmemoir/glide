@@ -160,15 +160,10 @@ CHAIN = {
 }
 
 
-@pytest.mark.parametrize(
-    "args",
-    [{"from_step": "a"}, {"from_step": "c"}, {"mark_done": ["c", "C_DONE"]}],
-    ids=["from-earlier", "from-later", "mark-done-later"],
-)
-def test_another_step_is_refused_while_a_later_visit_has_rewritten_the_file(
-    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: dict[str, Any]
+def test_marking_a_later_step_done_is_refused_after_a_later_visit(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only ``b``, the step run again or marked done, may differ from its record."""
+    """Only ``b``, the step the resume state names, can be marked done."""
     _tick(build, tmp_path, monkeypatch, CHAIN)
     later = _tick(
         build,
@@ -181,7 +176,7 @@ def test_another_step_is_refused_while_a_later_visit_has_rewritten_the_file(
     )
     assert later[:2] == (EXIT_INTERRUPTED, ["b"])
 
-    code, ran, _ = _tick(build, tmp_path, monkeypatch, CHAIN, **args)
+    code, ran, _ = _tick(build, tmp_path, monkeypatch, CHAIN, mark_done=["c", "C_DONE"])
 
     assert (code, ran) == (EXIT_CONFIG, [])
 

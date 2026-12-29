@@ -99,7 +99,7 @@ def mark_done(
         run.rerun_step = step_id  # A blocked signal must not end its cap exemption.
     run.merge_rotation(resumed, recovered_step=step_id)
     run.prev_step = resumed.get("prev_step")
-    verify_ledger(run, run.outputs, step_id)
+    verify_ledger(run, run.outputs, step_id, may_unpin=step_id)
     require_predecessors(run, step_id, "--mark-done")
 
     when = list(step["when"]) if "when" in step else None

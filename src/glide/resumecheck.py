@@ -26,7 +26,8 @@ def verify_resume(run: Any, resumed: dict[str, Any]) -> None:
 
     Args:
         run: The run being continued.
-        resumed: The resume snapshot, already shape-checked.
+        resumed: The resume snapshot, already shape-checked. Its ``may_unpin`` names
+            the step whose ``require_file`` may differ from its record.
 
     Raises:
         Fail: The ledger no longer proves a completion the run depends on.
@@ -34,7 +35,12 @@ def verify_resume(run: Any, resumed: dict[str, Any]) -> None:
     hold_saved_plan(run)
     # The ledger check reads the visit counts, to know a step's later visit.
     run.visits = dict(resumed.get("visits", {}))
-    verify_ledger(run, resume_outputs(run.run_dir, resumed), resumed.get("current"))
+    verify_ledger(
+        run,
+        resume_outputs(run.run_dir, resumed),
+        resumed.get("current"),
+        may_unpin=resumed.get("may_unpin"),
+    )
 
 
 def end_verdict(run: Any, end: str) -> str:

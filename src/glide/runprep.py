@@ -116,6 +116,9 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     )
     resumed.pop("rerun", None)  # only --from-step names a rerun, never the file
     check_resume_shape(run, resumed, path)
+    # Only the resume state's step may differ from its record, and only if it runs.
+    current = resumed["current"]
+    resumed["may_unpin"] = current if want_from in (None, current) else None
     verify_resume(run, resumed)
     if want_from:
         rebase_on_step(run, resumed, want_from)
