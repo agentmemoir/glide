@@ -36,7 +36,7 @@ from typing import Any
 
 from glide.authority import LEDGER_FILENAME, load_ledger, task_files
 from glide.errors import Fail
-from glide.examine import exists, is_file
+from glide.examine import FileKey, exists, file_key, is_file
 from glide.headpin import git_head
 from glide.jsonio import (
     as_record,
@@ -232,7 +232,7 @@ def verify_ledger(
     ledger = load_ledger(run_dir)
     if ledger is None:
         return
-    mutable: set[str] = set()
+    mutable: set[FileKey] = set()
     for sid in run.steps:
         # Fail closed here too: a corrupt in-memory snapshot must raise rather
         # than silently drop its `from` exemption.
@@ -241,9 +241,9 @@ def verify_ledger(
         )
         origin = source.get("from")
         if origin is not None:
-            mutable.add(str(origin))
+            mutable.add(file_key(run_dir, str(origin)))
     latest = {
-        Path(run.steps[sid]["require_file"]): sid
+        file_key(run_dir, run.steps[sid]["require_file"]): sid
         for sid in ledger["order"]
         if isinstance(sid, str) and "require_file" in run.steps.get(sid, {})
     }
@@ -253,7 +253,7 @@ def verify_ledger(
     if may_unpin in run.steps and "require_file" in run.steps[may_unpin]:
         done = maybe_record(ledger["steps"].get(may_unpin, {"visits": 0})) or {}
         if type(n := done.get("visits")) is int and run.visits.get(may_unpin, 0) > n:
-            rewritten = Path(run.steps[may_unpin]["require_file"])
+            rewritten = file_key(run_dir, run.steps[may_unpin]["require_file"])
     for sid in ledger["order"]:
         if not isinstance(sid, str):
             raise Fail("ledger: order contains a non-string step id")
@@ -271,9 +271,10 @@ def verify_ledger(
         if sid != current and sha_str(outputs[sid]) != output_sha:
             raise Fail(f"ledger: step {sid} output changed since completion")
         exempt = mutable
-        required = run.steps[sid].get("require_file")
-        if required and (latest[Path(required)] != sid or Path(required) == rewritten):
-            exempt = mutable | {required}
+        if required := run.steps[sid].get("require_file"):
+            key = file_key(run_dir, required)
+            if latest[key] != sid or key == rewritten:
+                exempt = mutable | {key}
         _verify_artifacts(run_dir, sid, entry, exempt)
     unordered = sorted(set(ledger["steps"]) - set(ledger["order"]))
     if unordered:
@@ -281,7 +282,7 @@ def verify_ledger(
 
 
 def _verify_artifacts(
-    run_dir: Path, sid: str, entry: dict[str, Any], exempt: set[str]
+    run_dir: Path, sid: str, entry: dict[str, Any], exempt: set[FileKey]
 ) -> None:
     """Re-prove one entry's pinned artifacts.
 
@@ -300,8 +301,7 @@ def _verify_artifacts(
         f"ledger: step {sid} has invalid artifacts",
     )
     for rel, record in artifacts.items():
-        # Keys arrive from decoded JSON, so they are always strings; the shape
-        # check below is about the record, not the key.
+        # Keys come from decoded JSON, so they are strings; check the record only.
         pinned = maybe_record(record)
         if (
             pinned is None
@@ -309,7 +309,7 @@ def _verify_artifacts(
             or not pinned["sha256"]
         ):
             raise Fail(f"ledger: step {sid} has an invalid artifact record")
-        if rel in exempt:
+        if file_key(run_dir, rel) in exempt:
             continue
         path = run_dir / rel
         if not is_file(path, f"ledger: step {sid} artifact"):

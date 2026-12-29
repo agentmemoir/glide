@@ -8,6 +8,7 @@ The project is in beta and has run in production since September 2026. Its first
 
 ## [0.1.0] - 2026-12-29
 
+- A step that runs again from scratch keeps a file that the ledger pins when its `require_file` or `snapshot.to` spells that file another way, such as `./report.txt` for `report.txt`, instead of deleting it. A resume also treats two spellings of one shared `require_file` or `snapshot.from` as one file, instead of stopping with a config error that it changed since completion. ([#301](https://github.com/agentmemoir/glide/issues/301))
 - `selftest` reports the model check of a `claude` or `cline` harness as skipped. Neither CLI has a `models` subcommand, so the check, which ran `<binary> models`, could send a model request. ([#290](https://github.com/agentmemoir/glide/issues/290))
 - A run in which two steps declare the same `require_file` resumes after both wrote it, instead of stopping with a config error that the file changed since completion. The file is checked against the latest completion among those steps, except while the step being run again or marked done has an unfinished visit that may have rewritten it. ([#279](https://github.com/agentmemoir/glide/issues/279))
 - A `--hooks-override` path that names no file, also an empty one, ends the command with a config error, instead of running without the override. ([#269](https://github.com/agentmemoir/glide/issues/269))

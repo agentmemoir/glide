@@ -8,6 +8,7 @@ from typing import Any
 
 from glide.authority import pinned_paths
 from glide.commit import clear_pending, read_pending
+from glide.examine import file_key
 from glide.jsonio import maybe_record, require_inside
 
 
@@ -29,14 +30,16 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     if pending is not None and pending.get("step") == current:
         clear_pending(run.run_dir)
     step = run.steps.get(current, {})
-    pinned = pinned_paths(ledger)
-    required = step.get("require_file")
-    if isinstance(required, str) and required and required not in pinned:
-        require_inside(run.run_dir, required, "require_file").unlink(missing_ok=True)
+    pinned = {file_key(run.run_dir, rel) for rel in pinned_paths(ledger)}
     snapshot = maybe_record(step.get("snapshot"))
-    to = snapshot.get("to") if snapshot else None
-    if isinstance(to, str) and to and to not in pinned:
-        require_inside(run.run_dir, to, "snapshot.to").unlink(missing_ok=True)
+    for label, rel in (
+        ("require_file", step.get("require_file")),
+        ("snapshot.to", snapshot.get("to") if snapshot else None),
+    ):
+        if isinstance(rel, str) and rel:
+            path = require_inside(run.run_dir, rel, label)
+            if file_key(run.run_dir, rel) not in pinned:
+                path.unlink(missing_ok=True)
 
 
 __all__ = ["_clean_step_scratch"]
