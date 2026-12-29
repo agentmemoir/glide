@@ -192,6 +192,38 @@ def test_a_crashed_blocked_mark_done_can_be_resumed(
     assert read_pending(Path(run.run_dir)) is None
 
 
+def test_a_blocked_end_resumes_only_at_its_own_step(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blocked end resumes at the step that blocked, so a journal naming another is refused."""
+
+    def no_signal(*_args: Any, **_kwargs: Any) -> Any:
+        """Stop inside the harness, with a run log that holds no signal."""
+        (tmp_path / "rd" / "a-task-r1.log").write_text("work\n")
+        raise Crash
+
+    run = build_run(build, STEPS, tmp_path)
+    with pytest.raises(Crash):
+        drive(run, run.pipe, no_signal)
+    run = build_run(build, STEPS, tmp_path)
+    _crash_before_resume(monkeypatch, lambda: mark_done(run, "a", "A_BLOCKED reason"))
+    run_dir = Path(run.run_dir)
+    assert "a" in ledger_of(run_dir)["steps"]
+    path = run_dir / ".pending-commit.json"
+    record = json.loads(path.read_text())
+    assert record["resume_after"]["current"] == "a"
+    moved = {**record, "resume_after": {**record["resume_after"], "current": "b"}}
+    path.write_text(json.dumps(moved))
+
+    with pytest.raises(Fail, match="resumes at 'b', not at its own step 'a'"):
+        _resume(build, tmp_path, STEPS)
+    assert read_pending(run_dir) is not None
+
+    path.write_text(json.dumps(record))
+    assert _resume(build, tmp_path, STEPS) == ("blocked", [])
+    assert _resume(build, tmp_path, STEPS) == ("completed", ["a", "b"])
+
+
 def test_a_refusing_hook_keeps_a_journal_the_ledger_holds(
     build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
