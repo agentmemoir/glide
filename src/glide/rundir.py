@@ -19,6 +19,7 @@ from string import Formatter
 from typing import Any
 
 from glide.errors import Fail
+from glide.examine import refuse_nul_path
 from glide.pipeline import Pipeline
 
 # The files only a glide run writes. One of them proves that a directory is a run
@@ -80,12 +81,14 @@ def resolve_run_dir(
         The resolved run directory.
 
     Raises:
-        Fail: The template resolves to the root itself or outside it, or to a
-            directory that holds the repository, an input leaves the place the
-            template gives it, the directory belongs to git, or ``fresh`` would
-            move files that no glide run wrote.
+        Fail: The formatted path holds a NUL character, the template resolves to
+            the root itself or outside it, or to a directory that holds the
+            repository, an input leaves the place the template gives it, the
+            directory belongs to git, or ``fresh`` would move files that no glide
+            run wrote.
     """
     formatted = pipe.format_run_dir(inputs)
+    refuse_nul_path(formatted, "run_dir")
     _check_inputs(pipe.run_dir, formatted, inputs)
     root = repo if run_root is None else run_root
     declared = root / formatted
