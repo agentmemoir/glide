@@ -34,6 +34,7 @@ def _tick(
     steps: dict[str, Any] = STEPS,
     writes: dict[str, str | None] | None = None,
     answers: dict[str, str | None] | None = None,
+    keep: bool = False,
     **args: Any,
 ) -> tuple[int, list[str], Path]:
     """Run one ``glide run``, with a fresh stub harness.
@@ -41,6 +42,7 @@ def _tick(
     Args:
         writes: Step id to the text it leaves in its file; ``None`` removes it.
         answers: Step id to its signal; ``None`` interrupts the run instead.
+        keep: Write only a file that is not there.
 
     Returns:
         The exit code, the steps a harness ran for, and the run directory.
@@ -54,7 +56,7 @@ def _tick(
         step = str(kwargs["sid"])
         ran.append(step)
         required = steps[step].get("require_file")
-        if required:
+        if required and not (keep and (run.run_dir / required).resolve().is_file()):
             report = run.run_dir / required
             text = (writes or {}).get(step, f"{step} done")
             report.unlink() if text is None else report.write_text(text)
