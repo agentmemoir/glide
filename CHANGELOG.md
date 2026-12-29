@@ -6,7 +6,7 @@ The project is in beta and has run in production since September 2026, from a so
 
 ## [Unreleased]
 
-- A resume no longer drops the crash journal of a completion that `ledger.json` already records when the step's task file differs from the recorded one. A task file edited during the visit or before `--mark-done` keeps the recorded completion, and a resume refused for a later edit goes on once the file is restored. ([#265](https://github.com/agentmemoir/glide/issues/265), [#279](https://github.com/agentmemoir/glide/pull/279))
+- A resume no longer drops the crash journal of a completion that `ledger.json` already records when the step's task file differs from the recorded one. A task file edited during the visit or before `--mark-done` keeps the recorded completion, and a resume refused for a later edit goes on once the file is restored. ([#265](https://github.com/agentmemoir/glide/issues/265), [#280](https://github.com/agentmemoir/glide/pull/280))
 
 ## [0.1.0] - 2026-12-27
 
