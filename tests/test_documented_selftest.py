@@ -26,6 +26,11 @@ def _refuse(*args: Any, **kwargs: Any) -> NoReturn:
     raise FileNotFoundError("no process starts in this test")
 
 
+def _found(name: str) -> str:
+    """Stand in for ``shutil.which``: every harness CLI counts as installed."""
+    return f"/stub/{name}"
+
+
 def test_the_documented_selftest_command_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
@@ -35,7 +40,7 @@ def test_the_documented_selftest_command_passes(
     argv = shlex.split(line, comments=True)[1:]
     assert "--live" not in argv
     monkeypatch.chdir(ROOT)
-    monkeypatch.setattr("glide.selftest.harness_lookup", lambda name: f"/stub/{name}")
+    monkeypatch.setattr("glide.selftest.harness_lookup", _found)
     monkeypatch.setattr(subprocess, "Popen", _refuse)
 
     # --run-root keeps a saved run in this checkout out of the result.
