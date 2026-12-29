@@ -26,6 +26,7 @@ from typing import Any, cast
 
 from glide.errors import Fail
 from glide.jsonio import maybe_record, write_json_atomic
+from glide.nesting import parse_json
 
 # The stable outcome record, beside the run's terminal marker.
 RESULT_FILENAME = "result.json"
@@ -108,6 +109,7 @@ def write_failed_outcome(run: Any, err: Fail) -> None:
     """Best-effort stable ``failed`` record when the engine itself fails.
 
     A finished run keeps its record: a command that fails later is not its outcome.
+    A blocked run is resumable, so it keeps its blocked record when a command fails.
 
     Args:
         run: The run that failed.
@@ -115,9 +117,12 @@ def write_failed_outcome(run: Any, err: Fail) -> None:
     """
     from glide.runprep import guard_finished  # runprep reaches this module
 
+    path = Path(run.run_dir) / RESULT_FILENAME
     try:
         guard_finished(run, False)  # raises on a finished run
-        write_json_atomic(Path(run.run_dir) / RESULT_FILENAME, failed_record(str(err)))
+        if _is_blocked(path):
+            return
+        write_json_atomic(path, failed_record(str(err)))
     except Exception:  # noqa: BLE001 - a failure record must not mask the error
         return
 
@@ -139,6 +144,18 @@ def failed_record(reason: str) -> dict[str, Any]:
         "via": None,
         "repaired_at": None,
     }
+
+
+def _is_blocked(path: Path) -> bool:
+    """Return whether the record at ``path`` is a blocked outcome.
+
+    A missing or unreadable record is not blocked, so a failure may replace it.
+    """
+    try:
+        record = maybe_record(parse_json(path.read_text()))
+    except (OSError, ValueError):
+        return False
+    return record is not None and record.get("state") == BLOCKED
 
 
 def _state_name(raw: str) -> str:
