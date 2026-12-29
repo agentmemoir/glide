@@ -71,7 +71,7 @@ The visit that reruns the named step is not held to that step's round cap, so th
 
 If a crash journal for the named step is replayed, its commit is recorded and the run continues at the step it routes to, so the named step does not run again.
 
-A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so its stale terminal marker is dropped and the run continues.
+A finished run refuses to rerun; use `--fresh`. A **blocked** run is different: it is resumable, so the start goes on to the resume path, and its `run.json` stays until the run writes its own outcome.
 
 ## The Three States a Step Can End In
 
@@ -115,7 +115,7 @@ The rule, rather than a list, because lines are added over time. A delivered rem
 
 **A keystroke only counts if it looks like typing.** A recent printable keystroke holds the reminder off for `OPERATOR_GRACE_S`, because a person at the keyboard owns the agent's input box. A scripted Ctrl-C and a terminal's escape sequence do not, so on an unattended host they cannot delay the reminder to a finished agent.
 
-**Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into their TUI while the agent is idle and never submit it—opencode issue 20529, closed as “not planned”. The re-sent Enter exists because of that, and it is the only recovery available from outside the process, but it is not a guarantee. To find out what your CLI does, run `glide nudgecheck` (hermetic, no spend), then type a short line and Enter into a real idle TUI and watch whether the turn starts.
+**Caveat worth knowing before relying on it.** Some CLIs accept a prompt typed into their TUI while the agent is idle and never submit it—opencode issue 20529, closed as “not planned”. The re-sent Enter exists because of that, and it is the only recovery available from outside the process, but it is not a guarantee. To find out what your CLI does, type a short line and Enter into a real idle TUI and watch whether the turn starts. `glide nudgecheck` cannot tell you that: it runs the reminder checks against a fake TUI, with no spend.
 
 If the work really is done and the signal was simply never written, recover it explicitly:
 
@@ -169,8 +169,8 @@ The engine decides the harness plan *before* the `pre_run` hook, so a plan this 
 
 ```sh
 glide doctor --pipeline pipeline.yaml    # which CLIs are installed
-glide selftest --pipeline pipeline.yaml   # static checks, no inference spend
-glide selftest --pipeline pipeline.yaml --live   # adds probes that spend
+glide selftest --pipeline pipeline.yaml --input NAME=VALUE   # static checks, no inference spend; repeat --input for each required input
+glide selftest --pipeline pipeline.yaml --input NAME=VALUE --live   # adds probes that spend
 glide check-workers --pipeline pipeline.yaml     # the worker contract
 glide fuzz --trials 50                   # randomized router property trials
 glide autoexit                           # scripted auto-exit checks, no spend

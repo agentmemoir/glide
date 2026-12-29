@@ -34,7 +34,7 @@ Every other capability has a no-op default, so an adapter overrides exactly what
 `Launch` carries three fields:
 
 - `cmd` — the argument list. The task pointer goes **last**, because some adapters treat a trailing value as the prompt.
-- `env` — extra environment for this child, or `None` to inherit.
+- `env` — the child's whole environment, or `None` to inherit.
 - `autosubmit` — press Enter repeatedly until the stage starts, for a TUI that pre-fills its input box but does not send it.
 
 The provider receives a `LaunchRequest`, not the prompt: `pointer` is a short pointer to the task file, which the harness reads first. `task_path`, `usage_path`, and `session_name` are there for CLIs that need them.
@@ -53,7 +53,7 @@ Add the adapter's command shape to `docs/harnesses.md` under *Per-CLI Shapes Wor
 
 ```sh
 uv run pytest tests/test_launch.py tests/test_harness.py
-glide selftest --pipeline examples/pipeline.yaml   # static, no inference spend
+glide selftest --pipeline examples/pipeline.yaml --input run_number=1 --input task=README.md   # static, no inference spend
 ```
 
 `selftest` checks the launch shape of every adapter and each model's catalog entry without spending. Add `--live` for one-word probes, which do spend.
