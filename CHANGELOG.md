@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026. Its first
 
 ## [Unreleased]
 
+- `--fresh` with `--resume` or `--from-step` ends with a config error and leaves the run directory as it was. Before, the run archived the ledger that the saved run had been checked against, so a later resume was refused. To continue a saved run, drop `--fresh`; to start over, use `--fresh` alone. ([#315](https://github.com/agentmemoir/glide/issues/315))
+
 ## [0.1.0] - 2026-12-29
 
 - A step that runs again from scratch keeps a file that the ledger pins when its `require_file` or `snapshot.to` spells that file another way, such as `./report.txt` for `report.txt`, instead of deleting it. ([#301](https://github.com/agentmemoir/glide/issues/301))
