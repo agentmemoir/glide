@@ -9,6 +9,8 @@ them lets a run proceed silently past a condition it could not prove safe.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 
 class Fail(Exception):
     """A config or step error: the run stops here, machine-readably.
@@ -26,7 +28,9 @@ class HarnessUnavailable(Fail):
     written, so installing the missing CLI and resuming retries the same step.
     """
 
-    def __init__(self, step: str, harnesses: list[str], binary_for: object) -> None:
+    def __init__(
+        self, step: str, harnesses: list[str], binary_for: Callable[[str], str]
+    ) -> None:
         """Record the step and every identifier that was tried.
 
         Args:
@@ -38,7 +42,7 @@ class HarnessUnavailable(Fail):
         self.step = step
         self.harnesses = list(harnesses)
         lookup = binary_for
-        listing = ", ".join(f"{h} ({lookup(h)})" for h in self.harnesses)  # type: ignore[operator]
+        listing = ", ".join(f"{h} ({lookup(h)})" for h in self.harnesses)
         super().__init__(
             f"step {step}: no harness is available (all listed CLIs are missing "
             f"from PATH): {listing}"

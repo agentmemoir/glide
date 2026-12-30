@@ -84,14 +84,25 @@ def find_violations(text: str, name: str) -> list[str]:
     return hits
 
 
+# Listing the markdown files takes well under a second. A git that has not
+# answered in this long is hung, and the gate must say so instead of waiting.
+GIT_TIMEOUT_SECONDS = 30
+
+
 def git_markdown_files() -> list[str]:
     """List tracked plus untracked markdown files via git."""
-    proc = subprocess.run(  # noqa: S603 - argv list, no shell
-        ["git", "ls-files", "*.md", "--cached", "--others", "--exclude-standard"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603 - argv list, no shell
+            ["git", "ls-files", "*.md", "--cached", "--others", "--exclude-standard"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(
+            f"git ls-files timed out after {GIT_TIMEOUT_SECONDS} seconds"
+        ) from exc
     if proc.returncode != 0:
         raise SystemExit(f"git ls-files failed: {proc.stderr.strip()}")
     return [line for line in proc.stdout.splitlines() if line]

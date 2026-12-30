@@ -24,8 +24,6 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from glide.pipeline import load
 from glide.routedecide import loop_exhausted
 from glide.stage import load_stage
@@ -250,8 +248,6 @@ class TestTheDocsMatchTheCode:
     def test_the_worker_headings_the_check_requires_are_documented(self) -> None:
         """The docs and the check must name the same two headings."""
         docs = ROOT / "docs" / "worker-contract.md"
-        if not docs.is_file():
-            pytest.skip("docs/worker-contract.md is not written yet")
         text = docs.read_text()
         for heading in REQUIRED_HEADINGS:
             assert heading in text
@@ -261,8 +257,6 @@ class TestTheDocsMatchTheCode:
         from glide.hooks import LIFECYCLE_POINTS
 
         docs = ROOT / "docs" / "hooks.md"
-        if not docs.is_file():
-            pytest.skip("docs/hooks.md is not written yet")
         text = docs.read_text()
         for point in LIFECYCLE_POINTS:
             assert f"`{point}`" in text, f"docs/hooks.md does not document {point}"
@@ -272,8 +266,6 @@ class TestTheDocsMatchTheCode:
         from glide.pipeline import STEP_KEYS
 
         docs = ROOT / "docs" / "pipeline-format.md"
-        if not docs.is_file():
-            pytest.skip("docs/pipeline-format.md is not written yet")
         text = docs.read_text()
         for key in sorted(STEP_KEYS):
             assert f"`{key}`" in text, f"docs/pipeline-format.md omits {key!r}"
@@ -283,8 +275,6 @@ class TestTheDocsMatchTheCode:
         from glide.stage import STAGE_KEYS
 
         docs = ROOT / "docs" / "stage-format.md"
-        if not docs.is_file():
-            pytest.skip("docs/stage-format.md is not written yet")
         text = docs.read_text()
         for key in sorted(STAGE_KEYS):
             assert f"`{key}`" in text, f"docs/stage-format.md omits {key!r}"
@@ -294,8 +284,6 @@ class TestTheDocsMatchTheCode:
         from glide.harness.registry import KNOWN_CLIS
 
         docs = ROOT / "docs" / "harnesses.md"
-        if not docs.is_file():
-            pytest.skip("docs/harnesses.md is not written yet")
         text = docs.read_text()
         for cli in sorted(KNOWN_CLIS):
             assert f"`{cli}`" in text, f"docs/harnesses.md omits {cli!r}"
@@ -305,8 +293,6 @@ class TestTheDocsMatchTheCode:
         from glide import cliparse as codes
 
         docs = ROOT / "docs" / "running.md"
-        if not docs.is_file():
-            pytest.skip("docs/running.md is not written yet")
         text = docs.read_text()
         for code in (
             codes.EXIT_OK,

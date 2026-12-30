@@ -67,6 +67,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# Test doubles and pytest fixtures take arguments that a test may not use.
 "tests/*" = ["ARG"]
 # The provider contract's optional capabilities are no-op defaults; their args
 # exist so a provider overrides the same signature, and are unused by design.

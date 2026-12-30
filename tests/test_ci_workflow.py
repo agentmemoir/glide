@@ -86,3 +86,17 @@ def test_the_temp_root_check_reads_the_whole_listing() -> None:
     script = "\n".join(str(step.get("run", "")) for step in _steps("noexec"))
     assert "/mnt/noexec/pytest" in script
     assert "| grep -q" not in script
+
+
+def test_every_checkout_leaves_no_credentials_behind() -> None:
+    """A checkout that keeps its token leaves it in the clone for later steps.
+
+    Every workflow is checked, so a checkout in a job added later is covered too.
+    """
+    for path in sorted(CI_WORKFLOW.parent.glob("*.yml")):
+        document = cast("dict[Any, Any]", yaml.safe_load(path.read_text()))
+        for job in document["jobs"].values():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    kept = step.get("with", {}).get("persist-credentials")
+                    assert kept is False, f"{path.name}: {step['uses']}"

@@ -89,7 +89,7 @@ def run_fuzz(trials: int) -> int:
             obj = _pipe(pipe, root)
             run = Run(
                 obj,
-                Path.cwd(),
+                root,
                 dict(pipe["inputs"]),
                 root / "rd",
                 root,
