@@ -9,6 +9,7 @@ The project is in beta and has run in production since September 2026. Its first
 - A git command that fails is no longer read as an answer. In a folder that git cannot read, the preamble of a resumed step says the working tree state is unavailable instead of clean, the resume note holds `null` for the touched-file count and, when no partial artifact decides the verdict, says the tree state is unknown, and a repository with no commit records no commit id instead of the text `HEAD`.
 - A step whose `snapshot` copy fails now stops before it starts, with an error that names both files. Before, the step ran, and a later round could keep the edited file as the first copy.
 - A task file without the signal nonce footer proves no completion: automatic repair records nothing from it, and a crash journal that names it is dropped unless the ledger already holds the commit. `--mark-done` works as before.
+- `make test-no-harness` looks for the program that each harness runs, `agent` for the `cursor` CLI, instead of the CLI word. Before, the local gate failed on a machine with an unrelated program named `cursor`, such as the editor's launcher, and it did not see an `agent` program.
 
 ## [0.1.1] - 2026-12-30
 
