@@ -84,7 +84,7 @@ Every step names a `stage` file, a `record_as` label, its `bindings`, and exactl
 | `end` | A terminal state name from `ends`. |
 | `require_file` | A run-relative path the step must produce. Verified after its signal. |
 | `skip_when_empty` | Where to route when `require_file` carries nothing actionable. |
-| `snapshot` | Exactly `from` and `to`: copy `from` to `to` before the step, once. A visit that finds no `from` takes no copy, so the first later visit that finds it takes the one copy. A reset after a task change keeps `to` when either file existed as the visit first started, and a `require_file` that is `from` when `from` did, and otherwise removes them unless a completed round pins them. A resume state from 0.1.x has no record of that: the reset keeps `to`, and such a `require_file` when `to` exists. |
+| `snapshot` | Exactly `from` and `to`: copy `from` to `to` before the step, once. A visit that finds no `from` takes no copy, so the first later visit that finds it takes the one copy. A reset after a task change keeps `to` when either file existed as the visit first started, and a `require_file` that is `from` when `from` did, and otherwise removes them unless a completed round pins them. A resume state from 0.1.1 or earlier has no record of that: the reset keeps `to`, and such a `require_file` when `to` exists. |
 | `max_rounds` | Positive int. Caps a loop before it exhausts. |
 | `on_exhausted` | Where to end when `max_rounds` is reached. |
 
