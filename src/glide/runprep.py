@@ -186,30 +186,32 @@ def assess(run: Run, step_id: str | None) -> dict[str, Any]:
         found = is_file(path, "require_file")
         size = path.stat().st_size if found else 0
         info["require_file"] = {"path": str(path), "exists": found, "bytes": size}
-    info["tracked_touched"] = touched_files(run.repo)
+    info["tracked_touched"] = touched = touched_files(run.repo)
     require_file = maybe_record(info["require_file"])
     file_bytes = cast("int", require_file.get("bytes", 0)) if require_file else 0
     if require_file and file_bytes > 0:
         info["verdict"] = (
             "resumable (partial artifact present; harness continues from file state)"
         )
-    elif info["tracked_touched"] > 0:
+    elif touched is None:
+        info["verdict"] = "unknown (git could not report the working tree state)"
+    elif touched > 0:
         info["verdict"] = (
-            f"resumable ({info['tracked_touched']} tracked files touched; "
+            f"resumable ({touched} tracked files touched; "
             "harness continues from working tree)"
         )
     return info
 
 
-def touched_files(repo: Path) -> int:
+def touched_files(repo: Path) -> int | None:
     """Count tracked files with uncommitted changes, best-effort.
 
     Args:
         repo: The working directory.
 
     Returns:
-        The count, or ``0`` when git does not answer. Evidence is advisory, so an
-        unavailable answer must not fail a resume.
+        The count, or ``None`` when git fails or does not answer. Evidence is
+        advisory, so an unavailable answer must not fail a resume.
     """
     try:
         result = subprocess.run(
@@ -218,10 +220,10 @@ def touched_files(repo: Path) -> int:
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
-            check=False,
+            check=True,
         )
     except Exception:  # noqa: BLE001 - evidence is best-effort
-        return 0
+        return None
     return len([line for line in result.stdout.splitlines() if line.strip()])
 
 

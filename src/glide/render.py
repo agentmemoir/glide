@@ -270,13 +270,13 @@ def _tree_evidence(repo: Any) -> list[str]:
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
-            check=False,
+            check=True,
         )
         touched = [line for line in status.stdout.splitlines() if line.strip()][:20]
     except Exception:  # noqa: BLE001 - evidence is best-effort
         touched = None
     if touched is None:
-        lines.append("- Working tree state: unavailable (git did not respond).")
+        lines.append("- Working tree state: unavailable (git status failed).")
     elif not touched:
         lines.append("- Working tree (tracked files): clean, no partial edits visible.")
     else:

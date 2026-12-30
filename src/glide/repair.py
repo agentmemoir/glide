@@ -269,18 +269,16 @@ def _evidence(run: Any, step_id: str) -> dict[str, Any] | None:
     }
 
 
-def task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
-    """Return the newest task snapshot and its nonce, when it has one.
-
-    A legacy task file written before nonces existed has no footer; it returns
-    ``None`` for the nonce and the repair matches the signal without one.
+def task_snapshot(run: Any, step_id: str) -> tuple[Path, str] | None:
+    """Return the newest task snapshot and the nonce in its footer.
 
     Args:
         run: The run being driven.
         step_id: The step to look for.
 
     Returns:
-        The path and nonce, or ``None`` when no readable task file exists.
+        The path and nonce, or ``None`` when no readable task file carries a
+        footer nonce: without one, no signal proves the attempt.
     """
     names = task_files(run.run_dir, step_id)
     if not names:
@@ -295,7 +293,7 @@ def task_snapshot(run: Any, step_id: str) -> tuple[Path, str | None] | None:
     match = None
     if index >= 0:
         match = _FOOTER_NONCE_RE.match(text, index + len(NONCE_MARKER))
-    return path, (match.group(1) if match else None)
+    return (path, match.group(1)) if match else None
 
 
 def _rewind_resume(run: Any, step_id: str, evidence: dict[str, Any]) -> None:

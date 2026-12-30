@@ -10,6 +10,7 @@ refused it, and a step the ledger proves complete was called ``fresh``.
 from __future__ import annotations
 
 import json
+import subprocess
 from argparse import Namespace
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,7 @@ def test_a_step_the_ledger_proves_is_reported_as_complete(
     build: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The verdict agrees with what the resume then does: step ``a`` does not run."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)  # a clean tree
     run = _completed_step(build, tmp_path)
 
     # Naming a step means running it, whatever the ledger records.
