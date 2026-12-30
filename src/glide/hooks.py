@@ -284,7 +284,7 @@ def program_name(argv: Argv, cwd: Path) -> str:
     word = words[0] if len(words) > 1 else first
     for name in (first, word):
         # `Path.is_file` raises when the arguments make the name too long.
-        if shutil.which(name) or os.path.isfile(cwd / name):  # noqa: PTH113
+        if shutil.which(name) or os.path.isfile(cwd / name):  # noqa: PTH113 - is_file raises on a long name
             return name
     # `NAME=value program` is how a shell sets a variable for one command.
     name, equals, _ = word.partition("=")

@@ -44,18 +44,15 @@ class TestSharedLookup:
     """The shared lookup finds a CLI the way the harness would run it."""
 
     def test_it_finds_a_cli_only_the_install_directory_names(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, exec_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A CLI under ``~/.opencode/bin`` is found although PATH does not name it."""
-        home = tmp_path / "home"
-        install = home / ".opencode" / "bin"
+        install = exec_dir / ".opencode" / "bin"
         install.mkdir(parents=True)
         stub = install / "opencode"
         stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(0o755)
-        if not os.access(stub, os.X_OK):
-            pytest.skip("this host's temporary storage refuses execution")
-        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("HOME", str(exec_dir))
         monkeypatch.setenv("PATH", "/usr/bin:/bin")
         assert harness_lookup("opencode") == str(stub)
 

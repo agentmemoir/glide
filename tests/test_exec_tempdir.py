@@ -15,8 +15,10 @@ import errno
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -27,8 +29,7 @@ from exec_tempdir import can_execute, make_exec_dir, refuses_execution
 def test_make_exec_dir_returns_a_directory_this_host_runs() -> None:
     """The helper finds somewhere to build a fixture, or this host cannot."""
     directory = make_exec_dir()
-    if not directory:
-        pytest.skip("this host has no directory that permits execution")
+    assert directory, "this host has no directory that permits execution"
     try:
         assert can_execute(directory)
     finally:
@@ -134,16 +135,16 @@ def test_a_probe_busy_during_a_concurrent_fork_is_started_again() -> None:
     for writing". The first start is refused as busy, the second runs.
     """
     directory = make_exec_dir()
-    if not directory:
-        pytest.skip("this host has no directory that permits execution")
-    real_run = subprocess.run
+    assert directory, "this host has no directory that permits execution"
+    # A cast, because pyright narrows a plain annotation back to the overloads.
+    real_run = cast("Callable[..., subprocess.CompletedProcess[str]]", subprocess.run)
     starts: list[str] = []
 
-    def busy_once(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def busy_once(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         starts.append("start")
         if len(starts) == 1:
             raise OSError(errno.ETXTBSY, "Text file busy")
-        return real_run(*args, **kwargs)  # type: ignore[call-overload]
+        return real_run(*args, **kwargs)
 
     try:
         with pytest.MonkeyPatch.context() as patch:

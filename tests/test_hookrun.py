@@ -130,7 +130,7 @@ class TestRunning:
     def test_an_unknown_point_cannot_be_run(self, tmp_path: Path) -> None:
         """Belt and braces: resolution refuses, and so does execution."""
         with pytest.raises(Fail, match="not a lifecycle point"):
-            run_hook(resolve_hooks({}), "nope", {}, cwd=tmp_path)  # type: ignore[arg-type]
+            run_hook(resolve_hooks({}), "nope", {}, cwd=tmp_path)
 
 
 class TestRecordedFailures:

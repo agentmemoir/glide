@@ -98,7 +98,7 @@ def _start(probe: Path) -> subprocess.CompletedProcess[str]:
         try:
             return subprocess.run(
                 [str(probe)], capture_output=True, text=True, timeout=10, check=False
-            )  # noqa: S603
+            )  # noqa: S603 - argv list, no shell
         except OSError as err:
             if err.errno != errno.ETXTBSY or attempt == ETXTBSY_ATTEMPTS:
                 raise

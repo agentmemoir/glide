@@ -73,7 +73,7 @@ class TestInputSpecs:
     def test_inputs_must_be_a_mapping(self) -> None:
         """A list of names carries no types, so nothing could be checked."""
         with pytest.raises(Fail, match="inputs must be a mapping"):
-            validate_inputs(["task"])  # type: ignore[arg-type]
+            validate_inputs(["task"])
 
     def test_description_is_carried_through(self) -> None:
         """A declared description is documentation, and must survive validation."""

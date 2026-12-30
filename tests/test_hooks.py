@@ -115,7 +115,7 @@ class TestDeclarations:
     def test_a_malformed_declaration_is_refused(self, bad: object) -> None:
         """An empty argument would be a command the shell cannot run."""
         with pytest.raises(Fail, match="must be a string|empty argument"):
-            resolve_hooks({"pre_run": bad})  # type: ignore[dict-item]
+            resolve_hooks({"pre_run": bad})
 
 
 class TestOverrides:

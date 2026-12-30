@@ -37,7 +37,7 @@ class LateLoop(threading.Thread):
 def test_descriptors_are_closed_after_the_loop_has_ended() -> None:
     """A late loop never sees a number the next test can reuse."""
     read_fd, write_fd = os.pipe()
-    proc = subprocess.Popen([sys.executable, "-c", "pass"])  # noqa: S603
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])  # noqa: S603 - argv list, no shell
     loop = LateLoop(read_fd)
     loop.start()
 
