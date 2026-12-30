@@ -84,7 +84,7 @@ Every step names a `stage` file, a `record_as` label, its `bindings`, and exactl
 | `end` | A terminal state name from `ends`. |
 | `require_file` | A run-relative path the step must produce. Verified after its signal. |
 | `skip_when_empty` | Where to route when `require_file` carries nothing actionable. |
-| `snapshot` | Exactly `from` and `to`: copy `from` to `to` before the step, once. A visit that finds no `from` takes no copy, so the first later visit that finds it takes the one copy. A resume that runs an unfinished visit again takes no first copy when `from` and `require_file` are the same file. |
+| `snapshot` | Exactly `from` and `to`: copy `from` to `to` before the step, once. A visit that finds no `from` takes no copy, so the first later visit that finds it takes the one copy. |
 | `max_rounds` | Positive int. Caps a loop before it exhausts. |
 | `on_exhausted` | Where to end when `max_rounds` is reached. |
 

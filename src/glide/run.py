@@ -89,8 +89,6 @@ class Run(HarnessLookup):
         self._rotation_base: dict[str, int] = {}
         # The step --from-step named, until its one rerun visit has routed.
         self.rerun_step: str | None = None
-        # The step a resume runs again because its last visit did not finish.
-        self.unfinished: str | None = None
         self.prev_step: str | None = None
         self.plan: dict[str, Any] | None = None
         self.plan_stat: tuple[int, int] | None = None
