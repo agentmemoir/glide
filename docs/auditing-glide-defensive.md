@@ -97,7 +97,7 @@ steps_of() {  # steps_of <run id>: job, step and result.
 
 R1 prints the name of a test only when it failed or was skipped. Three facts together replace the names of the tests that passed: the suite succeeded on every Python version (TST-01), the skipped tests are known (TST-02), and the file, class or test of the row exists. `tests_in <name>...` shows the third fact. It prints one line for each name: its number of tests at `COMMIT`.
 
-`suite` prints the log of the test suite in the five jobs `verify`. It leaves out the job `noexec temp root`, because some tests must fail there (TST-05). `skipped` prints each test that the suite skipped. A row that names such a test, its class or its whole file is `not checked`. `said <text>...` counts the Python versions on which the log holds a text.
+`suite` prints the log of the test suite in the five jobs `verify`. It leaves out the job `noexec temp root`, because some tests must fail there (TST-05). `gh` can label a line `UNKNOWN STEP`, so `suite` does not read the step name. It starts at the line that opens the step `Test suite` in the log, `##[group]Run uv run pytest -q`, and stops where the next command starts. `skipped` prints each test that the suite skipped. A row that names such a test, its class or its whole file is `not checked`. `said <text>...` counts the Python versions on which the log holds a text.
 
 ```bash
 tests_in() {  # tests_in <file, file::Class, file::test or file::Class::test>...
@@ -115,7 +115,11 @@ tests_in() {  # tests_in <file, file::Class, file::test or file::Class::test>...
       END { print count + 0 }')"
   done
 }
-suite() { awk -F'\t' '$1 ~ /^verify / && $2 == "Test suite"' "$REPORT_DIR/R1.log"; }
+suite() {
+  awk -F'\t' '$1 != job { job = $1; on = 0 }
+    $3 ~ /^[^ ]+ ##\[group\]Run / { on = ($1 ~ /^verify / && $3 ~ /\]Run uv run pytest -q$/) }
+    on' "$REPORT_DIR/R1.log"
+}
 skipped() { suite | grep -oE 'SKIPPED \[[0-9]+\] .*' | sort | uniq -c; }
 said() { local n; for n in "$@"; do echo "$(grep '^verify ' "$REPORT_DIR/R1.log" | grep -F -- "$n" | cut -f1 | sort -u | grep -c .) $n"; done; }
 ```
@@ -573,3 +577,4 @@ checks | grep -oE '[Ss]earch `[^`]+`' | sed 's/^[^`]*//' | tr -d '`' | sort -u |
 | 1 | 2026-12-27 | First version |
 | 2 | 2026-12-29 | Added SCN-08, SUP-12 and EXE-21. SCN-06 also reads that dependency alerts are on. DOC-05 also reads the pages about agents and installing and the philosophy scenarios. |
 | 3 | 2026-12-29 | SUP-06 and the search `event-text` read only `run` scripts and `script` inputs of a workflow, not other keys such as a concurrency group. A whole `github.event` name, as in `toJSON(github.event)`, counts too. |
+| 4 | 2026-12-30 | `suite` finds the test step by the command line that opens it in the log, not by the step name, which `gh` can give as `UNKNOWN STEP`. TST-01, TST-02 and `skipped` read it. |
