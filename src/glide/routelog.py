@@ -36,6 +36,7 @@ from glide.jsonio import maybe_record, run_relative_path, sha_file, write_json_a
 from glide.ledger import note_completion
 from glide.outcomerecord import BLOCKED
 from glide.repairmarker import clear_marker, read_marker
+from glide.scratch import visit_record
 from glide.signals import is_blocked, signal_head
 
 
@@ -161,7 +162,7 @@ def write_resume(
             candidate = run.run_dir / candidate
         if is_file(candidate, "resume task_file"):
             payload["task_sha256"] = sha_file(candidate)
-    payload.update(_exempt_visit(run, current))
+    payload.update(_exempt_visit(run, current) | visit_record(run))
     write_json_atomic(run.run_dir / "resume.json", payload)
 
 
@@ -278,7 +279,7 @@ def commit(
     if is_blocked(signal_head(signal)):
         # Only a blocked signal leaves the visit open. A declared end named
         # `blocked` records it.
-        resume_after.update(_exempt_visit(run, current_on_resume))
+        resume_after.update(_exempt_visit(run, current_on_resume) | visit_record(run))
     record: dict[str, Any] = {
         "version": COMMIT_VERSION,
         "kind": kind,

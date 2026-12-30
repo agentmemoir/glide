@@ -27,7 +27,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from glide.errors import Fail
-from glide.jsonio import nested_record, read_json, require_mapping, write_json_atomic
+from glide.jsonio import (
+    maybe_record,
+    nested_record,
+    read_json,
+    require_mapping,
+    write_json_atomic,
+)
 from glide.nesting import JOURNAL_NESTING
 from glide.rotation import merge_counts
 
@@ -173,6 +179,14 @@ def check_resume_fields(
             raise Fail(f"{label} {key} is not a list: {source}")
         if not all(isinstance(item, dict) for item in cast("list[object]", items)):
             raise Fail(f"{label} {key} has an entry that is not a mapping: {source}")
+    visit = snapshot.get("snapshot_visit")
+    if visit is not None:
+        fields = maybe_record(visit) or {}
+        flags = (fields.get("from"), fields.get("to"))
+        if not isinstance(fields.get("step"), str) or not all(
+            isinstance(flag, bool) for flag in flags
+        ):
+            raise Fail(f"{label} snapshot_visit is not a step and two flags: {source}")
     prev = snapshot.get("prev_step")
     if prev is not None and not isinstance(prev, str):
         raise Fail(f"{label} prev_step is not a string: {source}")
@@ -286,6 +300,7 @@ def apply_pending(
     except (Fail, TypeError, ValueError) as err:
         raise Fail(f"pending commit has bad counts ({err})") from err
     run.prev_step = resume_after.get("prev_step")
+    run.snapshot_visit = resume_after.get("snapshot_visit")
     task_file = record.get("task_file")
     task_path = Path(run.run_dir) / str(task_file) if task_file else None
     note(
