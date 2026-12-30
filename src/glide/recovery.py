@@ -99,7 +99,7 @@ def restore(
     run.outputs = dict(resumed.get("outputs", {}))
     run.visits = {str(k): int(v) for k, v in dict(resumed.get("visits", {})).items()}
     run.merge_rotation(resumed)
-    run.prev_step = resumed.get("prev_step")
+    run.restore_position(resumed)
     current = str(resumed["current"])
     transcript[:] = list(resumed.get("transcript", []))
     events[:] = list(resumed.get("events", []))
@@ -181,6 +181,7 @@ def restore(
     )
     if completed is not None:
         run.rerun_step = None  # The exempt visit is recorded, so its exemption ends.
+        run.snapshot_visit = None  # The visit is recorded, so a later one starts anew.
         clear_marker(run)
         verify_ledger(run, run.outputs, current, may_unpin=None)
         # The step finished, so whatever it routes to is a fresh attempt.

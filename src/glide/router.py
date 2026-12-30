@@ -46,6 +46,7 @@ from glide.routelog import (
     write_resume,
 )
 from glide.runlog import MIRROR_NOTE
+from glide.scratch import open_snapshot_visit
 from glide.signals import find_signal, last_line
 
 # Bytes of entropy in a per-invocation nonce. Eight hex characters: enough that a
@@ -117,6 +118,7 @@ def drive(
         run.harness_use[current] = used_index
         run.visits[current] = run.visits.get(current, 0) + 1
         started = time.time()
+        open_snapshot_visit(run, current)
         snapshot_before(run, current)
         agent = run.display_name(current, harness)
         prompt = render_task(run, current, harness_name=agent)

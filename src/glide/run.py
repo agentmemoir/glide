@@ -90,6 +90,8 @@ class Run(HarnessLookup):
         # The step --from-step named, until its one rerun visit has routed.
         self.rerun_step: str | None = None
         self.prev_step: str | None = None
+        # What the open visit of a snapshot step found when it first started.
+        self.snapshot_visit: dict[str, Any] | None = None
         self.plan: dict[str, Any] | None = None
         self.plan_stat: tuple[int, int] | None = None
         self.persist_rotation = True
@@ -221,6 +223,11 @@ class Run(HarnessLookup):
             merged[recovered_step] = durable.get(recovered_step, 0)
         self.harness_use = merged
         self._rotation_base = dict(durable)
+
+    def restore_position(self, resumed: dict[str, Any]) -> None:
+        """Take the predecessor and the open snapshot visit from a resume state."""
+        self.prev_step = resumed.get("prev_step")
+        self.snapshot_visit = resumed.get("snapshot_visit")
 
     def save_rotation(self) -> None:
         """Persist the run's rotation counters.

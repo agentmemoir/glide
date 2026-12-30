@@ -98,7 +98,7 @@ def mark_done(
     if visit is not None and resumed.get("rerun_visit") == exempt:
         run.rerun_step = step_id  # A blocked signal must not end its cap exemption.
     run.merge_rotation(resumed, recovered_step=step_id)
-    run.prev_step = resumed.get("prev_step")
+    run.restore_position(resumed)
     verify_ledger(run, run.outputs, step_id, may_unpin=step_id)
     require_predecessors(run, step_id, "--mark-done")
 
