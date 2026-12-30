@@ -104,7 +104,7 @@ test-no-harness: ## Run the test suite with no harness CLI installed
 		fi; \
 	done; \
 	export PATH=/usr/local/bin:/usr/bin:/bin HOME="$$scratch" UV_CACHE_DIR="$$cache"; \
-	"$$uv_bin" run python -c 'import shutil, sys; from glide.harness.registry import KNOWN_CLIS, ensure_harness_path; ensure_harness_path(); found = sorted(c for c in KNOWN_CLIS if shutil.which(c)); print("harness CLIs visible:", ", ".join(found) or "none"); sys.exit(1 if found else 0)' \
+	"$$uv_bin" run python -c 'import shutil, sys; from glide.harness.registry import KNOWN_CLIS, binary_for, ensure_harness_path; ensure_harness_path(); found = sorted(b for b in map(binary_for, KNOWN_CLIS) if shutil.which(b)); print("harness CLIs visible:", ", ".join(found) or "none"); sys.exit(1 if found else 0)' \
 		|| { printf 'a harness CLI is still visible\n' >&2; exit 1; }; \
 	"$$uv_bin" run pytest -q
 	@printf 'the test suite passed with no harness CLI installed\n'
