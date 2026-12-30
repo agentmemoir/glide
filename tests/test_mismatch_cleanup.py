@@ -18,7 +18,7 @@ import pytest
 
 from builders import stub_invoke
 from conftest import resume_of, run_args, stub_engine
-from glide.cliparse import EXIT_INTERRUPTED, EXIT_OK
+from glide.cliparse import EXIT_CONFIG, EXIT_INTERRUPTED, EXIT_OK
 from glide.router import drive
 from glide.runner_app import execute
 from steps import one_step
@@ -110,6 +110,42 @@ def test_a_step_run_again_keeps_its_input_and_the_copy_from_before_its_edit(
 
     assert (run_dir / "before.txt").read_text() == "original"
     assert (code, found) == (EXIT_OK, ["original", "edited"])
+
+
+def test_a_step_run_again_drops_what_it_wrote_where_there_was_no_source(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No source when the visit started, so the partial file is not an input."""
+    step = one_step(snapshot=SNAPSHOT, require_file="draft.txt")
+    run_dir = build_run(build, {"s": step}, tmp_path).run_dir
+    draft = run_dir / "draft.txt"
+    calls: list[int] = []
+    signal = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Write part of the file and interrupt, then signal and write nothing."""
+        calls.append(1)
+        if len(calls) == 1:
+            draft.write_text("partial")
+            raise KeyboardInterrupt
+        return signal(*args, **kwargs)
+
+    stub_engine(monkeypatch)
+    monkeypatch.setattr("glide.invoke.invoke", invoke)
+    first = execute(build_run(build, {"s": step}, tmp_path), run_args())
+    assert first == EXIT_INTERRUPTED
+    (run_dir / str(resume_of(run_dir)["task_file"])).write_text("edited task")
+    capsys.readouterr()
+
+    code = execute(build_run(build, {"s": step}, tmp_path), run_args())
+
+    assert not (run_dir / "before.txt").exists()
+    assert not draft.exists()
+    assert code == EXIT_CONFIG
+    assert "draft.txt missing" in capsys.readouterr().out
 
 
 def test_a_source_absent_on_the_first_visit_is_copied_on_a_later_one(
