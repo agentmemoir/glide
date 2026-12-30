@@ -45,7 +45,7 @@ glide reads text a model wrote: run logs, console output, and any text a harness
 
 ## Agent Permissions
 
-Some provider modules launch their CLI with permission prompts auto-approved, such as `--dangerously-skip-permissions`. The Claude and agy provider modules state this in their docstrings. The choice is deliberate: a stage cannot wait for a person to approve each step, so running glide lets the model act in the workspace without asking. A change that auto-approves permissions in a new place, or that types into a harness that might be at a confirmation dialog, needs review.
+The `agy`, `claude`, `cline`, `cmd`, `codex` and `opencode` provider modules launch their CLI with permission prompts auto-approved: `--dangerously-skip-permissions` (`agy`, `claude`), `--auto-approve true` (`cline`), `--yolo` (`cmd`), `--dangerously-bypass-approvals-and-sandbox` (`codex`, which also disables its sandbox) and `--auto` (`opencode`). The `cursor` and `hermes` providers add no approval flag. The choice is deliberate: a stage cannot wait for a person to approve each step, so running glide lets the model act in the workspace without asking. A change that auto-approves permissions in a new place, or that types into a harness that might be at a confirmation dialog, needs review.
 
 ## Rules for Changes
 

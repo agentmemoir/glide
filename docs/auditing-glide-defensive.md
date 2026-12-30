@@ -219,7 +219,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SCN-05 | Review | Does every line of search `suppress` switch off one named rule, and does its reason still hold? | Search `suppress` |
 | SCN-06 | Setting | GitHub knows the libraries of the lock file and has its dependency alerts on, so that it reports a known vulnerability in one. | `gh api repos/:owner/:repo/dependency-graph/sbom --jq '[.sbom.packages[].externalRefs[]?.referenceLocator] \| map(select(startswith("pkg:pypi"))) \| length'` is not zero; `gh api repos/:owner/:repo/vulnerability-alerts` exits 0 |
 | SCN-07 | Test | The engine holds no rule of a single host, imports no Git helper and needs no folder with a fixed name. | `test_no_host_policy.py::TestNoHostPolicyInCode::test_engine_sources_carry_no_host_policy`, `test_no_host_policy.py::TestNoHostPolicyInCode::test_the_engine_does_not_import_a_git_helper`, `test_no_host_policy.py::TestNoHostPolicyInCode::test_no_directory_name_is_required_by_the_engine` |
-| SCN-08 | Review | Do the lines added since `BASE` name no person and no private project, apart from copyright, licence and contact lines? | `git diff "$BASE" "$COMMIT"` |
+| SCN-08 | Review | Do the lines added since `BASE` name no person and no private project, apart from copyright, licence and contact lines and the coordinate of a pinned dependency? | `git diff "$BASE" "$COMMIT"` |
 
 ### 5.4 SUP: Supply Chain and Workflows
 
@@ -262,6 +262,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SIG-18 | Review | Is a placeholder filled only once, so that a value with a placeholder in it stays as it is? | `render.py`, `stage.py` |
 | SIG-19 | Review | Does a start at a later step stop when a step of SIG-14 has no proof? | `runprep.py` |
 | SIG-20 | Diff | Every change since `BASE` in how a step is judged is explained by its pull request. | `grown signal`; `git diff "$BASE" "$COMMIT" -- src/glide/signals.py src/glide/runlog.py src/glide/authority.py src/glide/repair.py src/glide/journalproof.py` |
+| SIG-21 | Review | Does every parser or path added since `BASE` that reads log or console text have a test that gives it hostile input? | `git diff "$BASE" "$COMMIT" -- src/glide tests` |
 
 ### 5.6 EXE: Which Command Runs
 
@@ -316,7 +317,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | PTH-07 | Test | State stays with the project, not in the home folder. | `test_state.py::TestStateDir`, `test_hookrun.py::TestNoHostKnowledge` |
 | PTH-08 | Test | An input that must be a file and is none stops the run before its first step. | `test_inputs.py::TestPathInputs`, `test_missing_task_file.py` |
 | PTH-09 | Test | A folder that glide may not read stops the run with its name. It never counts as an empty folder. | `test_unreadable_folder.py` |
-| PTH-10 | Review | Does every line of search `write` write inside the run directory, the state folder or a place that the operator chose? | Search `write` |
+| PTH-10 | Review | Does every line of search `write` write inside the run directory, the state folder, a private temporary folder, a folder or file that glide names beside the run directory, or a place that the operator chose? | Search `write` |
 | PTH-11 | Review | Is a path judged after its links are followed, and before it is used? | Search `link`; `rundir.py` |
 | PTH-12 | Review | Is every temporary file made with a name that nobody can guess? | Search `write`, the lines with `mkstemp` and `TemporaryDirectory` |
 | PTH-13 | Diff | Every new write since `BASE` is explained by its pull request. | `grown write` |
@@ -331,8 +332,8 @@ Each row is one check. The third column states what must hold; for a Review row 
 | SEC-03 | Test | The standard output holds one JSON document. Prompts and the screen go to the error output. | `test_stdout_contract.py` |
 | SEC-04 | Test | The usage numbers come only from the session of this run, not from another one on the host. | `test_usage_integration.py::TestOpencodeDirectoryFilter`, `test_usage_integration.py::TestCmdTranscriptGuards` |
 | SEC-05 | Guard | glide opens no network connection of its own. | Search `network` prints nothing |
-| SEC-06 | Review | Is no value of search `env` printed or stored? | Search `env` |
-| SEC-07 | Review | Do records, events, errors, `run_id` and `run_dir` hold a value of an input or of the environment only where the pipeline file puts it? | `errors.py`, `outcomerecord.py`, `routelog.py`, `hookrun.py`, `run.py` |
+| SEC-06 | Review | Is no value of search `env` printed or stored? A path built from the environment may be printed in an error message, never stored. | Search `env` |
+| SEC-07 | Review | Do records, events, errors, `run_id` and `run_dir` hold a value of an input or of the environment only where the pipeline file puts it? A message that refuses an input before a run exists may repeat the refused value. | `errors.py`, `outcomerecord.py`, `routelog.py`, `hookrun.py`, `run.py` |
 | SEC-08 | Diff | Every new value for a hook, a record or an error since `BASE` is explained by its pull request. | `grown env`; `git diff "$BASE" "$COMMIT" -- src/glide/hookrun.py src/glide/outcomerecord.py src/glide/errors.py` |
 
 ### 5.10 REC: The Record of Completed Work
@@ -364,8 +365,9 @@ Each row is one check. The third column states what must hold; for a Review row 
 | DEL-03 | Test | The cleanup before a step removes only files of that step, inside the run directory. | `test_run_containment.py::TestRunPathsStayInsideRunDir`, `test_mismatch_cleanup.py`, `test_recovery.py::TestResumeChangedTaskHash` |
 | DEL-04 | Test | A copy that fails leaves the original as it was. | `test_atomic_copies.py`, `test_staged_plan_atomic.py` |
 | DEL-05 | Guard | glide only reads from Git. | `git grep -nE '"git", *"' "$COMMIT" -- src/glide \| grep -vE '"(status\|rev-parse)"'` prints nothing |
-| DEL-06 | Review | Does every line of search `remove` delete only a file that glide made, after a check of its place? | Search `remove` |
+| DEL-06 | Review | Does every line of search `remove` delete only a file that glide made, or an unpinned artifact of the step that runs again, after a check of its place? | Search `remove` |
 | DEL-07 | Diff | Every new line that moves or deletes a file since `BASE` is explained by its pull request. | `grown remove`; `git diff "$BASE" "$COMMIT" -- src/glide/scratch.py src/glide/runprep.py src/glide/plankeep.py src/glide/recovery.py` |
+| DEL-08 | Test | A start with `--fresh` together with `--resume` or `--from-step` stops and leaves the run directory as it was. | `test_fresh_saved_run.py` |
 
 ### 5.12 RES: Limits and Failures
 
@@ -419,9 +421,9 @@ In each area the checks look at four things. `not checked` stands where no check
 | Area | Authorization | Input validation | Dependencies and configuration | Scanner and policy results |
 |---|---|---|---|---|
 | Repository gate (INV, SCN, TST) | INV-01, INV-03 | `not checked`: the gate reads only files of the repository | INV-02, INV-05, INV-06, INV-07, TST-03, TST-05, TST-06, TST-07, TST-08, TST-09 | INV-04, SCN-01, SCN-02, SCN-03, SCN-05, SCN-07, SCN-08, TST-01, TST-02, TST-04, TST-10 |
-| Signals: text of a model that decides the outcome of a step (SIG) | SIG-01, SIG-04, SIG-07, SIG-11, SIG-12, SIG-13, SIG-14, SIG-16, SIG-17, SIG-19 | SIG-02, SIG-03, SIG-05, SIG-06, SIG-08, SIG-15, SIG-18 | SIG-09, SIG-20 | SIG-10, SCN-03 |
+| Signals: text of a model that decides the outcome of a step (SIG) | SIG-01, SIG-04, SIG-07, SIG-11, SIG-12, SIG-13, SIG-14, SIG-16, SIG-17, SIG-19 | SIG-02, SIG-03, SIG-05, SIG-06, SIG-08, SIG-15, SIG-18, SIG-21 | SIG-09, SIG-20 | SIG-10, SCN-03 |
 | Commands, arguments and typed text (EXE, TYP) | EXE-05, EXE-07, EXE-08, EXE-10, TYP-01, TYP-02, TYP-03 | EXE-03, EXE-04, EXE-16, EXE-17, EXE-19, TYP-04, TYP-08 | EXE-06, EXE-09, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15, EXE-18, EXE-20, EXE-21, TYP-05, TYP-06, TYP-09 | EXE-01, EXE-02, TYP-07, SCN-03 |
-| Paths, links and the run directory (PTH, DEL) | PTH-03, PTH-05, DEL-01, DEL-02, DEL-03 | PTH-01, PTH-02, PTH-04, PTH-08, PTH-09, PTH-11 | PTH-06, PTH-07, PTH-10, PTH-12, PTH-13, DEL-04, DEL-06, DEL-07 | PTH-14, DEL-05, SCN-03 |
+| Paths, links and the run directory (PTH, DEL) | PTH-03, PTH-05, DEL-01, DEL-02, DEL-03, DEL-08 | PTH-01, PTH-02, PTH-04, PTH-08, PTH-09, PTH-11 | PTH-06, PTH-07, PTH-10, PTH-12, PTH-13, DEL-04, DEL-06, DEL-07 | PTH-14, DEL-05, SCN-03 |
 | Secrets in prompts, logs and child processes (SEC) | SEC-01, SEC-04 | SEC-02, SEC-03, SEC-07 | SEC-06, SEC-08 | SEC-05, SCN-02 |
 | State, several processes and crashes (REC) | REC-01, REC-03, REC-05, REC-07 | REC-02 | REC-04, REC-06, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, REC-14, REC-15 | `not checked`: no tool here judges a record |
 | Limits (RES) | `not checked`: a limit holds for everyone | RES-01, RES-03, RES-06 | RES-02, RES-04, RES-05, RES-07, RES-08, RES-09, RES-10 | SCN-01 |
@@ -438,9 +440,9 @@ A path passes only when every check in its row passes. One failed check fails th
 |---|---|---|---|
 | Which command runs, and with which permissions | `harness/providers/`, `harness/launch.py`, `harness/overlay.py`, `harness/registry.py`, `hooks.py`, `hookrun.py`, `procgroup.py`, `planentry.py` | EXE-01, EXE-02, EXE-03, EXE-04, EXE-05, EXE-06, EXE-07, EXE-08, EXE-09, EXE-10, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15, EXE-16, EXE-17, EXE-18, EXE-19, EXE-20 | EXE-03, EXE-04, EXE-05, EXE-06, EXE-09, EXE-10, EXE-11, EXE-12, EXE-13, EXE-14, EXE-15 (R1) |
 | What is typed into the session of an agent | `ptypump.py`, `pumpreminder.py`, `nudge.py`, `reminder.py`, `operatorinput.py` | TYP-01, TYP-02, TYP-03, TYP-04, TYP-05, TYP-06, TYP-07, TYP-08, TYP-09 | TYP-01, TYP-02, TYP-03, TYP-04, TYP-05, TYP-06, TYP-07 (R1) |
-| How a step is judged done | `signals.py`, `authority.py`, `runlog.py`, `routedecide.py`, `repair.py`, `journalproof.py`, `markdone.py`, `render.py` | SIG-01, SIG-02, SIG-03, SIG-04, SIG-05, SIG-06, SIG-07, SIG-08, SIG-09, SIG-10, SIG-11, SIG-12, SIG-13, SIG-14, SIG-15, SIG-16, SIG-17, SIG-18, SIG-19, SIG-20 | SIG-01, SIG-02, SIG-03, SIG-04, SIG-05, SIG-06, SIG-07, SIG-08, SIG-09, SIG-10, SIG-11, SIG-12, SIG-13, SIG-14, SIG-15 (R1) |
+| How a step is judged done | `signals.py`, `authority.py`, `runlog.py`, `routedecide.py`, `repair.py`, `journalproof.py`, `markdone.py`, `render.py` | SIG-01, SIG-02, SIG-03, SIG-04, SIG-05, SIG-06, SIG-07, SIG-08, SIG-09, SIG-10, SIG-11, SIG-12, SIG-13, SIG-14, SIG-15, SIG-16, SIG-17, SIG-18, SIG-19, SIG-20, SIG-21 | SIG-01, SIG-02, SIG-03, SIG-04, SIG-05, SIG-06, SIG-07, SIG-08, SIG-09, SIG-10, SIG-11, SIG-12, SIG-13, SIG-14, SIG-15 (R1) |
 | The record of completed work, also after a crash | `ledger.py`, `commit.py`, `runlock.py`, `jsonio.py`, `rundir.py`, `routelog.py`, `recovery.py`, `rotation.py` | REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, REC-14, REC-15, PTH-01, PTH-02, PTH-03, PTH-05, PTH-06, PTH-11 | REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, REC-11, REC-12, REC-13, PTH-01, PTH-02, PTH-03, PTH-05, PTH-06 (R1) |
-| What is moved aside or deleted | `scratch.py`, `runprep.py`, `plankeep.py`, `recovery.py` | DEL-01, DEL-02, DEL-03, DEL-04, DEL-05, DEL-06, DEL-07 | DEL-01, DEL-02, DEL-03, DEL-04 (R1) |
+| What is moved aside or deleted | `scratch.py`, `runprep.py`, `plankeep.py`, `recovery.py` | DEL-01, DEL-02, DEL-03, DEL-04, DEL-05, DEL-06, DEL-07, DEL-08 | DEL-01, DEL-02, DEL-03, DEL-04, DEL-08 (R1) |
 
 ### 6.3 Checks That Are Easy to Leave Out
 
@@ -578,3 +580,4 @@ checks | grep -oE '[Ss]earch `[^`]+`' | sed 's/^[^`]*//' | tr -d '`' | sort -u |
 | 2 | 2026-12-29 | Added SCN-08, SUP-12 and EXE-21. SCN-06 also reads that dependency alerts are on. DOC-05 also reads the pages about agents and installing and the philosophy scenarios. |
 | 3 | 2026-12-29 | SUP-06 and the search `event-text` read only `run` scripts and `script` inputs of a workflow, not other keys such as a concurrency group. A whole `github.event` name, as in `toJSON(github.event)`, counts too. |
 | 4 | 2026-12-30 | `suite` finds the test step by the command line that opens it in the log, not by the step name, which `gh` can give as `UNKNOWN STEP`. TST-01, TST-02 and `skipped` read it. |
+| 5 | 2026-12-30 | PTH-10, SEC-06, SEC-07, DEL-06 and SCN-08 name the cases that are by design. Added SIG-21 and DEL-08. |

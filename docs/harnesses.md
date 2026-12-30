@@ -52,7 +52,7 @@ The root TUI has no `--model` or `--agent` flag, so the model and the stage's ef
 
 ### `agy`
 
-`-i` takes the prompt as its *value*, so it must come last. Placed earlier it swallows the following token as prompt text, which silently sends `--model` to the agent instead of the CLI.
+`-i` takes the prompt as its *value*, so it must come last. Placed earlier it swallows the following token as prompt text, which silently sends `--model` to the agent instead of the CLI. `--dangerously-skip-permissions` approves every permission.
 
 ### `cursor`
 
