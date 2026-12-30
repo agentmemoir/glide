@@ -268,6 +268,23 @@ class TestOperatorChoice:
                 _fake_run(), {"steps": {"s": self.entry()}}, lambda h: h, isatty=True
             )
 
+    def test_the_header_names_each_step_by_its_record_as(
+        self, monkeypatch: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The step header shows the pipeline's record_as, not a harness name.
+
+        A plan entry never holds record_as, so the header used to fall back to
+        the chosen option's display name.
+        """
+        run = _fake_run()
+        run.steps = {"draft": {"record_as": "Drafter"}}
+        _answer(monkeypatch, "\nn\n")
+        with pytest.raises(Aborted, match="declined"):
+            prompt_plan(
+                run, {"steps": {"draft": self.entry()}}, lambda h: h, isatty=True
+            )
+        assert "step draft (Drafter)" in capsys.readouterr().err
+
 
 def _fake_run() -> Any:
     """Return a run-shaped object for the prompt tests.
@@ -280,6 +297,7 @@ def _fake_run() -> Any:
         """The minimum the prompt needs."""
 
         run_dir = Path("/nonexistent")
+        steps: dict[str, dict[str, Any]] = {}
 
     return Fake()
 

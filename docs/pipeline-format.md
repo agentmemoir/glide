@@ -78,7 +78,7 @@ Every step names a `stage` file, a `record_as` label, its `bindings`, and exactl
 | key | meaning |
 |---|---|
 | `stage` | Path to the stage file, relative to this file's directory. |
-| `record_as` | Required label for this step. It must be a non-empty string. No output shows it today. |
+| `record_as` | Required label for this step. It must be a non-empty string. The `--customize-harness` prompt shows it. |
 | `bindings` | Placeholder name to source. See below. |
 | `when` | Signal to routing target. Exactly one of `when` or `end`. |
 | `end` | A terminal state name from `ends`. |

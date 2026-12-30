@@ -162,6 +162,7 @@ def choose_step(
     entry: dict[str, Any],
     display_of: Callable[[str], str],
     locked: str | None,
+    record_as: str | None = None,
 ) -> None:
     """Show one step's options and record the operator's choice.
 
@@ -171,13 +172,15 @@ def choose_step(
         display_of: Callable mapping a harness id to its display name.
         locked: The harness the ledger already proved this step completed with,
             or ``None``.
+        record_as: The step's ``record_as`` label from the pipeline. The
+            header shows it, because a plan entry never holds it.
 
     Raises:
         Aborted: The operator typed ``q``.
         HarnessUnavailable: No option for this step is installed.
         Fail: stdin closed mid-prompt.
     """
-    label = entry.get("record_as", entry.get("display", sid))
+    label = record_as or entry.get("display", sid)
     print(f"\n  step {sid} ({label})", file=sys.stderr)
     if locked:
         # The ledger is the authority for a completed step: its harness is part
@@ -260,7 +263,8 @@ def prompt_plan(
     locked = completed_harnesses(run)
     print("glide: choosing one harness per stage for this run", file=sys.stderr)
     for sid, entry in plan["steps"].items():
-        choose_step(sid, entry, display_of, locked.get(sid))
+        record_as = run.steps.get(sid, {}).get("record_as")
+        choose_step(sid, entry, display_of, locked.get(sid), record_as)
     print("\nglide: harness plan for this run", file=sys.stderr)
     for sid, entry in plan["steps"].items():
         print(f"    {sid} -> {entry['display']} [{entry['harness']}]", file=sys.stderr)
