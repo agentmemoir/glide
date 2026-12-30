@@ -16,7 +16,7 @@ Start it in the evening and read the results in the morning.
 
 ```bash
 # Install the CLI from a checkout of this repository. uv is the toolchain.
-# Or install a release: uv tool install git+https://github.com/agentmemoir/glide@v0.1.0
+# Or install a release: uv tool install git+https://github.com/agentmemoir/glide@v0.1.1
 uv tool install --force .
 
 # Report which harness CLIs the pipeline needs, and whether they are installed.
