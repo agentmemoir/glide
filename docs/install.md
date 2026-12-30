@@ -28,8 +28,8 @@ There is no virtualenv to activate. `uv.lock` is the lockfile, and it is never e
 Releases are published on GitHub. The distribution is named `glide-code`; the import package and the console script are both `glide`. Install a release by its tag:
 
 ```sh
-uv tool install git+https://github.com/agentmemoir/glide@v0.1.0       # the CLI on your PATH
-uv add git+https://github.com/agentmemoir/glide@v0.1.0                # or as a dependency of a project
+uv tool install git+https://github.com/agentmemoir/glide@v0.1.1       # the CLI on your PATH
+uv add git+https://github.com/agentmemoir/glide@v0.1.1                # or as a dependency of a project
 ```
 
 ## The Python versions
