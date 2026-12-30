@@ -112,31 +112,41 @@ def test_a_step_run_again_keeps_its_input_and_the_copy_from_before_its_edit(
     assert (code, found) == (EXIT_OK, ["original", "edited"])
 
 
+@pytest.mark.parametrize(
+    ("plain_resumes", "required"),
+    [(0, "draft.txt"), (1, "draft.txt"), (1, "./draft.txt")],
+)
 def test_a_step_run_again_drops_what_it_wrote_where_there_was_no_source(
     build: Any,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    plain_resumes: int,
+    required: str,
 ) -> None:
     """No source when the visit started, so the partial file is not an input."""
-    step = one_step(snapshot=SNAPSHOT, require_file="draft.txt")
+    step = one_step(snapshot=SNAPSHOT, require_file=required)
     run_dir = build_run(build, {"s": step}, tmp_path).run_dir
     draft = run_dir / "draft.txt"
     calls: list[int] = []
     signal = stub_invoke({"s": "S_DONE"})
 
     def invoke(*args: Any, **kwargs: Any) -> Any:
-        """Write part of the file and interrupt, then signal and write nothing."""
+        """Write part of the file once, be interrupted, then signal, writing nothing."""
         calls.append(1)
         if len(calls) == 1:
             draft.write_text("partial")
+        if len(calls) <= 1 + plain_resumes:
             raise KeyboardInterrupt
         return signal(*args, **kwargs)
 
     stub_engine(monkeypatch)
     monkeypatch.setattr("glide.invoke.invoke", invoke)
-    first = execute(build_run(build, {"s": step}, tmp_path), run_args())
-    assert first == EXIT_INTERRUPTED
+    for _ in range(1 + plain_resumes):
+        assert execute(build_run(build, {"s": step}, tmp_path), run_args()) == (
+            EXIT_INTERRUPTED
+        )
+    assert not (run_dir / "before.txt").exists()
     (run_dir / str(resume_of(run_dir)["task_file"])).write_text("edited task")
     capsys.readouterr()
 
@@ -146,6 +156,70 @@ def test_a_step_run_again_drops_what_it_wrote_where_there_was_no_source(
     assert not draft.exists()
     assert code == EXIT_CONFIG
     assert "draft.txt missing" in capsys.readouterr().out
+
+
+def test_a_visit_after_the_resumed_one_takes_the_first_copy(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step routes to itself, and that is a new visit."""
+    step = {
+        "record_as": "S",
+        "bindings": {"X": "work"},
+        "snapshot": SNAPSHOT,
+        "require_file": "draft.txt",
+        "max_rounds": 3,
+        "on_exhausted": "rejected",
+        "when": {"S_DONE": "s"},
+    }
+    ends = ["completed", "rejected"]
+    run_dir = build_run(build, {"s": step}, tmp_path, ends=ends).run_dir
+    copy = run_dir / "before.txt"
+    copied: list[bool] = []
+    signal = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Interrupt the first call, then write the source and signal."""
+        copied.append(copy.is_file())
+        (run_dir / "draft.txt").write_text(f"call {len(copied)}")
+        if len(copied) == 1:
+            raise KeyboardInterrupt
+        return signal(*args, **kwargs)
+
+    stub_engine(monkeypatch)
+    monkeypatch.setattr("glide.invoke.invoke", invoke)
+    for _ in range(2):
+        execute(build_run(build, {"s": step}, tmp_path, ends=ends), run_args())
+
+    assert copied == [False, False, True]
+    assert copy.read_text() == "call 2"
+
+
+def test_a_resume_with_no_unfinished_visit_takes_the_first_copy(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blocked signal ends the visit, and the owner then adds the source."""
+    step = one_step(snapshot=SNAPSHOT, require_file="draft.txt")
+    run_dir = build_run(build, {"s": step}, tmp_path).run_dir
+    draft = run_dir / "draft.txt"
+    blocked = stub_invoke({"s": "S_BLOCKED"})
+    done = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Signal blocked while the source is missing, then edit it."""
+        if not draft.is_file():
+            return blocked(*args, **kwargs)
+        draft.write_text("edited")
+        return done(*args, **kwargs)
+
+    stub_engine(monkeypatch)
+    monkeypatch.setattr("glide.invoke.invoke", invoke)
+    execute(build_run(build, {"s": step}, tmp_path), run_args())
+    assert "task_sha256" not in resume_of(run_dir)
+    draft.write_text("original")
+
+    code = execute(build_run(build, {"s": step}, tmp_path), run_args())
+
+    assert (code, (run_dir / "before.txt").read_text()) == (EXIT_OK, "original")
 
 
 def test_a_source_absent_on_the_first_visit_is_copied_on_a_later_one(

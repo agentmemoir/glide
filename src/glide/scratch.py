@@ -1,6 +1,6 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""Removing what an abandoned attempt left, before its step runs again."""
+"""What an abandoned attempt left, when its step runs again."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from glide.authority import pinned_paths
 from glide.commit import clear_pending, read_pending
 from glide.examine import exists, file_key
 from glide.jsonio import maybe_record, require_inside
+from glide.ledger import snapshot_before
 
 
 def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
@@ -48,4 +49,33 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
             path.unlink(missing_ok=True)
 
 
-__all__ = ["_clean_step_scratch"]
+def snapshot_visit(run: Any, current: str) -> None:
+    """Take the step's first copy, unless an abandoned attempt may have written it.
+
+    An unfinished visit that is run again can find a part of `snapshot.from` that
+    its earlier attempt wrote where there was none. When that file is also the
+    step's `require_file`, a copy would keep the part as the input for good.
+
+    Args:
+        run: The run about to invoke the step.
+        current: The step about to be invoked.
+
+    Raises:
+        Fail: The copy failed, so the step must not start.
+    """
+    again = run.unfinished == current
+    run.unfinished = None  # A later visit of the step is a new one.
+    step = run.steps[current]
+    source = (maybe_record(step.get("snapshot")) or {}).get("from")
+    required = step.get("require_file")
+    if (
+        again
+        and source
+        and required
+        and file_key(run.run_dir, str(source)) == file_key(run.run_dir, str(required))
+    ):
+        return
+    snapshot_before(run, current)
+
+
+__all__ = ["_clean_step_scratch", "snapshot_visit"]

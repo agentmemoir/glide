@@ -147,6 +147,7 @@ def restore(
             ledger = load_ledger(run.run_dir) or {}
             _clean_step_scratch(run, ledger, current)
             verify_ledger(run, run.outputs, current, may_unpin=resumed.get("may_unpin"))
+            run.unfinished = current
             return current
 
     pending = proven_pending(run, current, rerun=rerun)
@@ -203,6 +204,8 @@ def restore(
             "to start over"
         )
     verify_ledger(run, run.outputs, current, may_unpin=resumed.get("may_unpin"))
+    if expected_sha:
+        run.unfinished = current  # A task was written and its visit did not finish.
     if rerun:
         return current
     record = repair_from_evidence(run, current) if expected_sha else None

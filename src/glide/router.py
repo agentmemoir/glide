@@ -34,7 +34,6 @@ from glide.authority import NONCE_FOOTER
 from glide.commit import KIND_ADVANCE, KIND_TERMINAL
 from glide.errors import Fail
 from glide.jsonio import sha_file, write_bytes_atomic
-from glide.ledger import snapshot_before
 from glide.recovery import restore
 from glide.render import render_task, resume_frame
 from glide.routedecide import decide
@@ -46,6 +45,7 @@ from glide.routelog import (
     write_resume,
 )
 from glide.runlog import MIRROR_NOTE
+from glide.scratch import snapshot_visit
 from glide.signals import find_signal, last_line
 
 # Bytes of entropy in a per-invocation nonce. Eight hex characters: enough that a
@@ -117,7 +117,7 @@ def drive(
         run.harness_use[current] = used_index
         run.visits[current] = run.visits.get(current, 0) + 1
         started = time.time()
-        snapshot_before(run, current)
+        snapshot_visit(run, current)
         agent = run.display_name(current, harness)
         prompt = render_task(run, current, harness_name=agent)
         # A fresh nonce per invocation, appended to the invoked file. Only a

@@ -57,7 +57,7 @@ def test_a_crash_before_the_next_round_does_not_skip_it(
         calls.append(str(sid))
         return base(harness, task_path, log_path, sid=sid, nonce=nonce, **kwargs)
 
-    real_snapshot_before = router.snapshot_before
+    real_snapshot_visit = router.snapshot_visit
     seen: dict[str, int] = {"approver": 0}
 
     def interrupt_before_round_two(run_: Any, step_id: str) -> None:
@@ -66,14 +66,14 @@ def test_a_crash_before_the_next_round_does_not_skip_it(
             seen["approver"] += 1
             if seen["approver"] == 2:
                 raise Fail("simulated interrupt before round two")
-        real_snapshot_before(run_, step_id)
+        real_snapshot_visit(run_, step_id)
 
-    monkeypatch.setattr(router, "snapshot_before", interrupt_before_round_two)
+    monkeypatch.setattr(router, "snapshot_visit", interrupt_before_round_two)
     with pytest.raises(Fail, match="simulated interrupt"):
         drive(run, run.pipe, invoke)
     assert resume_of(run.run_dir)["current"] == "approver"
 
-    monkeypatch.setattr(router, "snapshot_before", real_snapshot_before)
+    monkeypatch.setattr(router, "snapshot_visit", real_snapshot_visit)
     calls.clear()
     drive(run, run.pipe, invoke, resume_of(run.run_dir))
 
