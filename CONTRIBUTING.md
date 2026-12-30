@@ -18,8 +18,8 @@ Everything runs through `uv run`; there is no virtualenv to activate. Never hand
 Run the full gate before opening a pull request:
 
 ```sh
-make check       # lint, format-check, types, strict types, line limit, prose, tests
-make verify      # check, plus the leak scan
+make check       # lint, format-check, types, strict types, line limit, prose, tests with no harness CLI installed
+make verify      # check, plus the leak and noexec scans
 ```
 
 `make help` lists every target. The pieces, if you want them individually:
@@ -33,6 +33,10 @@ make verify      # check, plus the leak scan
 | `make lines` | the 350-line per-file limit |
 | `make prose` | one paragraph per line in prose files |
 | `uv run pytest` | the tests |
+
+## What CI Runs
+
+[`ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `verify` job runs once for each of Python 3.11 to 3.15: the tests, `make lint fmt-check typecheck typecheck-strict lines prose leakscan noexecscan`, `make workers fuzz autoexit`, `make nudgecheck` and `make build`. The `coverage` job runs the tests with a coverage report. The `noexec temp root` job runs them on temporary storage that cannot execute files, where exactly a listed set of tests must fail. `pr-ok` passes only when all these jobs succeed.
 
 ## Rules That Matter Here
 
@@ -52,6 +56,10 @@ The suite is `tests/`, hermetic by default: `--dry-run`, `--check-workers`, and 
 ## Commits and Leaks
 
 This is a public repository. Before you push, confirm your change carries nothing private—no host paths, no host-specific identifiers, no secrets. Pushing is a separate, explicit step.
+
+## Release Tags
+
+The `v*` tag rules block moving or deleting a tag, and a repository administrator can bypass them to remove a tag pushed by mistake.
 
 ## Licence and Security
 
