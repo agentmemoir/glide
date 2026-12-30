@@ -94,8 +94,8 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
         The resume snapshot, or ``None`` for a fresh start.
 
     Raises:
-        Fail: No resume state exists, it does not parse, or the resume target has
-            unproven dominators.
+        Fail: No resume state exists, it does not parse, the resume target has
+            unproven dominators, or ``--fresh`` came with a flag that continues.
     """
     from glide.cliparse import note
 
@@ -104,7 +104,10 @@ def load_resume(run: Run, args: Any) -> dict[str, Any] | None:
     if want_from and want_from not in run.steps:
         raise Fail(f"--from-step {want_from!r} resolves to no step")
     wanted = getattr(args, "resume", False) or want_from
-    if getattr(args, "fresh", False) and not wanted:
+    if getattr(args, "fresh", False):
+        if wanted:
+            # The archive takes the ledger that proves the steps already run.
+            raise Fail("--fresh starts the run over: drop it, or --resume/--from-step")
         return None
     if not (wanted or is_file(path, "resume state")):
         return None

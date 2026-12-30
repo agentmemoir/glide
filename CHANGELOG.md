@@ -8,6 +8,7 @@ The project is in beta and has run in production since September 2026. Its first
 
 - The `--customize-harness` prompt shows each step's `record_as` label instead of a harness display name. ([#308](https://github.com/agentmemoir/glide/issues/308))
 - The cursor adapter names an `@effort` suffix on stderr. It passes no effort to the `agent` binary, so the suffix has no effect. The step still runs. ([#312](https://github.com/agentmemoir/glide/issues/312))
+- `--fresh` with `--resume` or `--from-step` ends with a config error and leaves the run directory as it was. Before, the run archived the ledger that the saved run had been checked against, so a later resume was refused. To continue a saved run, drop `--fresh`; to start over, use `--fresh` alone. ([#315](https://github.com/agentmemoir/glide/issues/315))
 
 ## [0.1.0] - 2026-12-29
 
