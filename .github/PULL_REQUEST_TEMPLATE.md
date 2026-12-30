@@ -8,7 +8,7 @@
 
 ## Checks
 
-- [ ] `make verify` passes: lint, format, types, strict types, line limit, tests, leak scan
+- [ ] `make verify` passes: lint, format, types, strict types, line limit, prose, tests with no harness CLI installed, leak scan, noexec scan
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]`
 - [ ] A test covers the behaviour change (not needed for a docs-only change)
 - [ ] No host paths, host identifiers, secrets, or run state are included

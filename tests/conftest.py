@@ -26,8 +26,9 @@ the fixtures and the constants.
 from __future__ import annotations
 
 import os
+import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -147,6 +148,18 @@ __all__ = [
     "stub_invoke",
     "write_stage",
 ]
+
+
+@pytest.fixture
+def exec_dir() -> Iterator[Path]:
+    """Yield a directory this host runs files from, for a stub that must run.
+
+    ``tmp_path`` is not one when ``GLIDE_PYTEST_TMP_ROOT`` names a ``noexec`` root.
+    """
+    directory = make_exec_dir()
+    assert directory, "this host has no directory that permits execution"
+    yield Path(directory)
+    shutil.rmtree(directory, ignore_errors=True)
 
 
 @pytest.fixture

@@ -19,6 +19,8 @@ from conftest import resume_of
 from glide.router import drive
 from test_authority import build_run
 
+SNAPSHOT = {"from": "draft.txt", "to": "before.txt"}
+
 
 def _writer(crash_at: int | None) -> Any:
     """Return a harness stub that writes `f.json` and signals, crashing on one call.
@@ -66,3 +68,34 @@ def test_mismatch_cleanup_keeps_an_artifact_pinned_by_an_earlier_round(
     resumed = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
     outcome = drive(resumed, resumed.pipe, _writer(crash_at=None), snapshot)
     assert outcome["state"] == "rejected"
+
+
+def test_a_source_absent_on_the_first_visit_is_copied_on_a_later_one(
+    build: Any, tmp_path: Path
+) -> None:
+    """No source, no copy: the first visit that finds `snapshot.from` takes it."""
+    steps = {
+        "s": {
+            "record_as": "S",
+            "bindings": {"X": "work"},
+            "snapshot": SNAPSHOT,
+            "max_rounds": 2,
+            "on_exhausted": "rejected",
+            "when": {"S_DONE": "s"},
+        }
+    }
+    run = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
+    copy = run.run_dir / "before.txt"
+    copied: list[bool] = []
+    signal = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Write the source, which does not exist before the first call."""
+        copied.append(copy.is_file())
+        (run.run_dir / "draft.txt").write_text(f"round {len(copied)}")
+        return signal(*args, **kwargs)
+
+    outcome = drive(run, run.pipe, invoke)
+
+    assert (outcome["state"], copied) == ("rejected", [False, True])
+    assert copy.read_text() == "round 1"

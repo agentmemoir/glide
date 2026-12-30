@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -87,19 +86,16 @@ def test_doctor_exits_2_when_no_listed_harness_of_the_step_is_installed(
 
 def test_doctor_finds_a_cli_that_only_the_install_directory_holds(
     build: Any,
-    tmp_path: Path,
+    exec_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`doctor` looks a CLI up the way `run` does, so `~/.opencode/bin` counts."""
-    home = tmp_path / "home"
-    install = home / ".opencode" / "bin"
+    install = exec_dir / ".opencode" / "bin"
     install.mkdir(parents=True)
     stub = install / "opencode"
     stub.write_text("#!/bin/sh\nexit 0\n")
     stub.chmod(0o755)
-    if not os.access(stub, os.X_OK):
-        pytest.skip("this host's temporary storage refuses execution")
-    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HOME", str(exec_dir))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     pipe = build({"s": one_step()}, inputs={"run_number": 1})
     assert main(["doctor", "--pipeline", str(pipe)]) == 0

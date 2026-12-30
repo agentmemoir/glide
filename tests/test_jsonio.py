@@ -78,10 +78,10 @@ def test_write_json_atomic_tolerates_dir_open_oserror(
     target = tmp_path / "data.json"
     real_open = os.open
 
-    def fail_open(path: str | bytes | int | Path, flags: int, *args: object) -> int:
+    def fail_open(path: str | Path, flags: int, mode: int = 0o777) -> int:
         if str(path) == str(tmp_path):
             raise OSError("permission denied on dir")
-        return real_open(path, flags, *args)  # type: ignore[call-overload]
+        return real_open(path, flags, mode)
 
     monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setattr(os, "open", fail_open)
@@ -176,7 +176,7 @@ def test_sync_dir_skips_on_windows_for_relative_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     dir_path = Path()
-    empty_path = Path("")  # noqa: PTH201
+    empty_path = Path("")  # noqa: PTH201 - the empty spelling is under test
     open_mock = MagicMock()
     monkeypatch.setattr(os, "name", "nt")
     monkeypatch.setattr(os, "open", open_mock)
@@ -193,15 +193,15 @@ def test_sync_dir_handles_current_and_empty_directory(
     opened: list[str] = []
     real_open = os.open
 
-    def track_open(path: str | bytes | int | Path, flags: int, *args: object) -> int:
+    def track_open(path: str | Path, flags: int, mode: int = 0o777) -> int:
         opened.append(str(path))
-        return real_open(path, flags, *args)  # type: ignore[call-overload]
+        return real_open(path, flags, mode)
 
     monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setattr(os, "open", track_open)
 
     _sync_dir(Path())
-    _sync_dir(Path(""))  # noqa: PTH201
+    _sync_dir(Path(""))  # noqa: PTH201 - the empty spelling is under test
     assert opened == [".", "."]
 
 
