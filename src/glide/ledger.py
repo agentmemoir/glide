@@ -29,7 +29,6 @@ pinned at all.
 
 from __future__ import annotations
 
-import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -328,6 +327,9 @@ def snapshot_before(run: Any, step_id: str) -> None:
     Args:
         run: The run about to invoke the step.
         step_id: The step whose snapshot to take.
+
+    Raises:
+        Fail: The copy failed, so the step must not start and edit the source.
     """
     snapshot = run.steps[step_id].get("snapshot")
     if not snapshot:
@@ -337,14 +339,11 @@ def snapshot_before(run: Any, step_id: str) -> None:
     dst = require_inside(run_dir, snapshot["to"], "snapshot.to")
     if exists(dst, "snapshot.to") or not exists(src, "snapshot.from"):
         return
-    make_dir(dst.parent)
-    with contextlib.suppress(OSError):
+    try:
+        make_dir(dst.parent)
         write_bytes_atomic(dst, src.read_bytes())
+    except OSError as err:
+        raise Fail(f"step {step_id}: cannot copy {src} to {dst} ({err})") from err
 
 
-__all__ = [
-    "artifact_is_empty",
-    "note_completion",
-    "snapshot_before",
-    "verify_ledger",
-]
+__all__ = ["artifact_is_empty", "note_completion", "snapshot_before", "verify_ledger"]

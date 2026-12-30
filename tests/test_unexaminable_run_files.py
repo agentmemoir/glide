@@ -22,7 +22,7 @@ from builders import HARNESS_A, stub_invoke
 from conftest import stub_engine
 from glide import runner_app
 from glide.attach import run_plain
-from glide.authority import authoritative_attempt
+from glide.authority import NONCE_FOOTER, authoritative_attempt
 from glide.cli import main
 from glide.cliparse import EXIT_CONFIG
 from glide.errors import Fail
@@ -235,8 +235,9 @@ def test_a_repair_with_an_unexaminable_artifact(
         {"s": {**edge_step(S_DONE="completed"), "require_file": "sub/out.md"}},
         tmp_path,
     )
-    (run.run_dir / "s-task-r1.md").write_text("task\n")
-    (run.run_dir / "s-task-r1.log").write_text("S_DONE\n")
+    footer = NONCE_FOOTER.format(nonce="abcd1234")
+    (run.run_dir / "s-task-r1.md").write_text("task\n" + footer)
+    (run.run_dir / "s-task-r1.log").write_text("S_DONE abcd1234\n")
     lock("sub/out.md")
 
     with pytest.raises(Fail, match="required artifact: cannot examine"):

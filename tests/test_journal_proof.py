@@ -9,6 +9,7 @@ target are checked against the step's newest task file and run log, and the
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -83,6 +84,24 @@ def test_a_proven_journal_is_replayed_without_the_harness(
     run_dir = _crashed(build, tmp_path, monkeypatch, STEPS)
     outcome, ran = _resume(build, tmp_path, STEPS)
     assert (outcome["state"], ran) == ("completed", ["b"])
+    assert read_pending(run_dir) is None
+
+
+def test_a_task_file_without_a_nonce_footer_proves_no_journal(
+    build: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The log still holds the signal, but nothing says which attempt wrote it."""
+    run_dir = _crashed(build, tmp_path, monkeypatch, STEPS)
+    task = run_dir / "a-task-r1.md"
+    task.write_text("Do the work.\n")
+    resume = run_dir / "resume.json"
+    saved = json.loads(resume.read_text())
+    saved["task_sha256"] = hashlib.sha256(task.read_bytes()).hexdigest()
+    resume.write_text(json.dumps(saved))
+
+    _outcome, ran = _resume(build, tmp_path, STEPS)
+
+    assert ran[0] == "a"
     assert read_pending(run_dir) is None
 
 

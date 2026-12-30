@@ -52,7 +52,7 @@ def git_head(repo: Path) -> str | None:
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_S,
-            check=False,
+            check=True,
         )
     except (OSError, subprocess.SubprocessError):
         return None

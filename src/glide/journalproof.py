@@ -190,7 +190,7 @@ def _proven_route(run: Any, pending: dict[str, Any], current: str) -> str:
         raise Fail(f"the run is at {current!r}")
     snapshot = task_snapshot(run, step_id)
     if snapshot is None or pending["task_file"] != snapshot[0].name:
-        raise Fail("it does not name the step's newest task file")
+        raise Fail("it does not name the step's newest task file with a signal nonce")
     task_path, nonce = snapshot
     step = run.steps[step_id]
     when = list(step["when"]) if "when" in step else None
