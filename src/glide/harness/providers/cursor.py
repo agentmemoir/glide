@@ -9,6 +9,7 @@ not treated as auto-approved and the idle reminder is never typed into it.
 
 from __future__ import annotations
 
+from glide.cliparse import note
 from glide.harness.provider import HarnessProvider, HarnessRef, Launch, LaunchRequest
 
 
@@ -20,6 +21,11 @@ class CursorProvider(HarnessProvider):
 
     def launch(self, ref: HarnessRef, request: LaunchRequest) -> Launch:
         """Build the cursor command, omitting ``--model`` for ``auto``."""
+        if ref.effort:
+            note(
+                f"cursor: the @{ref.effort} suffix has no effect, because the "
+                "cursor adapter passes no effort to the agent binary."
+            )
         cmd = ["agent"]
         if ref.qualified != "auto":
             cmd += ["--model", ref.qualified]
