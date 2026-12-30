@@ -30,16 +30,15 @@ def _clean_step_scratch(run: Any, ledger: dict[str, Any], current: str) -> None:
     if pending is not None and pending.get("step") == current:
         clear_pending(run.run_dir)
     step = run.steps.get(current, {})
-    pinned = {file_key(run.run_dir, rel) for rel in pinned_paths(ledger)}
-    snapshot = maybe_record(step.get("snapshot"))
-    for label, rel in (
-        ("require_file", step.get("require_file")),
-        ("snapshot.to", snapshot.get("to") if snapshot else None),
-    ):
-        if isinstance(rel, str) and rel:
-            path = require_inside(run.run_dir, rel, label)
-            if file_key(run.run_dir, rel) not in pinned:
-                path.unlink(missing_ok=True)
+    rel = step.get("require_file")
+    if isinstance(rel, str) and rel:
+        path = require_inside(run.run_dir, rel, "require_file")
+        # A pin proves a completed round. `snapshot` names the step's input and the
+        # copy taken before the step edited it, which nothing can make again.
+        snapshot = maybe_record(step.get("snapshot")) or {}
+        kept = [*pinned_paths(ledger), *map(str, snapshot.values())]
+        if file_key(run.run_dir, rel) not in {file_key(run.run_dir, k) for k in kept}:
+            path.unlink(missing_ok=True)
 
 
 __all__ = ["_clean_step_scratch"]

@@ -1,10 +1,12 @@
 # Copyright 2026 Agent Memoir (https://agentmemoir.com/)
 # SPDX-License-Identifier: Apache-2.0
-"""A task-hash mismatch on resume must not delete an artifact the ledger pins.
+"""A task-hash mismatch on resume must not delete what the step run again needs.
 
-Source: `glide/recovery.py` `_clean_step_scratch`. A loop step's first round is
+Source: `glide/scratch.py` `_clean_step_scratch`. A loop step's first round is
 completed and pins its `require_file`. If its next round's task file changes before
-resume, the cleanup used to unlink that file and the ledger check then failed.
+resume, the cleanup used to unlink that file and the ledger check then failed. It
+also used to unlink the copy of `snapshot.from` that no round had pinned yet, and
+the next copy was then taken from the edited file.
 """
 
 from __future__ import annotations
@@ -15,9 +17,14 @@ from typing import Any
 import pytest
 
 from builders import stub_invoke
-from conftest import resume_of
+from conftest import resume_of, run_args, stub_engine
+from glide.cliparse import EXIT_INTERRUPTED, EXIT_OK
 from glide.router import drive
+from glide.runner_app import execute
+from steps import one_step
 from test_authority import build_run
+
+SNAPSHOT = {"from": "draft.txt", "to": "before.txt"}
 
 
 def _writer(crash_at: int | None) -> Any:
@@ -66,3 +73,71 @@ def test_mismatch_cleanup_keeps_an_artifact_pinned_by_an_earlier_round(
     resumed = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
     outcome = drive(resumed, resumed.pipe, _writer(crash_at=None), snapshot)
     assert outcome["state"] == "rejected"
+
+
+@pytest.mark.parametrize("required", [None, "draft.txt", "./draft.txt", "before.txt"])
+def test_a_step_run_again_keeps_its_input_and_the_copy_from_before_its_edit(
+    build: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    required: str | None,
+) -> None:
+    """The task changed after an interrupted edit, so the step runs again."""
+    step = one_step(snapshot=SNAPSHOT)
+    if required:
+        step["require_file"] = required
+    run_dir = build_run(build, {"s": step}, tmp_path).run_dir
+    draft = run_dir / "draft.txt"
+    draft.write_text("original")
+    found: list[str] = []
+    signal = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Edit the draft, as a reviser does, and interrupt the first call."""
+        found.append(draft.read_text() if draft.is_file() else "gone")
+        draft.write_text("edited")
+        if len(found) == 1:
+            raise KeyboardInterrupt
+        return signal(*args, **kwargs)
+
+    stub_engine(monkeypatch)
+    monkeypatch.setattr("glide.invoke.invoke", invoke)
+    first = execute(build_run(build, {"s": step}, tmp_path), run_args())
+    assert first == EXIT_INTERRUPTED
+    (run_dir / str(resume_of(run_dir)["task_file"])).write_text("edited task")
+
+    code = execute(build_run(build, {"s": step}, tmp_path), run_args())
+
+    assert (run_dir / "before.txt").read_text() == "original"
+    assert (code, found) == (EXIT_OK, ["original", "edited"])
+
+
+def test_a_source_absent_on_the_first_visit_is_copied_on_a_later_one(
+    build: Any, tmp_path: Path
+) -> None:
+    """No source, no copy: the first visit that finds `snapshot.from` takes it."""
+    steps = {
+        "s": {
+            "record_as": "S",
+            "bindings": {"X": "work"},
+            "snapshot": SNAPSHOT,
+            "max_rounds": 2,
+            "on_exhausted": "rejected",
+            "when": {"S_DONE": "s"},
+        }
+    }
+    run = build_run(build, steps, tmp_path, ends=["completed", "rejected"])
+    copy = run.run_dir / "before.txt"
+    copied: list[bool] = []
+    signal = stub_invoke({"s": "S_DONE"})
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        """Write the source, which does not exist before the first call."""
+        copied.append(copy.is_file())
+        (run.run_dir / "draft.txt").write_text(f"round {len(copied)}")
+        return signal(*args, **kwargs)
+
+    outcome = drive(run, run.pipe, invoke)
+
+    assert (outcome["state"], copied) == ("rejected", [False, True])
+    assert copy.read_text() == "round 1"
