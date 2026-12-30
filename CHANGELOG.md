@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026. Its first
 
 ## [Unreleased]
 
+- The cursor adapter names an `@effort` suffix on stderr. It passes no effort to the `agent` binary, so the suffix has no effect. The step still runs. ([#312](https://github.com/agentmemoir/glide/issues/312))
+
 ## [0.1.0] - 2026-12-29
 
 - A step that runs again from scratch keeps a file that the ledger pins when its `require_file` or `snapshot.to` spells that file another way, such as `./report.txt` for `report.txt`, instead of deleting it. ([#301](https://github.com/agentmemoir/glide/issues/301))
