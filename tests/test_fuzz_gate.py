@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
@@ -96,6 +97,28 @@ class TestAvailability:
         """Each CLI the fixture's own harnesses need is reported as installed."""
         for harness in HARNESSES:
             assert fixture_lookup(binary_for(harness)) is not None
+
+
+class TestTrialRepository:
+    """A trial's run uses the trial's own folder as its repository."""
+
+    def test_the_repository_is_the_trial_folder_not_the_working_directory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A trial never reads the caller's checkout, whatever the directory is."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        repos: list[Path] = []
+
+        def drive(run: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            repos.append(run.repo)
+            return {"state": "completed", "events": []}
+
+        monkeypatch.setattr("glide.fuzz.drive", drive)
+        run_fuzz(1)
+        assert len(repos) == 1
+        assert repos[0].name.startswith("glide-fuzz-0-")
 
 
 class TestGateResult:
