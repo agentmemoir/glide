@@ -409,7 +409,7 @@ Each row is one check. The third column states what must hold; for a Review row 
 | DOC-04 | Review | Does the code do what the pages about hooks and about the ledger promise? | `docs/hooks.md`, `docs/ledger.md` with the EXE and REC rows |
 | DOC-05 | Review | Do the other documents promise no protection that the code does not have? | `README.md`, `docs/running.md`, `docs/cli.md`, `docs/pipeline-format.md`, `docs/stage-format.md`, `docs/result-json.md`, `docs/worker-contract.md`, `docs/adding-a-harness.md`, `docs/harnesses.md`, `docs/troubleshooting.md`, `docs/install.md`, `docs/philosophy-eval.md` |
 | DOC-06 | Test | The example pipeline loads, and the documents name every key, hook point, agent and exit code of the code. | `test_shipped_example.py` |
-| DOC-07 | Test | Any package index install in the `README.md` (`uv tool install glide-code` or `uv add glide-code`) has the text `release` in its line or the three lines above it. The README has the checkout install `uv tool install --force .`, and its one line that says `CI runs the gate` lists exactly the Python versions of the CI `verify` matrix, in order. | `test_readme_install.py` |
+| DOC-07 | Test | The first section of `README.md` is `Install`, with the `uv tool install` and `pip install` commands for the GitHub tag of the current version. Its one line that says `CI runs the gate` lists exactly the Python versions of the CI `verify` matrix, in order. | `test_readme_install.py` |
 | DOC-08 | Review | Do `CONTRIBUTING.md` and the `Makefile` describe the checks that CI runs? | `CONTRIBUTING.md`, `Makefile`, `.github/workflows/ci.yml` |
 
 ## 6. Coverage

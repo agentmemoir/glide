@@ -6,6 +6,8 @@ The project is in beta and has run in production since September 2026. Its first
 
 ## [Unreleased]
 
+- The README opens with the `uv` and `pip` commands that install a release from GitHub.
+
 ## [0.1.2] - 2026-12-30
 
 - A resume after a task change no longer removes the copy that a `snapshot` step took before its edit, or an input of that step named by `snapshot.from`. The resume state records which of the two files existed when the visit first started. ([#324](https://github.com/agentmemoir/glide/issues/324))

@@ -6,6 +6,24 @@
 
 Start it in the evening and read the results in the morning.
 
+## Install
+
+With [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install git+https://github.com/agentmemoir/glide@v0.1.2
+```
+
+With pip, inside a virtual environment:
+
+```sh
+pip install git+https://github.com/agentmemoir/glide@v0.1.2
+```
+
+Releases are published on [GitHub](https://github.com/agentmemoir/glide/releases).
+
+Glide needs Python 3.11 or newer and Git. More options are in [docs/install.md](docs/install.md).
+
 <p><img src="docs/assets/demo.gif" alt="Terminal: a glide dry run plans draft and finalize for Claude Code, review for Codex and revise for Cursor, then reports that the pipeline validates." width="816"></p>
 
 - **Resumes, not restarts.** An interrupted or blocked run picks up where it stopped.
@@ -15,9 +33,9 @@ Start it in the evening and read the results in the morning.
 # Quickstart
 
 ```bash
-# Install the CLI from a checkout of this repository. uv is the toolchain.
-# Or install a release: uv tool install git+https://github.com/agentmemoir/glide@v0.1.2
-uv tool install --force .
+# Install glide first (see Install). The example pipeline is in the repository.
+git clone https://github.com/agentmemoir/glide.git
+cd glide
 
 # Report which harness CLIs the pipeline needs, and whether they are installed.
 # Run this first: a run needs at least one of them on PATH.
