@@ -7,6 +7,7 @@ The project is in beta and has run in production since September 2026. Its first
 ## [Unreleased]
 
 - The README opens with the `uv` and `pip` commands that install a release from GitHub.
+- The install page opens with the `uv` and `pip` commands that install a release from GitHub, and keeps the checkout install for work on glide. ([#332](https://github.com/agentmemoir/glide/pull/332))
 
 ## [0.1.2] - 2026-12-30
 
