@@ -2,6 +2,23 @@
 
 glide is a Python package. It needs Python 3.11 or newer and has one runtime dependency, PyYAML.
 
+## From a release
+
+Releases are published on GitHub. The distribution is named `glide-code`; the import package and the console script are both `glide`. Install a release by its tag:
+
+With [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install git+https://github.com/agentmemoir/glide@v0.1.2       # the CLI on your PATH
+uv add git+https://github.com/agentmemoir/glide@v0.1.2                # or as a dependency of a project
+```
+
+With pip, inside a virtual environment:
+
+```sh
+pip install git+https://github.com/agentmemoir/glide@v0.1.2
+```
+
 ## From a checkout
 
 This is the path for work on glide, and the one the test suite exercises:
@@ -22,15 +39,6 @@ uv run glide doctor --pipeline examples/pipeline.yaml
 ```
 
 There is no virtualenv to activate. `uv.lock` is the lockfile, and it is never edited by hand.
-
-## From a release
-
-Releases are published on GitHub. The distribution is named `glide-code`; the import package and the console script are both `glide`. Install a release by its tag:
-
-```sh
-uv tool install git+https://github.com/agentmemoir/glide@v0.1.2       # the CLI on your PATH
-uv add git+https://github.com/agentmemoir/glide@v0.1.2                # or as a dependency of a project
-```
 
 ## The Python versions
 
